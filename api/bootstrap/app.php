@@ -8,6 +8,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -23,6 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ResolveTenant::class,
             EnsureTenantActive::class,
         ]);
+        // El cliente y el acceso se resuelven antes del route binding: si no, los modelos de cliente
+        // se buscarían sin contexto (500) y un cliente suspendido o un usuario ajeno vería 404 en vez de 403.
+        $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantActive::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsurePlatformAdmin::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
