@@ -18,6 +18,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    private const DUMMY_HASH = '$2y$12$YqIO0V2Z//f4ZF7Zbmn1E.oJDfeAT32Hj8C.bVHeq1SssxsFaCO4W';
+
     public function __construct(
         private readonly AccountAccess $access,
         private readonly SessionPayload $payload,
@@ -27,7 +29,10 @@ class AuthController extends Controller
     {
         $user = User::query()->where('email', $request->string('email')->toString())->first();
 
-        if ($user === null || ! Hash::check($request->string('password')->toString(), $user->password)) {
+        // Se comprueba siempre un hash para que el tiempo no revele si el email existe.
+        $hash = $user === null ? self::DUMMY_HASH : $user->password;
+
+        if (! Hash::check($request->string('password')->toString(), $hash) || $user === null) {
             throw new ApiException(ErrorCode::InvalidCredentials, 'Email o contraseña incorrectos.', 401);
         }
 
@@ -54,7 +59,7 @@ class AuthController extends Controller
         $user = $request->user();
         $token = $user->currentAccessToken();
 
-        // @phpstan-ignore instanceof.alwaysTrue (en tests actingAs usa un TransientToken)
+        // @phpstan-ignore instanceof.alwaysTrue (Sanctum::actingAs usa un mock de PersonalAccessToken; TransientToken solo aparece en auth con cookie/stateful)
         if ($token instanceof PersonalAccessToken) {
             $token->delete();
         }

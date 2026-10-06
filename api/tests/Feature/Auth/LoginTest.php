@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Pharmacy;
 use App\Models\User;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Support\Facades\Hash;
 
 function ownerWithPharmacies(int $assigned = 1, int $others = 0): array
 {
@@ -113,4 +114,13 @@ it('me devuelve la sesión y logout revoca el token', function () {
     app('auth')->forgetGuards();
     expect($owner->tokens()->count())->toBe(0);
     $this->withToken($token)->getJson('/api/auth/me')->assertStatus(401)->assertJsonPath('code', 'UNAUTHENTICATED');
+});
+
+it('comprueba un hash ficticio cuando el email no existe para igualar tiempos', function () {
+    Hash::spy();
+
+    $this->postJson('/api/auth/login', ['email' => 'nadie@farmacia.com', 'password' => 'mala'])
+        ->assertStatus(401)->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    Hash::shouldHaveReceived('check')->once();
 });
