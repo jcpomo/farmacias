@@ -1,0 +1,74 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es
+
+**Gesfar**: SaaS multi-cliente para farmacias independientes (centros, farmacias, usuarios, albaranes, incidencias). Producto independiente de Activadosis (`/Users/pomo/Documents/App/Activadosis`), del que se reutiliza el dominio, no el código. Diseño completo y decisiones: `docs/superpowers/specs/2026-10-06-gesfar-fase1-design.md`. Planes por hito: `docs/superpowers/plans/`.
+
+## Estructura
+
+- `api/`: Laravel 12 (PHP 8.4). API pura; se despliega en Dokploy.
+- `web/`: Next.js 16 + MUI 7; se despliega en Vercel.
+- `mobile/`: Expo (fase 2).
+
+## Comandos (api/)
+
+```bash
+php artisan serve                      # http://localhost:8000
+php artisan queue:work                 # en otra terminal: sin worker, los emails/notificaciones locales no se envían (composer dev solo sirve)
+composer test                          # Pest (BD gesfar_test en MariaDB local)
+./vendor/bin/pest --filter="texto"     # una prueba
+composer lint / composer format        # Pint
+composer analyse                       # Larastan nivel 6
+php artisan gesfar:sync-permissions    # tras cambiar config/gesfar/permissions.php
+php artisan migrate --force && php artisan gesfar:sync-permissions   # despliegue/instalación: sin esto no se pueden dar de alta clientes
+php artisan gesfar:create-superadmin   # usuario de plataforma
+php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
+```
+
+## Reglas de arquitectura (no negociables)
+
+- **Multi-cliente con BD compartida.** Todo modelo de cliente usa el trait `App\Support\Tenancy\BelongsToTenant`: scope global fail-closed (sin cliente en el contexto, lanza `MissingTenantContextException`) y `tenant_id` autorrellenado. `tenant_id` nunca va en `$fillable`.
+- `tenant_id` es inmutable tras crear el registro (el trait lanza `LogicException` si se intenta cambiar).
+- Prohibido `insert()`/`upsert()` masivos en modelos de cliente: saltan el autorrellenado de `tenant_id`.
+- El cliente actual sale **solo** de `auth()->user()->tenant_id`, a través del grupo de middleware `tenant` (`ResolveTenant` + `EnsureTenantActive`). Nunca de la URL, cabeceras ni body.
+- `User` **no** lleva el scope global, porque el login busca por email. Para consultar usuarios de un cliente se usa `User::inCurrentTenant()`.
+- Plataforma (Super-administrador, `users.is_superadmin`, `tenant_id = null`): rutas `api/platform/*` con el middleware `platform`. No ve datos operativos de los clientes.
+- Fuera del ciclo HTTP (jobs, comandos, seeders) se usa `app(TenantContext::class)->runAs($tenant, fn () => ...)`.
+- Permisos: Spatie en modo teams (`team_id = tenant_id`). El catálogo vive en `config/gesfar/permissions.php` y los roles base en `config/gesfar/default_roles.php`. El rol `Titular` está protegido y siempre tiene todos los permisos.
+- Organización del código: Controller fino → FormRequest → Policy → Service → Model → Resource. Sin repositorios.
+- Errores: lanzar `App\Exceptions\ApiException(ErrorCode::X, 'mensaje', status)`. El renderer produce `{message, code, errors?}`. Respuestas correctas `{data}` y listados `ApiResponse::paginated()` (`{data, meta}`).
+- Listados: leer parámetros con `ListQuery::stringParam()` (nunca castear `$request->string()` sobre query params), buscar con `ListQuery::like()` y comprobar filtros con `!== null`.
+- Filtros: `?filter[campo]=` leídos con `ListQuery::filter()`.
+- Toda ruta nueva queda cubierta por `tests/Feature/Security/RouteAuditTest.php`. Cada módulo de cliente añade pruebas de aislamiento: un usuario del cliente A no ve, edita, borra ni enlaza recursos del cliente B (404/422).
+- Helpers de prueba (`tests/Pest.php`): `makeTenant()`, `makeTenantUser($tenant, $permissions, $role)` e `inTenant($tenant, fn)`.
+
+## Convenciones
+
+- Textos al usuario en español; código en inglés.
+- Commits convencionales en español: `feat(api): …`, `fix(web): …`.
+- Las ramas `main` (producción) y `develop` (staging) solo reciben PR.
+
+## Comandos (web/)
+
+```bash
+pnpm dev                 # http://localhost:3000 (necesita la API en :8000)
+pnpm test                # Vitest
+pnpm test src/lib/api    # una carpeta o archivo
+pnpm lint && pnpm typecheck && pnpm build
+pnpm format              # Prettier (en CI corre pnpm format:check)
+```
+
+## Reglas de la web
+
+- Grupos de rutas: `(auth)` (login, contraseñas), `(app)` (cliente, protegido por `requireTenantSession` en su layout) y `(platform)/platform` (Super-administrador, `requirePlatformSession`). La protección se hace en los layouts de servidor, no en middleware/proxy.
+- Las páginas de servidor que pintan datos de la sesión o del servidor llaman a `requireTenantSession()`/`requirePlatformSession()`; las que solo montan componentes cliente que consultan la API pueden apoyarse en el guard del layout + Sanctum.
+- Datos: TanStack Query con `useApi()` (Axios con el token de Sanctum de la sesión). Las claves de query se agrupan por feature (`tenantKeys`). Sin Redux.
+- Errores: todo rechazo es `ApiError`. Los 422 se pintan con `applyFieldErrors(error, setError, FIELDS)`; si no corresponden a ningún campo, se muestran como aviso con notistack.
+- Sesión: `session.accessToken` y `session.account` (user, tenant, roles, permissions, pharmacies). Si cambia la respuesta de `/auth/login` en la API, actualizar `src/lib/api/types.ts` (`SessionData`) y `src/lib/auth/options.ts`.
+- Listados (`DataGrid`): paginación y ordenación en servidor (`paginationMode="server"`, `sortingMode="server"`, `sortModel` controlado con `-created_at` por defecto) y `toSortParam()` de `src/lib/api/sort.ts` para enviar `sort=campo`/`sort=-campo`; solo son ordenables las columnas que admite la API (el resto con `sortable: false`) y `sort` forma parte de los parámetros y de la clave de query. Las filas se alcanzan con el teclado: un enlace (`Link` de MUI con `next/link`) a la ficha o un botón «Ver» con `aria-label`; el clic en la fila se mantiene para el ratón. Los errores se muestran con un `Alert` con botón Reintentar (`refetch`). Cambiar búsqueda, filtro u ordenación vuelve a la página 0.
+- Menú: `src/features/navigation/nav.ts`. Cada módulo nuevo añade su entrada a `tenantNav` con `permission`.
+- Textos: siempre en `src/i18n/es.ts`.
+- Organización por feature: `src/features/<feature>/{schemas,api,Componentes}.ts(x)` y páginas finas en `src/app`.
+- CI (`.github/workflows/web.yml`): lint, `pnpm format:check`, typecheck, test y build.

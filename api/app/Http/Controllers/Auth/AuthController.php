@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Auth;
+
+use App\Exceptions\ApiException;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
+use App\Models\User;
+use App\Services\Auth\AccountAccess;
+use App\Services\Auth\SessionPayload;
+use App\Support\Api\ErrorCode;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
+
+class AuthController extends Controller
+{
+    private const DUMMY_HASH = '$2y$12$YqIO0V2Z//f4ZF7Zbmn1E.oJDfeAT32Hj8C.bVHeq1SssxsFaCO4W';
+
+    public function __construct(
+        private readonly AccountAccess $access,
+        private readonly SessionPayload $payload,
+    ) {}
+
+    public function login(LoginRequest $request): JsonResponse
+    {
+        $user = User::query()->where('email', $request->string('email')->toString())->first();
+
+        // Se comprueba siempre un hash para que el tiempo no revele si el email existe.
+        $hash = $user === null ? self::DUMMY_HASH : $user->password;
+
+        if (! Hash::check($request->string('password')->toString(), $hash) || $user === null) {
+            throw new ApiException(ErrorCode::InvalidCredentials, 'Email o contraseña incorrectos.', 401);
+        }
+
+        $this->access->assertCanAccess($user);
+
+        $token = $user->createToken($this->deviceName($request))->plainTextToken;
+        $user->forceFill(['last_login_at' => now()])->save();
+
+        return response()->json(['data' => ['token' => $token] + $this->payload->for($user)]);
+    }
+
+    private function deviceName(LoginRequest $request): string
+    {
+        $name = $request->input('device_name');
+
+        return is_string($name) && $name !== '' ? $name : 'web';
+    }
+
+    public function me(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->access->assertCanAccess($user);
+
+        return response()->json(['data' => $this->payload->for($user)]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $token = $user->currentAccessToken();
+
+        // @phpstan-ignore instanceof.alwaysTrue (Sanctum::actingAs usa un mock de PersonalAccessToken; TransientToken solo aparece en auth con cookie/stateful)
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
+
+        return response()->json(['data' => ['message' => 'Sesión cerrada.']]);
+    }
+}

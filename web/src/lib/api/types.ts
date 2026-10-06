@@ -1,0 +1,46 @@
+export type Paginated<T> = {
+  data: T[]
+  meta: { current_page: number; per_page: number; total: number; last_page: number }
+}
+
+export type TenantStatus = 'active' | 'suspended' | 'cancelled'
+
+export type SessionData = {
+  user: { id: number; name: string; last_name: string | null; email: string; is_superadmin: boolean }
+  tenant: { id: number; name: string; status: TenantStatus } | null
+  roles: string[]
+  permissions: string[]
+  pharmacies: { id: number; name: string }[]
+}
+
+export type Tenant = {
+  id: number
+  name: string
+  cif: string | null
+  contact_email: string
+  contact_phone: string | null
+  status: TenantStatus
+  notes: string | null
+  suspended_at: string | null
+  cancelled_at: string | null
+  created_at: string
+  pharmacies_count: number
+  users_count: number
+}
+
+export type DemoRequestStatus = 'new' | 'contacted' | 'converted' | 'discarded'
+
+export type DemoRequest = {
+  id: number
+  contact_name: string
+  pharmacy_name: string
+  email: string
+  phone: string
+  province: string | null
+  num_pharmacies: number | null
+  message: string | null
+  status: DemoRequestStatus
+  internal_notes: string | null
+  tenant_id: number | null
+  created_at: string
+}

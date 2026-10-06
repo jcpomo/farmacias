@@ -1,0 +1,32 @@
+import HomeOutlined from '@mui/icons-material/HomeOutlined'
+
+import { filterNav, isActive, platformNav, type NavItem } from './nav'
+
+const items: NavItem[] = [
+  { label: 'Inicio', href: '/', icon: HomeOutlined },
+  { label: 'Usuarios', href: '/users', icon: HomeOutlined, permission: 'users.view' },
+  {
+    label: 'Centros',
+    href: '/centers',
+    icon: HomeOutlined,
+    permission: ['centers.view', 'centers.view_assigned_only'],
+  },
+]
+
+describe('navegación', () => {
+  it('filtra por permisos', () => {
+    expect(filterNav(items, ['centers.view']).map(i => i.href)).toEqual(['/', '/centers'])
+    expect(filterNav(items, []).map(i => i.href)).toEqual(['/'])
+  })
+
+  it('marca activa la ruta exacta y sus hijas, pero / solo en exacto', () => {
+    expect(isActive('/', '/')).toBe(true)
+    expect(isActive('/users', '/')).toBe(false)
+    expect(isActive('/users/5', '/users')).toBe(true)
+    expect(isActive('/users-invitations', '/users')).toBe(false)
+  })
+
+  it('la plataforma tiene clientes y solicitudes de demo', () => {
+    expect(platformNav.map(i => i.href)).toEqual(['/platform/tenants', '/platform/demo-requests'])
+  })
+})

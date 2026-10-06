@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Auth;
+
+use App\Models\Pharmacy;
+use App\Models\User;
+use App\Support\Tenancy\TenantContext;
+
+final class SessionPayload
+{
+    public function __construct(private readonly TenantContext $context) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function for(User $user): array
+    {
+        $base = [
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'last_name' => $user->last_name,
+                'email' => $user->email,
+                'is_superadmin' => $user->is_superadmin,
+            ],
+        ];
+
+        $tenant = $user->tenant;
+
+        if ($tenant === null) {
+            return $base + ['tenant' => null, 'roles' => [], 'permissions' => [], 'pharmacies' => []];
+        }
+
+        return $this->context->runAs($tenant, function () use ($user, $tenant, $base): array {
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+            $permissions = $user->getAllPermissions()->pluck('name')->sort()->values()->all();
+
+            $pharmacies = in_array('pharmacies.access_all', $permissions, true)
+                ? Pharmacy::query()->orderBy('name')->get()
+                : $user->pharmacies()->orderBy('name')->get();
+
+            return $base + [
+                'tenant' => ['id' => $tenant->id, 'name' => $tenant->name, 'status' => $tenant->status->value],
+                'roles' => $user->getRoleNames()->values()->all(),
+                'permissions' => $permissions,
+                'pharmacies' => $pharmacies->map(fn (Pharmacy $p) => ['id' => $p->id, 'name' => $p->name])->values()->all(),
+            ];
+        });
+    }
+}

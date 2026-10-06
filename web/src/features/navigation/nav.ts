@@ -1,0 +1,31 @@
+import HomeOutlined from '@mui/icons-material/HomeOutlined'
+import MarkEmailUnreadOutlined from '@mui/icons-material/MarkEmailUnreadOutlined'
+import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined'
+import type { SvgIconComponent } from '@mui/icons-material'
+
+import { es } from '@/i18n/es'
+import { hasAny } from '@/lib/auth/permissions'
+
+export type NavItem = {
+  label: string
+  href: string
+  icon: SvgIconComponent
+  permission?: string | readonly string[]
+}
+
+export const tenantNav: NavItem[] = [{ label: es.nav.home, href: '/', icon: HomeOutlined }]
+
+export const platformNav: NavItem[] = [
+  { label: es.nav.tenants, href: '/platform/tenants', icon: StorefrontOutlined },
+  { label: es.nav.demoRequests, href: '/platform/demo-requests', icon: MarkEmailUnreadOutlined },
+]
+
+export function filterNav(items: readonly NavItem[], permissions: readonly string[]): NavItem[] {
+  return items.filter(item => hasAny(permissions, item.permission))
+}
+
+export function isActive(pathname: string, href: string): boolean {
+  if (href === '/') return pathname === '/'
+
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
