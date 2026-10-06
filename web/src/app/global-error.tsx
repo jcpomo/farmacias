@@ -13,7 +13,7 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
   }, [error])
 
   return (
-    <html lang="es">
+    <html lang="es" suppressHydrationWarning>
       <body>
         <title>{`${es.errors.unexpectedTitle} · ${es.app.name}`}</title>
         <ThemeProvider theme={theme}>

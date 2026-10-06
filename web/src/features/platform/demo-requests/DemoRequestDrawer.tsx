@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Button, Divider, Drawer, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import Link from 'next/link'
 import { useSnackbar } from 'notistack'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
@@ -32,7 +32,7 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
   const { enqueueSnackbar } = useSnackbar()
   const update = useUpdateDemoRequest(demo.id)
   const converted = demo.status === 'converted'
-  const { register, handleSubmit, formState, setError } = useForm<DemoRequestUpdateInput>({
+  const { control, register, handleSubmit, formState, setError } = useForm<DemoRequestUpdateInput>({
     resolver: zodResolver(demoRequestUpdateSchema),
     // Una solicitud convertida no puede cambiar de estado (la API responde INVALID_TRANSITION); solo se editan las notas.
     defaultValues: {
@@ -70,19 +70,28 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
         {converted ? (
           <Typography color="success.main">{t.status.converted}</Typography>
         ) : (
-          <TextField
-            select
-            label={es.common.status}
-            {...register('status')}
-            error={!!formState.errors.status}
-            helperText={formState.errors.status?.message}
-          >
-            {EDITABLE_DEMO_STATUSES.map(status => (
-              <MenuItem key={status} value={status}>
-                {t.status[status]}
-              </MenuItem>
-            ))}
-          </TextField>
+          <Controller
+            name="status"
+            control={control}
+            render={({ field, fieldState }) => (
+              <TextField
+                select
+                label={es.common.status}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                inputRef={field.ref}
+                error={!!fieldState.error}
+                helperText={fieldState.error?.message}
+              >
+                {EDITABLE_DEMO_STATUSES.map(status => (
+                  <MenuItem key={status} value={status}>
+                    {t.status[status]}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+          />
         )}
         <TextField
           label={t.internalNotes}

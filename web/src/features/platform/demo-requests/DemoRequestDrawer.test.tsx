@@ -56,4 +56,15 @@ describe('DemoRequestDrawer', () => {
       expect(enqueueSnackbar).toHaveBeenCalledWith('Transición no permitida', { variant: 'error' })
     )
   })
+
+  it('muestra el estado actual en el select sin errores de MUI', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<DemoRequestDrawer demo={{ ...demo, status: 'contacted' }} onClose={vi.fn()} />)
+
+    expect(screen.getByRole('combobox', { name: es.common.status })).toHaveTextContent(
+      es.platform.demoRequests.status.contacted
+    )
+    expect(errorSpy).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+  })
 })
