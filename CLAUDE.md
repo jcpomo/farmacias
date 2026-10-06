@@ -38,6 +38,7 @@ php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
 - Organización del código: Controller fino → FormRequest → Policy → Service → Model → Resource. Sin repositorios.
 - Errores: lanzar `App\Exceptions\ApiException(ErrorCode::X, 'mensaje', status)`. El renderer produce `{message, code, errors?}`. Respuestas correctas `{data}` y listados `ApiResponse::paginated()` (`{data, meta}`).
 - Listados: leer parámetros con `ListQuery::stringParam()` (nunca castear `$request->string()` sobre query params), buscar con `ListQuery::like()` y comprobar filtros con `!== null`.
+- Filtros: `?filter[campo]=` leídos con `ListQuery::filter()`.
 - Toda ruta nueva queda cubierta por `tests/Feature/Security/RouteAuditTest.php`. Cada módulo de cliente añade pruebas de aislamiento: un usuario del cliente A no ve, edita, borra ni enlaza recursos del cliente B (404/422).
 - Helpers de prueba (`tests/Pest.php`): `makeTenant()`, `makeTenantUser($tenant, $permissions, $role)` e `inTenant($tenant, fn)`.
 

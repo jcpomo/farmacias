@@ -92,7 +92,7 @@ it('lista clientes paginados con filtros y contadores', function () {
 
     $this->getJson('/api/platform/tenants')->assertOk()->assertJsonPath('meta.total', 2)
         ->assertJsonStructure(['data' => [['id', 'name', 'status', 'pharmacies_count', 'users_count']], 'meta']);
-    $this->getJson('/api/platform/tenants?status=suspended')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Farmacia Beta');
+    $this->getJson('/api/platform/tenants?filter[status]=suspended')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Farmacia Beta');
     $this->getJson('/api/platform/tenants?search=Alfa')->assertOk()->assertJsonCount(1, 'data');
 });
 
@@ -169,4 +169,13 @@ it('suspender solo revoca los tokens del cliente suspendido', function () {
     $this->postJson("/api/platform/tenants/{$a->id}/suspend")->assertOk();
 
     expect($other->tokens()->count())->toBe(1)->and($admin->tokens()->count())->toBe(1);
+});
+
+it('ignora el filtro de estado en forma de array o vacío', function () {
+    makeTenant(['name' => 'Farmacia Alfa']);
+    makeTenant(['name' => 'Farmacia Beta', 'status' => 'suspended']);
+
+    $this->getJson('/api/platform/tenants?filter[status][]=x')->assertOk()->assertJsonPath('meta.total', 2);
+    $this->getJson('/api/platform/tenants?filter[status]=%20')->assertOk()->assertJsonPath('meta.total', 2);
+    $this->getJson('/api/platform/tenants?filter=x')->assertOk()->assertJsonPath('meta.total', 2);
 });

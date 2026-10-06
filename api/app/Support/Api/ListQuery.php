@@ -19,8 +19,21 @@ final class ListQuery
      */
     public static function stringParam(Request $request, string $key): ?string
     {
-        $value = $request->query($key);
+        return self::cleanString($request->query($key));
+    }
 
+    /**
+     * Lee un filtro `?filter[campo]=` con la misma protección que stringParam().
+     */
+    public static function filter(Request $request, string $field): ?string
+    {
+        $filters = $request->query('filter');
+
+        return is_array($filters) ? self::cleanString($filters[$field] ?? null) : null;
+    }
+
+    private static function cleanString(mixed $value): ?string
+    {
         if (! is_string($value)) {
             return null;
         }

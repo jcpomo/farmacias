@@ -67,7 +67,7 @@ it('el super-administrador lista, filtra y actualiza solicitudes', function () {
 
     $this->getJson('/api/platform/demo-requests?per_page=2')->assertOk()
         ->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 4)->assertJsonPath('meta.last_page', 2);
-    $this->getJson('/api/platform/demo-requests?status=contacted')->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson('/api/platform/demo-requests?filter[status]=contacted')->assertOk()->assertJsonCount(1, 'data');
     $this->getJson('/api/platform/demo-requests?search=Buscada')->assertOk()->assertJsonPath('data.0.id', $contacted->id);
 
     $this->patchJson("/api/platform/demo-requests/{$contacted->id}", ['status' => 'discarded', 'internal_notes' => 'No interesa'])
@@ -92,7 +92,7 @@ it('un usuario de cliente no accede a la plataforma', function () {
 it('no falla con parámetros de listado en forma de array', function () {
     Sanctum::actingAs(User::factory()->superadmin()->create());
 
-    $this->getJson('/api/platform/demo-requests?sort[]=x&search[]=y&status[]=z')->assertOk();
+    $this->getJson('/api/platform/demo-requests?sort[]=x&search[]=y&filter[status][]=z')->assertOk();
 });
 
 it('escapa los comodines LIKE de la búsqueda', function () {
