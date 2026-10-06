@@ -2186,7 +2186,7 @@ export function useTenants(params: TenantListParams) {
             page: params.page,
             per_page: params.perPage,
             search: params.search || undefined,
-            status: params.status || undefined,
+            'filter[status]': params.status || undefined,
           },
         })
       ).data,
@@ -2848,7 +2848,7 @@ export function useDemoRequests(params: DemoRequestListParams) {
             page: params.page,
             per_page: params.perPage,
             search: params.search || undefined,
-            status: params.status || undefined,
+            'filter[status]': params.status || undefined,
           },
         })
       ).data,
