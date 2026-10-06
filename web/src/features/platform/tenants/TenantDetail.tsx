@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Alert, Button, Card, CardContent, CircularProgress, Grid, Stack, TextField, Typography } from '@mui/material'
+import { useQueryClient } from '@tanstack/react-query'
 import { useSnackbar } from 'notistack'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -14,7 +15,7 @@ import { toApiError } from '@/lib/api/errors'
 import type { Tenant } from '@/lib/api/types'
 import { formatDate } from '@/lib/format'
 
-import { useTenant, useTenantAction, useUpdateTenant, type TenantAction } from './api'
+import { tenantKeys, useTenant, useTenantAction, useUpdateTenant, type TenantAction } from './api'
 import { TENANT_UPDATE_FIELDS, tenantUpdateSchema, type TenantUpdateInput } from './schemas'
 import { TENANT_STATUS_COLOR } from './TenantsTable'
 
@@ -38,6 +39,7 @@ function toForm(tenant: Tenant): TenantUpdateInput {
 
 export function TenantDetail({ id }: { id: number }) {
   const { enqueueSnackbar } = useSnackbar()
+  const queryClient = useQueryClient()
   const { data: tenant, isPending, error } = useTenant(id)
   const update = useUpdateTenant(id)
   const action = useTenantAction(id)
@@ -45,15 +47,16 @@ export function TenantDetail({ id }: { id: number }) {
   const { register, handleSubmit, formState, setError, reset } = useForm<TenantUpdateInput>({ resolver: zodResolver(tenantUpdateSchema) })
 
   useEffect(() => {
-    if (tenant) reset(toForm(tenant))
-  }, [tenant, reset])
+    if (tenant && !formState.isDirty) reset(toForm(tenant))
+  }, [tenant, reset, formState.isDirty])
 
   if (isPending) return <CircularProgress />
   if (error || !tenant) return <Alert severity="error">{toApiError(error).message}</Alert>
 
   const onSubmit = handleSubmit(async values => {
     try {
-      await update.mutateAsync(values)
+      const updated = await update.mutateAsync(values)
+      reset(toForm(updated))
       enqueueSnackbar(t.updated, { variant: 'success' })
     } catch (e) {
       const apiError = toApiError(e)
@@ -69,6 +72,7 @@ export function TenantDetail({ id }: { id: number }) {
       enqueueSnackbar(t.actions.done, { variant: 'success' })
     } catch (e) {
       enqueueSnackbar(toApiError(e).message, { variant: 'error' })
+      void queryClient.invalidateQueries({ queryKey: tenantKeys.detail(id) })
     } finally {
       setPending(null)
     }

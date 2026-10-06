@@ -7,6 +7,7 @@ export const es = {
     confirm: 'Confirmar',
     search: 'Buscar',
     loading: 'Cargando…',
+    retry: 'Reintentar',
     empty: '—',
     all: 'Todos',
     back: 'Volver',
@@ -93,6 +94,8 @@ export const es = {
       create: 'Dar de alta',
       created: 'Cliente creado. El titular ha recibido un email para crear su contraseña.',
       updated: 'Datos del cliente guardados.',
+      demoLoadError: 'No se ha podido cargar la solicitud de demo. Puedes dar de alta el cliente sin vincularla.',
+      demoAlreadyConverted: 'Esta solicitud de demo ya fue convertida en cliente; el alta no quedará vinculada a ella.',
       fromDemo: (pharmacy: string) => `Alta a partir de la solicitud de demo de ${pharmacy}`,
       status: { active: 'Activo', suspended: 'Suspendido', cancelled: 'Baja' },
       actions: {

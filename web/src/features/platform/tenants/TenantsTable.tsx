@@ -1,7 +1,7 @@
 'use client'
 
 import AddOutlined from '@mui/icons-material/AddOutlined'
-import { Button, Card, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Button, Card, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import { DataGrid, type GridColDef, type GridPaginationModel } from '@mui/x-data-grid'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -10,6 +10,7 @@ import { useDeferredValue, useState } from 'react'
 import { StatusChip, type ChipColor } from '@/components/data/StatusChip'
 import { es } from '@/i18n/es'
 import type { Tenant, TenantStatus } from '@/lib/api/types'
+import { toApiError } from '@/lib/api/errors'
 import { formatDate } from '@/lib/format'
 
 import { useTenants } from './api'
@@ -39,7 +40,7 @@ export function TenantsTable() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<TenantStatus | ''>('')
   const deferredSearch = useDeferredValue(search)
-  const { data, isFetching } = useTenants({ page: pagination.page + 1, perPage: pagination.pageSize, search: deferredSearch, status })
+  const { data, isFetching, error, refetch } = useTenants({ page: pagination.page + 1, perPage: pagination.pageSize, search: deferredSearch, status })
 
   return (
     <Stack spacing={2}>
@@ -51,12 +52,18 @@ export function TenantsTable() {
       </Stack>
       <Card sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mb={2}>
-          <TextField label={es.common.search} value={search} onChange={e => setSearch(e.target.value)} sx={{ maxWidth: 360 }} />
+          <TextField label={es.common.search} value={search} onChange={e => {
+              setSearch(e.target.value)
+              setPagination(p => ({ ...p, page: 0 }))
+            }} sx={{ maxWidth: 360 }} />
           <TextField
             select
             label={es.common.status}
             value={status}
-            onChange={e => setStatus(e.target.value as TenantStatus | '')}
+            onChange={e => {
+              setStatus(e.target.value as TenantStatus | '')
+              setPagination(p => ({ ...p, page: 0 }))
+            }}
             sx={{ maxWidth: 200 }}
           >
             <MenuItem value="">{es.common.all}</MenuItem>
@@ -67,6 +74,19 @@ export function TenantsTable() {
             ))}
           </TextField>
         </Stack>
+        {error && (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => void refetch()}>
+                {es.common.retry}
+              </Button>
+            }
+          >
+            {toApiError(error).message}
+          </Alert>
+        )}
         <DataGrid
           autoHeight
           rows={data?.data ?? []}

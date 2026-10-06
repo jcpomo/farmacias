@@ -73,7 +73,7 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
       router.push(`/platform/tenants/${tenant.id}`)
     } catch (error) {
       const apiError = toApiError(error)
-      if (!applyFieldErrors(apiError, setError, TENANT_CREATE_FIELDS)) enqueueSnackbar(apiError.message, { variant: 'error' })
+      if (!applyFieldErrors(apiError, setError, TENANT_CREATE_FIELDS)) enqueueSnackbar(apiError.fieldErrors.demo_request_id?.[0] ?? apiError.message, { variant: 'error' })
     }
   })
 
