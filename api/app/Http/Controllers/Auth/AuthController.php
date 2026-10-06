@@ -38,10 +38,17 @@ class AuthController extends Controller
 
         $this->access->assertCanAccess($user);
 
-        $token = $user->createToken($request->string('device_name', 'web')->toString())->plainTextToken;
+        $token = $user->createToken($this->deviceName($request))->plainTextToken;
         $user->forceFill(['last_login_at' => now()])->save();
 
         return response()->json(['data' => ['token' => $token] + $this->payload->for($user)]);
+    }
+
+    private function deviceName(LoginRequest $request): string
+    {
+        $name = $request->input('device_name');
+
+        return is_string($name) && $name !== '' ? $name : 'web';
     }
 
     public function me(Request $request): JsonResponse

@@ -92,6 +92,8 @@ it('sin pharmacies.access_all solo devuelve las farmacias asignadas', function (
 
 it('con pharmacies.access_all devuelve todas las farmacias del cliente', function () {
     ownerWithPharmacies(assigned: 1, others: 2);
+    $other = makeTenant();
+    inTenant($other, fn () => Pharmacy::factory()->count(2)->create());
 
     $this->postJson('/api/auth/login', ['email' => 'owner@farmacia.com', 'password' => 'secreto123'])
         ->assertOk()->assertJsonCount(3, 'data.pharmacies');
@@ -123,4 +125,17 @@ it('comprueba un hash ficticio cuando el email no existe para igualar tiempos', 
         ->assertStatus(401)->assertJsonPath('code', 'INVALID_CREDENTIALS');
 
     Hash::shouldHaveReceived('check')->once();
+});
+
+it('un email en forma de array responde 422 y no 500', function () {
+    $this->postJson('/api/auth/login', ['email' => ['x'], 'password' => 'secreto123'])
+        ->assertStatus(422)->assertJsonPath('code', 'VALIDATION_FAILED')->assertJsonValidationErrors('email');
+});
+
+it('con device_name nulo el token se llama web', function () {
+    [, $owner] = ownerWithPharmacies();
+
+    $this->postJson('/api/auth/login', ['email' => 'owner@farmacia.com', 'password' => 'secreto123', 'device_name' => null])->assertOk();
+
+    expect($owner->tokens()->sole()->name)->toBe('web');
 });
