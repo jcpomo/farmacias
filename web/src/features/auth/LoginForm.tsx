@@ -10,6 +10,7 @@ import { useForm } from 'react-hook-form'
 
 import { es } from '@/i18n/es'
 import { loginErrorMessage } from '@/lib/auth/loginErrors'
+import { safeCallbackUrl } from '@/lib/auth/safeCallbackUrl'
 
 import { loginSchema, type LoginInput } from './schemas'
 
@@ -32,7 +33,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
     }
 
     // El layout de destino redirige a /platform si es super-administrador.
-    router.replace(callbackUrl?.startsWith('/') ? callbackUrl : '/')
+    router.replace(safeCallbackUrl(callbackUrl))
     router.refresh()
   })
 
