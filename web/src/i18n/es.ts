@@ -73,6 +73,7 @@ export const es = {
   platform: {
     tenants: {
       title: 'Clientes',
+      detailTitle: 'Cliente',
       new: 'Nuevo cliente',
       name: 'Nombre comercial',
       cif: 'CIF',

@@ -17,7 +17,7 @@ import { formatDate } from '@/lib/format'
 
 import { tenantKeys, useTenant, useTenantAction, useUpdateTenant, type TenantAction } from './api'
 import { TENANT_UPDATE_FIELDS, tenantUpdateSchema, type TenantUpdateInput } from './schemas'
-import { TENANT_STATUS_COLOR } from './TenantsTable'
+import { TENANT_STATUS_COLOR } from './status'
 
 const t = es.platform.tenants
 

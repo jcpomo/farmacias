@@ -1,4 +1,4 @@
-import { handleUnauthorized, resetUnauthorized } from './unauthorized'
+import { handleUnauthorized, loginCallbackUrl, resetUnauthorized } from './unauthorized'
 
 describe('handleUnauthorized', () => {
   beforeEach(() => resetUnauthorized())
@@ -32,5 +32,13 @@ describe('handleUnauthorized', () => {
     handleUnauthorized(signOutFn)
 
     expect(signOutFn).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('loginCallbackUrl', () => {
+  it('vuelve al login con la ruta actual como callbackUrl', () => {
+    expect(loginCallbackUrl({ pathname: '/platform/tenants', search: '?page=2' })).toBe(
+      '/login?callbackUrl=%2Fplatform%2Ftenants%3Fpage%3D2'
+    )
   })
 })

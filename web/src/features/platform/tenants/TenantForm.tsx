@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Alert, Button, Card, CardContent, Grid, Stack, TextField, Typography } from '@mui/material'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
 import { useForm, type Path } from 'react-hook-form'
@@ -124,7 +125,9 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
         </Card>
       ))}
       <Stack direction="row" justifyContent="flex-end" spacing={2}>
-        <Button onClick={() => router.back()}>{es.common.cancel}</Button>
+        <Button component={Link} href="/platform/tenants">
+          {es.common.cancel}
+        </Button>
         <Button type="submit" variant="contained" disabled={formState.isSubmitting}>
           {t.create}
         </Button>

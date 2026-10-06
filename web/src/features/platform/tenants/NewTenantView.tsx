@@ -1,23 +1,16 @@
 'use client'
 
 import { Alert, CircularProgress, Stack, Typography } from '@mui/material'
-import { useQuery } from '@tanstack/react-query'
 
-import { toApiError } from '@/lib/api/errors'
+import { useDemoRequest } from '@/features/platform/demo-requests/api'
 import { es } from '@/i18n/es'
-import type { DemoRequest } from '@/lib/api/types'
-import { useApi } from '@/lib/api/useApi'
+import { toApiError } from '@/lib/api/errors'
 
 import { demoToTenantDefaults, emptyTenantCreate } from './schemas'
 import { TenantForm } from './TenantForm'
 
 export function NewTenantView({ demoId }: { demoId?: number }) {
-  const api = useApi()
-  const demo = useQuery({
-    queryKey: ['platform', 'demo-requests', 'detail', demoId],
-    queryFn: async () => (await api.get<{ data: DemoRequest }>(`/platform/demo-requests/${demoId}`)).data.data,
-    enabled: demoId !== undefined,
-  })
+  const demo = useDemoRequest(demoId)
 
   const converted = demo.data?.status === 'converted'
   const prefill = demo.data && !converted ? demo.data : undefined

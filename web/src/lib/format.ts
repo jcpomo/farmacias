@@ -1,3 +1,5 @@
+import { es } from '@/i18n/es'
+
 const TIME_ZONE = 'Europe/Madrid'
 
 const dateTimeFormatter = new Intl.DateTimeFormat('es-ES', {
@@ -17,9 +19,9 @@ const dateFormatter = new Intl.DateTimeFormat('es-ES', {
 })
 
 export function formatDateTime(iso: string | null | undefined): string {
-  return iso ? dateTimeFormatter.format(new Date(iso)) : '—'
+  return iso ? dateTimeFormatter.format(new Date(iso)) : es.common.empty
 }
 
 export function formatDate(iso: string | null | undefined): string {
-  return iso ? dateFormatter.format(new Date(iso)) : '—'
+  return iso ? dateFormatter.format(new Date(iso)) : es.common.empty
 }

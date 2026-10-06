@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useDeferredValue, useState } from 'react'
 
-import { StatusChip, type ChipColor } from '@/components/data/StatusChip'
+import { StatusChip } from '@/components/data/StatusChip'
 import { es } from '@/i18n/es'
 import type { Tenant, TenantStatus } from '@/lib/api/types'
 import { toApiError } from '@/lib/api/errors'
@@ -15,14 +15,9 @@ import { DEFAULT_SORT_MODEL, toSortParam } from '@/lib/api/sort'
 import { formatDate } from '@/lib/format'
 
 import { useTenants } from './api'
+import { TENANT_STATUS_COLOR } from './status'
 
 const t = es.platform.tenants
-
-export const TENANT_STATUS_COLOR: Record<TenantStatus, ChipColor> = {
-  active: 'success',
-  suspended: 'warning',
-  cancelled: 'default',
-}
 
 const columns: GridColDef<Tenant>[] = [
   {

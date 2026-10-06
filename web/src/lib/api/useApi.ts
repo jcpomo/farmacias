@@ -5,7 +5,7 @@ import { signOut, useSession } from 'next-auth/react'
 import { useMemo } from 'react'
 
 import { createApiClient } from './client'
-import { handleUnauthorized } from './unauthorized'
+import { handleUnauthorized, loginCallbackUrl } from './unauthorized'
 
 export function useApi(): AxiosInstance {
   const { data } = useSession()
@@ -16,7 +16,7 @@ export function useApi(): AxiosInstance {
       createApiClient({
         token,
         onUnauthorized: () => {
-          handleUnauthorized(() => signOut({ callbackUrl: '/login' }))
+          handleUnauthorized(() => signOut({ callbackUrl: loginCallbackUrl(window.location) }))
         },
       }),
     [token]

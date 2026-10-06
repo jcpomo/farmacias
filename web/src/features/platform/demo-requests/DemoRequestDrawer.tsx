@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form'
 
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
+import { applyFieldErrors } from '@/lib/api/fieldErrors'
 import type { DemoRequest } from '@/lib/api/types'
 import { formatDateTime } from '@/lib/format'
 
@@ -31,7 +32,7 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
   const { enqueueSnackbar } = useSnackbar()
   const update = useUpdateDemoRequest(demo.id)
   const converted = demo.status === 'converted'
-  const { register, handleSubmit, formState } = useForm<DemoRequestUpdateInput>({
+  const { register, handleSubmit, formState, setError } = useForm<DemoRequestUpdateInput>({
     resolver: zodResolver(demoRequestUpdateSchema),
     // Una solicitud convertida no puede cambiar de estado (la API responde INVALID_TRANSITION); solo se editan las notas.
     defaultValues: {
@@ -46,7 +47,9 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
       enqueueSnackbar(t.updated, { variant: 'success' })
       onClose()
     } catch (error) {
-      enqueueSnackbar(toApiError(error).message, { variant: 'error' })
+      const apiError = toApiError(error)
+      if (!applyFieldErrors(apiError, setError, ['status', 'internal_notes']))
+        enqueueSnackbar(apiError.message, { variant: 'error' })
     }
   })
 
@@ -67,7 +70,13 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
         {converted ? (
           <Typography color="success.main">{t.status.converted}</Typography>
         ) : (
-          <TextField select label={es.common.status} {...register('status')}>
+          <TextField
+            select
+            label={es.common.status}
+            {...register('status')}
+            error={!!formState.errors.status}
+            helperText={formState.errors.status?.message}
+          >
             {EDITABLE_DEMO_STATUSES.map(status => (
               <MenuItem key={status} value={status}>
                 {t.status[status]}
