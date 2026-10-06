@@ -139,3 +139,15 @@ it('con device_name nulo el token se llama web', function () {
 
     expect($owner->tokens()->sole()->name)->toBe('web');
 });
+
+it('rechaza un token con más de 480 minutos de antigüedad', function () {
+    [, $owner] = ownerWithPharmacies();
+    $token = $this->postJson('/api/auth/login', ['email' => 'owner@farmacia.com', 'password' => 'secreto123'])->json('data.token');
+
+    $this->travel(479)->minutes();
+    $this->withToken($token)->getJson('/api/auth/me')->assertOk()->assertJsonPath('data.user.id', $owner->id);
+
+    app('auth')->forgetGuards();
+    $this->travel(2)->minutes();
+    $this->withToken($token)->getJson('/api/auth/me')->assertStatus(401)->assertJsonPath('code', 'UNAUTHENTICATED');
+});
