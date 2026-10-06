@@ -1,0 +1,31 @@
+'use client'
+
+import { createTheme } from '@mui/material/styles'
+import { esES as coreEsES } from '@mui/material/locale'
+import { esES as gridEsES } from '@mui/x-data-grid/locales'
+
+export const theme = createTheme(
+  {
+    cssVariables: true,
+    palette: {
+      mode: 'light',
+      primary: { main: '#0F766E' },
+      secondary: { main: '#1D4ED8' },
+      background: { default: '#F6F8F8', paper: '#FFFFFF' },
+    },
+    shape: { borderRadius: 10 },
+    typography: {
+      fontFamily: 'var(--font-inter), system-ui, sans-serif',
+      h1: { fontSize: '1.75rem', fontWeight: 600 },
+      h2: { fontSize: '1.375rem', fontWeight: 600 },
+      h3: { fontSize: '1.125rem', fontWeight: 600 },
+    },
+    components: {
+      MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { textTransform: 'none', fontWeight: 600 } } },
+      MuiCard: { defaultProps: { variant: 'outlined' } },
+      MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
+    },
+  },
+  coreEsES,
+  gridEsES
+)
