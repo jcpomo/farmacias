@@ -1,7 +1,7 @@
 'use client'
 
 import MenuOutlined from '@mui/icons-material/MenuOutlined'
-import { AppBar, Box, Drawer, IconButton, Toolbar, Typography, useMediaQuery, useTheme } from '@mui/material'
+import { AppBar, Box, Drawer, IconButton, Toolbar, Typography } from '@mui/material'
 import { useSession } from 'next-auth/react'
 import { useState, type ReactNode } from 'react'
 
@@ -12,10 +12,9 @@ import { NavList } from './NavList'
 import { UserMenu } from './UserMenu'
 
 const DRAWER_WIDTH = 248
+const paperSx = { width: DRAWER_WIDTH, boxSizing: 'border-box' } as const
 
 export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'; children: ReactNode }) {
-  const theme = useTheme()
-  const isDesktop = useMediaQuery(theme.breakpoints.up('md'))
   const [mobileOpen, setMobileOpen] = useState(false)
   const { data } = useSession()
 
@@ -42,11 +41,14 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
         sx={{ borderBottom: 1, borderColor: 'divider', ml: { md: `${DRAWER_WIDTH}px` }, width: { md: `calc(100% - ${DRAWER_WIDTH}px)` } }}
       >
         <Toolbar>
-          {!isDesktop && (
-            <IconButton edge="start" onClick={() => setMobileOpen(true)} sx={{ mr: 1 }} aria-label="menu">
-              <MenuOutlined />
-            </IconButton>
-          )}
+          <IconButton
+            edge="start"
+            onClick={() => setMobileOpen(true)}
+            sx={{ mr: 1, display: { md: 'none' } }}
+            aria-label={es.common.openMenu}
+          >
+            <MenuOutlined />
+          </IconButton>
           <Typography variant="h3" sx={{ flexGrow: 1 }} noWrap>
             {title}
           </Typography>
@@ -54,10 +56,18 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
         </Toolbar>
       </AppBar>
       <Drawer
-        variant={isDesktop ? 'permanent' : 'temporary'}
-        open={isDesktop || mobileOpen}
+        variant="permanent"
+        open
+        sx={{ display: { xs: 'none', md: 'block' }, width: DRAWER_WIDTH, flexShrink: 0, '& .MuiDrawer-paper': paperSx }}
+      >
+        {drawer}
+      </Drawer>
+      <Drawer
+        variant="temporary"
+        open={mobileOpen}
         onClose={() => setMobileOpen(false)}
-        sx={{ width: DRAWER_WIDTH, flexShrink: 0, '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' } }}
+        ModalProps={{ keepMounted: true }}
+        sx={{ display: { xs: 'block', md: 'none' }, '& .MuiDrawer-paper': paperSx }}
       >
         {drawer}
       </Drawer>

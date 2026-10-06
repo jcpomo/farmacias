@@ -2,6 +2,7 @@ export const es = {
   app: { name: 'Gesfar', platformName: 'Plataforma Gesfar' },
   common: {
     save: 'Guardar',
+    openMenu: 'Abrir menú',
     cancel: 'Cancelar',
     confirm: 'Confirmar',
     search: 'Buscar',
