@@ -13,6 +13,7 @@ final class TenantContext
     public function set(?Tenant $tenant): void
     {
         $this->tenant = $tenant;
+        setPermissionsTeamId($tenant?->id);
     }
 
     public function clear(): void
