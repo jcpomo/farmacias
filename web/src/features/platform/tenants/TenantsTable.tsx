@@ -1,0 +1,88 @@
+'use client'
+
+import AddOutlined from '@mui/icons-material/AddOutlined'
+import { Button, Card, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { DataGrid, type GridColDef, type GridPaginationModel } from '@mui/x-data-grid'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useDeferredValue, useState } from 'react'
+
+import { StatusChip, type ChipColor } from '@/components/data/StatusChip'
+import { es } from '@/i18n/es'
+import type { Tenant, TenantStatus } from '@/lib/api/types'
+import { formatDate } from '@/lib/format'
+
+import { useTenants } from './api'
+
+const t = es.platform.tenants
+
+export const TENANT_STATUS_COLOR: Record<TenantStatus, ChipColor> = { active: 'success', suspended: 'warning', cancelled: 'default' }
+
+const columns: GridColDef<Tenant>[] = [
+  { field: 'name', headerName: t.name, flex: 1.5, minWidth: 180 },
+  { field: 'cif', headerName: t.cif, width: 120 },
+  { field: 'contact_email', headerName: t.contactEmail, flex: 1, minWidth: 180 },
+  {
+    field: 'status',
+    headerName: es.common.status,
+    width: 130,
+    renderCell: ({ row }) => <StatusChip label={t.status[row.status]} color={TENANT_STATUS_COLOR[row.status]} />,
+  },
+  { field: 'pharmacies_count', headerName: t.pharmacies, width: 100, type: 'number' },
+  { field: 'users_count', headerName: t.users, width: 100, type: 'number' },
+  { field: 'created_at', headerName: es.common.createdAt, width: 130, valueFormatter: (value: string) => formatDate(value) },
+]
+
+export function TenantsTable() {
+  const router = useRouter()
+  const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 25 })
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<TenantStatus | ''>('')
+  const deferredSearch = useDeferredValue(search)
+  const { data, isFetching } = useTenants({ page: pagination.page + 1, perPage: pagination.pageSize, search: deferredSearch, status })
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2}>
+        <Typography variant="h1">{t.title}</Typography>
+        <Button component={Link} href="/platform/tenants/new" variant="contained" startIcon={<AddOutlined />}>
+          {t.new}
+        </Button>
+      </Stack>
+      <Card sx={{ p: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mb={2}>
+          <TextField label={es.common.search} value={search} onChange={e => setSearch(e.target.value)} sx={{ maxWidth: 360 }} />
+          <TextField
+            select
+            label={es.common.status}
+            value={status}
+            onChange={e => setStatus(e.target.value as TenantStatus | '')}
+            sx={{ maxWidth: 200 }}
+          >
+            <MenuItem value="">{es.common.all}</MenuItem>
+            {(Object.keys(t.status) as TenantStatus[]).map(key => (
+              <MenuItem key={key} value={key}>
+                {t.status[key]}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+        <DataGrid
+          autoHeight
+          rows={data?.data ?? []}
+          columns={columns}
+          loading={isFetching}
+          rowCount={data?.meta.total ?? 0}
+          paginationMode="server"
+          paginationModel={pagination}
+          onPaginationModelChange={setPagination}
+          pageSizeOptions={[10, 25, 50, 100]}
+          disableColumnFilter
+          disableRowSelectionOnClick
+          onRowClick={({ row }) => router.push(`/platform/tenants/${row.id}`)}
+          sx={{ border: 0, '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+        />
+      </Card>
+    </Stack>
+  )
+}
