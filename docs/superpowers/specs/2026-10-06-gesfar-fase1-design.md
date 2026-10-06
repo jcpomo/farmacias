@@ -97,7 +97,10 @@ Cada push y cada PR que toque la carpeta correspondiente ejecuta:
 - **Entidades de plataforma**, sin `tenant_id`:
   - `tenants`
   - `demo_requests`
-  - los usuarios de plataforma (`users.tenant_id = null` y el rol global `SuperAdmin`)
+  - los usuarios de plataforma (`users.tenant_id = null` y `users.is_superadmin = true`). Es una marca en el usuario y no un rol de Spatie, porque en el modo teams no se puede asignar limpiamente un rol sin cliente.
+- **Excepciones al filtro global:**
+  - `User` **no** usa `BelongsToTenant`, porque el login busca por email antes de conocer el cliente. Las consultas de usuarios dentro de un cliente usan siempre el scope `inCurrentTenant()`, y su route binding filtra por cliente.
+  - Las tablas pivote (`pharmacy_user`, `center_user`, `center_pharmacy`) no llevan `tenant_id`, porque sus dos lados ya están filtrados.
 - **Entidades de cliente**, con `tenant_id`: pharmacies, users (salvo los de plataforma), roles (a través de Spatie teams), centers, shipments y todas sus tablas hijas, incidents e incident_comments, files, notifications y activity_log.
   - Las tablas hijas, como `shipment_items`, también llevan `tenant_id`. Así el filtro funciona sin JOIN y no se puede romper por un error de relación.
 
@@ -117,7 +120,7 @@ Cada push y cada PR que toque la carpeta correspondiente ejecuta:
 
 ### 3.3 Plataforma (Super-administrador)
 
-- Rutas bajo `/api/platform/*`, protegidas con el middleware `platform`: el usuario no tiene `tenant_id` y tiene el rol `SuperAdmin`.
+- Rutas bajo `/api/platform/*`, protegidas con el middleware `platform`: el usuario no tiene `tenant_id` y tiene `is_superadmin = true`. En la plataforma, ese middleware hace de autorización; no hay Policies.
 - El Super-administrador **no ve datos operativos** de los clientes (centros, albaranes, incidencias, usuarios). Solo ve los metadatos del cliente y sus contadores agregados.
 - **Alta de un cliente** (`POST /platform/tenants`), en una sola transacción:
   1. crea el cliente;
@@ -139,7 +142,8 @@ Cada push y cada PR que toque la carpeta correspondiente ejecuta:
 
 - Todas las personas son `users`: Titular, farmacéuticos, técnicos y conductores. **No** hay tablas `technicals` ni `drivers`.
 - **Campos:** `tenant_id`, nombre, apellidos, email (único global), DNI, teléfono, dirección, avatar, `active` (bool), `last_login_at`, borrado lógico.
-- **Alta:** se envía un enlace de un solo uso para establecer la contraseña. Usa el sistema de reseteo de contraseñas de Laravel y caduca a las 72 horas.
+- **Alta:** se envía un enlace de un solo uso para establecer la contraseña. Usa el broker de contraseñas de Laravel `new_users`, con su propia tabla `password_set_tokens`, y caduca a las 72 horas. La recuperación de contraseña usa el broker `users` (`password_reset_tokens`, 60 minutos). Al estar en tablas separadas, un token no sirve para el otro flujo.
+- Los emails se guardan en minúsculas y sin espacios.
 - **Login:** `POST /api/auth/login` y su respuesta:
   - Si el usuario está inactivo, responde `USER_DISABLED`.
   - Si su cliente está suspendido, responde `TENANT_SUSPENDED`.
