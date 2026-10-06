@@ -15,6 +15,7 @@ export const es = {
     status: 'Estado',
     createdAt: 'Fecha de alta',
     actions: 'Acciones',
+    backHome: 'Volver al inicio',
   },
   validation: {
     required: 'Este campo es obligatorio.',
@@ -26,6 +27,9 @@ export const es = {
   errors: {
     network: 'No se puede conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.',
     generic: 'Ha ocurrido un error inesperado. Inténtalo de nuevo.',
+    notFoundTitle: 'Página no encontrada',
+    notFoundBody: 'La página que buscas no existe o ya no está disponible.',
+    unexpectedTitle: 'Algo ha salido mal',
   },
   auth: {
     login: {
