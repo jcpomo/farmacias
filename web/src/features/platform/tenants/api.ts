@@ -7,7 +7,13 @@ import { useApi } from '@/lib/api/useApi'
 
 import type { TenantCreateInput, TenantUpdateInput } from './schemas'
 
-export type TenantListParams = { page: number; perPage: number; search: string; status: TenantStatus | '' }
+export type TenantListParams = {
+  page: number
+  perPage: number
+  search: string
+  status: TenantStatus | ''
+  sort: string | undefined
+}
 export type TenantAction = 'suspend' | 'reactivate' | 'cancel'
 
 export const tenantKeys = {
@@ -29,6 +35,7 @@ export function useTenants(params: TenantListParams) {
             per_page: params.perPage,
             search: params.search || undefined,
             'filter[status]': params.status || undefined,
+            sort: params.sort,
           },
         })
       ).data,

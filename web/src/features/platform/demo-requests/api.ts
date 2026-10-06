@@ -7,7 +7,13 @@ import { useApi } from '@/lib/api/useApi'
 
 import type { DemoRequestUpdateInput } from './schemas'
 
-export type DemoRequestListParams = { page: number; perPage: number; search: string; status: DemoRequestStatus | '' }
+export type DemoRequestListParams = {
+  page: number
+  perPage: number
+  search: string
+  status: DemoRequestStatus | ''
+  sort: string | undefined
+}
 
 const keys = {
   all: ['platform', 'demo-requests'] as const,
@@ -27,6 +33,7 @@ export function useDemoRequests(params: DemoRequestListParams) {
             per_page: params.perPage,
             search: params.search || undefined,
             'filter[status]': params.status || undefined,
+            sort: params.sort,
           },
         })
       ).data,

@@ -1,8 +1,8 @@
 'use client'
 
 import AddOutlined from '@mui/icons-material/AddOutlined'
-import { Alert, Button, Card, MenuItem, Stack, TextField, Typography } from '@mui/material'
-import { DataGrid, type GridColDef, type GridPaginationModel } from '@mui/x-data-grid'
+import { Alert, Button, Card, Link as MuiLink, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { DataGrid, type GridColDef, type GridPaginationModel, type GridSortModel } from '@mui/x-data-grid'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useDeferredValue, useState } from 'react'
@@ -11,6 +11,7 @@ import { StatusChip, type ChipColor } from '@/components/data/StatusChip'
 import { es } from '@/i18n/es'
 import type { Tenant, TenantStatus } from '@/lib/api/types'
 import { toApiError } from '@/lib/api/errors'
+import { DEFAULT_SORT_MODEL, toSortParam } from '@/lib/api/sort'
 import { formatDate } from '@/lib/format'
 
 import { useTenants } from './api'
@@ -24,17 +25,27 @@ export const TENANT_STATUS_COLOR: Record<TenantStatus, ChipColor> = {
 }
 
 const columns: GridColDef<Tenant>[] = [
-  { field: 'name', headerName: t.name, flex: 1.5, minWidth: 180 },
-  { field: 'cif', headerName: t.cif, width: 120 },
-  { field: 'contact_email', headerName: t.contactEmail, flex: 1, minWidth: 180 },
+  {
+    field: 'name',
+    headerName: t.name,
+    flex: 1.5,
+    minWidth: 180,
+    renderCell: ({ row }) => (
+      <MuiLink component={Link} href={`/platform/tenants/${row.id}`} onClick={e => e.stopPropagation()}>
+        {row.name}
+      </MuiLink>
+    ),
+  },
+  { field: 'cif', headerName: t.cif, width: 120, sortable: false },
+  { field: 'contact_email', headerName: t.contactEmail, flex: 1, minWidth: 180, sortable: false },
   {
     field: 'status',
     headerName: es.common.status,
     width: 130,
     renderCell: ({ row }) => <StatusChip label={t.status[row.status]} color={TENANT_STATUS_COLOR[row.status]} />,
   },
-  { field: 'pharmacies_count', headerName: t.pharmacies, width: 100, type: 'number' },
-  { field: 'users_count', headerName: t.users, width: 100, type: 'number' },
+  { field: 'pharmacies_count', headerName: t.pharmacies, width: 100, type: 'number', sortable: false },
+  { field: 'users_count', headerName: t.users, width: 100, type: 'number', sortable: false },
   {
     field: 'created_at',
     headerName: es.common.createdAt,
@@ -48,12 +59,14 @@ export function TenantsTable() {
   const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 25 })
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<TenantStatus | ''>('')
+  const [sortModel, setSortModel] = useState<GridSortModel>(DEFAULT_SORT_MODEL)
   const deferredSearch = useDeferredValue(search)
   const { data, isFetching, error, refetch } = useTenants({
     page: pagination.page + 1,
     perPage: pagination.pageSize,
     search: deferredSearch,
     status,
+    sort: toSortParam(sortModel),
   })
 
   return (
@@ -115,6 +128,12 @@ export function TenantsTable() {
           paginationMode="server"
           paginationModel={pagination}
           onPaginationModelChange={setPagination}
+          sortingMode="server"
+          sortModel={sortModel}
+          onSortModelChange={model => {
+            setSortModel(model)
+            setPagination(p => ({ ...p, page: 0 }))
+          }}
           pageSizeOptions={[10, 25, 50, 100]}
           disableColumnFilter
           disableRowSelectionOnClick

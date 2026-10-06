@@ -119,6 +119,8 @@ export const es = {
       message: 'Mensaje',
       internalNotes: 'Notas internas',
       convert: 'Convertir en cliente',
+      view: 'Ver',
+      viewAria: (pharmacy: string) => `Ver la solicitud de ${pharmacy}`,
       updated: 'Solicitud actualizada.',
       status: { new: 'Nueva', contacted: 'Contactada', converted: 'Convertida', discarded: 'Descartada' },
     },
