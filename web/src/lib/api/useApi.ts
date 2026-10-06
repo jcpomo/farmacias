@@ -16,9 +16,7 @@ export function useApi(): AxiosInstance {
       createApiClient({
         token,
         onUnauthorized: () => {
-          handleUnauthorized(() => {
-            void signOut({ callbackUrl: '/login' })
-          })
+          handleUnauthorized(() => signOut({ callbackUrl: '/login' }))
         },
       }),
     [token]

@@ -8,6 +8,7 @@ import { SessionProvider } from 'next-auth/react'
 import { SnackbarProvider } from 'notistack'
 import { useState, type ReactNode } from 'react'
 
+import { ApiError } from '@/lib/api/errors'
 import { theme } from '@/theme/theme'
 
 export function Providers({ session, children }: { session: Session | null; children: ReactNode }) {
@@ -15,7 +16,7 @@ export function Providers({ session, children }: { session: Session | null; chil
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 30_000, retry: (count, error) => count < 2 && !(error instanceof Error && error.name === 'ApiError') },
+          queries: { staleTime: 30_000, retry: (count, error) => count < 2 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) },
         },
       })
   )

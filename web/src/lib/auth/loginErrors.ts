@@ -11,6 +11,8 @@ export function loginErrorMessage(code: string | null | undefined): string {
       return es.auth.errors.tenantSuspended
     case 'TOO_MANY_REQUESTS':
       return es.auth.errors.tooManyRequests
+    case 'NETWORK_ERROR':
+      return es.errors.network
     default:
       return es.auth.errors.generic
   }

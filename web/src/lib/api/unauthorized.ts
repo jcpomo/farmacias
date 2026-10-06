@@ -1,12 +1,17 @@
 let signingOut = false
 
-export function handleUnauthorized(signOutFn: () => void): void {
+export function resetUnauthorized(): void {
+  signingOut = false
+}
+
+export function handleUnauthorized(signOutFn: () => void | Promise<unknown>): void {
   if (signingOut) return
 
   signingOut = true
-  signOutFn()
-}
 
-export function resetUnauthorized(): void {
-  signingOut = false
+  try {
+    void Promise.resolve(signOutFn()).catch(resetUnauthorized)
+  } catch {
+    resetUnauthorized()
+  }
 }

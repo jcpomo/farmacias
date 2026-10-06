@@ -9,6 +9,7 @@ describe('loginErrorMessage', () => {
     ['TENANT_SUSPENDED', es.auth.errors.tenantSuspended],
     ['TOO_MANY_REQUESTS', es.auth.errors.tooManyRequests],
     ['VALIDATION_FAILED', es.auth.errors.invalidCredentials],
+    ['NETWORK_ERROR', es.errors.network],
     ['CredentialsSignin', es.auth.errors.generic],
     [undefined, es.auth.errors.generic],
   ])('%s → mensaje en español', (code, expected) => {

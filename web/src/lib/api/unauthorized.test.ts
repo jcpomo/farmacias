@@ -22,4 +22,15 @@ describe('handleUnauthorized', () => {
 
     expect(signOutFn).toHaveBeenCalledTimes(2)
   })
+
+  it('resetea el guard si signOut rechaza', async () => {
+    const signOutFn = vi.fn().mockRejectedValue(new Error('fail'))
+
+    handleUnauthorized(signOutFn)
+    await Promise.resolve()
+    await Promise.resolve()
+    handleUnauthorized(signOutFn)
+
+    expect(signOutFn).toHaveBeenCalledTimes(2)
+  })
 })
