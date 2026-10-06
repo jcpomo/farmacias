@@ -10,9 +10,12 @@ use Database\Factories\TenantFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * @property TenantStatus $status
+ * @property Carbon|null $suspended_at
+ * @property Carbon|null $cancelled_at
  */
 class Tenant extends Model
 {
