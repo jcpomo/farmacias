@@ -88,3 +88,23 @@ it('un usuario de cliente no accede a la plataforma', function () {
 
     $this->getJson('/api/platform/demo-requests')->assertStatus(403)->assertJsonPath('code', 'FORBIDDEN');
 });
+
+it('no falla con parámetros de listado en forma de array', function () {
+    Sanctum::actingAs(User::factory()->superadmin()->create());
+
+    $this->getJson('/api/platform/demo-requests?sort[]=x&search[]=y&status[]=z')->assertOk();
+});
+
+it('escapa los comodines LIKE de la búsqueda', function () {
+    Sanctum::actingAs(User::factory()->superadmin()->create());
+    DemoRequest::factory()->count(2)->create();
+
+    $this->getJson('/api/platform/demo-requests?search=%25')->assertOk()->assertJsonCount(0, 'data');
+});
+
+it('ignora una ordenación no permitida', function () {
+    Sanctum::actingAs(User::factory()->superadmin()->create());
+    DemoRequest::factory()->count(2)->create();
+
+    $this->getJson('/api/platform/demo-requests?sort=password')->assertOk()->assertJsonCount(2, 'data');
+});

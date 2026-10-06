@@ -15,6 +15,30 @@ final class ListQuery
     }
 
     /**
+     * Devuelve el parámetro de consulta solo si es un texto no vacío (ignora arrays).
+     */
+    public static function stringParam(Request $request, string $key): ?string
+    {
+        $value = $request->query($key);
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * Patrón LIKE "contiene" con los comodines escapados y el término limitado a 100 caracteres.
+     */
+    public static function like(string $term): string
+    {
+        return '%'.addcslashes(mb_substr($term, 0, 100), '\\%_').'%';
+    }
+
+    /**
      * @template TModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  Builder<TModel>  $query
@@ -23,7 +47,7 @@ final class ListQuery
      */
     public static function applySort(Builder $query, Request $request, array $allowed, string $default): Builder
     {
-        $sort = (string) $request->query('sort', $default);
+        $sort = self::stringParam($request, 'sort') ?? $default;
         $column = ltrim($sort, '-');
 
         if (! in_array($column, $allowed, true)) {
