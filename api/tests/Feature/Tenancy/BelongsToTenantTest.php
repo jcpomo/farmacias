@@ -7,6 +7,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Tenancy\MissingTenantContextException;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(fn () => app(TenantContext::class)->clear());
 
@@ -76,4 +77,15 @@ it('inCurrentTenant limita los usuarios al cliente del contexto', function () {
     User::factory()->superadmin()->create();
 
     expect(app(TenantContext::class)->runAs($a, fn () => User::query()->inCurrentTenant()->count()))->toBe(2);
+});
+
+it('no permite cambiar el tenant_id de un registro existente', function () {
+    [$a, $b] = Tenant::factory()->count(2)->create();
+    $context = app(TenantContext::class);
+    $pharmacy = $context->runAs($a, fn () => Pharmacy::factory()->create());
+
+    expect(fn () => $context->runAs($a, fn () => $pharmacy->forceFill(['tenant_id' => $b->id])->save()))
+        ->toThrow(LogicException::class, 'No se puede cambiar el cliente de un registro.');
+
+    expect(DB::table('pharmacies')->where('id', $pharmacy->id)->value('tenant_id'))->toBe($a->id);
 });
