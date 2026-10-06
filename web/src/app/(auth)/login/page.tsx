@@ -8,7 +8,11 @@ import { redirectIfAuthenticated } from '@/lib/auth/session'
 
 export const metadata: Metadata = { title: es.auth.login.submit }
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string | string[] }> }) {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string | string[] }>
+}) {
   await redirectIfAuthenticated()
   const { callbackUrl } = await searchParams
 

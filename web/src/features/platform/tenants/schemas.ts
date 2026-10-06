@@ -16,7 +16,13 @@ export const tenantUpdateSchema = z.object({
   notes: optional(5000),
 })
 export type TenantUpdateInput = z.infer<typeof tenantUpdateSchema>
-export const TENANT_UPDATE_FIELDS = ['name', 'cif', 'contact_email', 'contact_phone', 'notes'] as const satisfies readonly Path<TenantUpdateInput>[]
+export const TENANT_UPDATE_FIELDS = [
+  'name',
+  'cif',
+  'contact_email',
+  'contact_phone',
+  'notes',
+] as const satisfies readonly Path<TenantUpdateInput>[]
 
 export const tenantCreateSchema = z.object({
   tenant: tenantUpdateSchema,
@@ -61,8 +67,18 @@ export const emptyTenantCreate: TenantCreateInput = {
 
 export function demoToTenantDefaults(demo: DemoRequest): TenantCreateInput {
   return {
-    tenant: { ...emptyTenantCreate.tenant, name: demo.pharmacy_name, contact_email: demo.email, contact_phone: demo.phone },
-    pharmacy: { ...emptyTenantCreate.pharmacy, name: demo.pharmacy_name, province: demo.province ?? '', phone: demo.phone },
+    tenant: {
+      ...emptyTenantCreate.tenant,
+      name: demo.pharmacy_name,
+      contact_email: demo.email,
+      contact_phone: demo.phone,
+    },
+    pharmacy: {
+      ...emptyTenantCreate.pharmacy,
+      name: demo.pharmacy_name,
+      province: demo.province ?? '',
+      phone: demo.phone,
+    },
     owner: { ...emptyTenantCreate.owner, name: demo.contact_name, email: demo.email, phone: demo.phone },
     demo_request_id: demo.id,
   }

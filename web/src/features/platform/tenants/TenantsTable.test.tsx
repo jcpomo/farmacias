@@ -6,7 +6,12 @@ import { TenantsTable } from './TenantsTable'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('./api', () => ({
-  useTenants: () => ({ data: undefined, isFetching: false, error: new ApiError(500, 'SERVER_ERROR', 'Fallo del servidor'), refetch: vi.fn() }),
+  useTenants: () => ({
+    data: undefined,
+    isFetching: false,
+    error: new ApiError(500, 'SERVER_ERROR', 'Fallo del servidor'),
+    refetch: vi.fn(),
+  }),
 }))
 
 describe('TenantsTable', () => {

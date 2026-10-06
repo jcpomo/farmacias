@@ -5,7 +5,12 @@ import { filterNav, isActive, platformNav, type NavItem } from './nav'
 const items: NavItem[] = [
   { label: 'Inicio', href: '/', icon: HomeOutlined },
   { label: 'Usuarios', href: '/users', icon: HomeOutlined, permission: 'users.view' },
-  { label: 'Centros', href: '/centers', icon: HomeOutlined, permission: ['centers.view', 'centers.view_assigned_only'] },
+  {
+    label: 'Centros',
+    href: '/centers',
+    icon: HomeOutlined,
+    permission: ['centers.view', 'centers.view_assigned_only'],
+  },
 ]
 
 describe('navegación', () => {

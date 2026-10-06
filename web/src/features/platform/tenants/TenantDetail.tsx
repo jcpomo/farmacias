@@ -21,10 +21,23 @@ import { TENANT_STATUS_COLOR } from './TenantsTable'
 
 const t = es.platform.tenants
 
-const ACTIONS: Record<TenantAction, { label: string; confirm: string; color: 'primary' | 'error' | 'warning'; allowedFrom: Tenant['status'][] }> = {
+const ACTIONS: Record<
+  TenantAction,
+  { label: string; confirm: string; color: 'primary' | 'error' | 'warning'; allowedFrom: Tenant['status'][] }
+> = {
   suspend: { label: t.actions.suspend, confirm: t.actions.suspendConfirm, color: 'warning', allowedFrom: ['active'] },
-  reactivate: { label: t.actions.reactivate, confirm: t.actions.reactivateConfirm, color: 'primary', allowedFrom: ['suspended', 'cancelled'] },
-  cancel: { label: t.actions.cancel, confirm: t.actions.cancelConfirm, color: 'error', allowedFrom: ['active', 'suspended'] },
+  reactivate: {
+    label: t.actions.reactivate,
+    confirm: t.actions.reactivateConfirm,
+    color: 'primary',
+    allowedFrom: ['suspended', 'cancelled'],
+  },
+  cancel: {
+    label: t.actions.cancel,
+    confirm: t.actions.cancelConfirm,
+    color: 'error',
+    allowedFrom: ['active', 'suspended'],
+  },
 }
 
 function toForm(tenant: Tenant): TenantUpdateInput {
@@ -44,7 +57,9 @@ export function TenantDetail({ id }: { id: number }) {
   const update = useUpdateTenant(id)
   const action = useTenantAction(id)
   const [pending, setPending] = useState<TenantAction | null>(null)
-  const { register, handleSubmit, formState, setError, reset } = useForm<TenantUpdateInput>({ resolver: zodResolver(tenantUpdateSchema) })
+  const { register, handleSubmit, formState, setError, reset } = useForm<TenantUpdateInput>({
+    resolver: zodResolver(tenantUpdateSchema),
+  })
 
   useEffect(() => {
     if (tenant && !formState.isDirty) reset(toForm(tenant))
@@ -60,7 +75,8 @@ export function TenantDetail({ id }: { id: number }) {
       enqueueSnackbar(t.updated, { variant: 'success' })
     } catch (e) {
       const apiError = toApiError(e)
-      if (!applyFieldErrors(apiError, setError, TENANT_UPDATE_FIELDS)) enqueueSnackbar(apiError.message, { variant: 'error' })
+      if (!applyFieldErrors(apiError, setError, TENANT_UPDATE_FIELDS))
+        enqueueSnackbar(apiError.message, { variant: 'error' })
     }
   })
 
@@ -88,7 +104,12 @@ export function TenantDetail({ id }: { id: number }) {
 
   return (
     <Stack spacing={3}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ sm: 'center' }}
+        spacing={2}
+      >
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography variant="h1">{tenant.name}</Typography>
           <StatusChip label={t.status[tenant.status]} color={TENANT_STATUS_COLOR[tenant.status]} />
@@ -104,7 +125,8 @@ export function TenantDetail({ id }: { id: number }) {
         </Stack>
       </Stack>
       <Typography color="text.secondary">
-        {es.common.createdAt}: {formatDate(tenant.created_at)} · {t.pharmacies}: {tenant.pharmacies_count} · {t.users}: {tenant.users_count}
+        {es.common.createdAt}: {formatDate(tenant.created_at)} · {t.pharmacies}: {tenant.pharmacies_count} · {t.users}:{' '}
+        {tenant.users_count}
       </Typography>
       <Card component="form" onSubmit={onSubmit} noValidate>
         <CardContent>

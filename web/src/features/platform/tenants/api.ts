@@ -50,7 +50,8 @@ export function useCreateTenant() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (input: TenantCreateInput) => (await api.post<{ data: Tenant }>('/platform/tenants', input)).data.data,
+    mutationFn: async (input: TenantCreateInput) =>
+      (await api.post<{ data: Tenant }>('/platform/tenants', input)).data.data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['platform'] }),
   })
 }
@@ -60,7 +61,8 @@ export function useUpdateTenant(id: number) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (input: TenantUpdateInput) => (await api.patch<{ data: Tenant }>(`/platform/tenants/${id}`, input)).data.data,
+    mutationFn: async (input: TenantUpdateInput) =>
+      (await api.patch<{ data: Tenant }>(`/platform/tenants/${id}`, input)).data.data,
     onSuccess: tenant => {
       queryClient.setQueryData(tenantKeys.detail(id), tenant)
       void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
@@ -73,7 +75,8 @@ export function useTenantAction(id: number) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (action: TenantAction) => (await api.post<{ data: Tenant }>(`/platform/tenants/${id}/${action}`)).data.data,
+    mutationFn: async (action: TenantAction) =>
+      (await api.post<{ data: Tenant }>(`/platform/tenants/${id}/${action}`)).data.data,
     onSuccess: tenant => {
       queryClient.setQueryData(tenantKeys.detail(id), tenant)
       void queryClient.invalidateQueries({ queryKey: tenantKeys.all })

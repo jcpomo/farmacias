@@ -15,7 +15,16 @@ type Props = {
   onClose: () => void
 }
 
-export function ConfirmDialog({ open, title, message, confirmLabel, color = 'primary', loading, onConfirm, onClose }: Props) {
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  color = 'primary',
+  loading,
+  onConfirm,
+  onClose,
+}: Props) {
   return (
     <Dialog open={open} onClose={loading ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{title}</DialogTitle>

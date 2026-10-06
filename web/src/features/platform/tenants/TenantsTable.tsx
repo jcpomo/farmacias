@@ -17,7 +17,11 @@ import { useTenants } from './api'
 
 const t = es.platform.tenants
 
-export const TENANT_STATUS_COLOR: Record<TenantStatus, ChipColor> = { active: 'success', suspended: 'warning', cancelled: 'default' }
+export const TENANT_STATUS_COLOR: Record<TenantStatus, ChipColor> = {
+  active: 'success',
+  suspended: 'warning',
+  cancelled: 'default',
+}
 
 const columns: GridColDef<Tenant>[] = [
   { field: 'name', headerName: t.name, flex: 1.5, minWidth: 180 },
@@ -31,7 +35,12 @@ const columns: GridColDef<Tenant>[] = [
   },
   { field: 'pharmacies_count', headerName: t.pharmacies, width: 100, type: 'number' },
   { field: 'users_count', headerName: t.users, width: 100, type: 'number' },
-  { field: 'created_at', headerName: es.common.createdAt, width: 130, valueFormatter: (value: string) => formatDate(value) },
+  {
+    field: 'created_at',
+    headerName: es.common.createdAt,
+    width: 130,
+    valueFormatter: (value: string) => formatDate(value),
+  },
 ]
 
 export function TenantsTable() {
@@ -40,7 +49,12 @@ export function TenantsTable() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<TenantStatus | ''>('')
   const deferredSearch = useDeferredValue(search)
-  const { data, isFetching, error, refetch } = useTenants({ page: pagination.page + 1, perPage: pagination.pageSize, search: deferredSearch, status })
+  const { data, isFetching, error, refetch } = useTenants({
+    page: pagination.page + 1,
+    perPage: pagination.pageSize,
+    search: deferredSearch,
+    status,
+  })
 
   return (
     <Stack spacing={2}>
@@ -52,10 +66,15 @@ export function TenantsTable() {
       </Stack>
       <Card sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mb={2}>
-          <TextField label={es.common.search} value={search} onChange={e => {
+          <TextField
+            label={es.common.search}
+            value={search}
+            onChange={e => {
               setSearch(e.target.value)
               setPagination(p => ({ ...p, page: 0 }))
-            }} sx={{ maxWidth: 360 }} />
+            }}
+            sx={{ maxWidth: 360 }}
+          />
           <TextField
             select
             label={es.common.status}

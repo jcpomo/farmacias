@@ -32,7 +32,8 @@ export function toApiError(error: unknown): ApiError {
   if (isAxiosError(error)) {
     if (!error.response) return new ApiError(0, 'NETWORK_ERROR', es.errors.network)
 
-    const body: ErrorBody = typeof error.response.data === 'object' && error.response.data !== null ? error.response.data : {}
+    const body: ErrorBody =
+      typeof error.response.data === 'object' && error.response.data !== null ? error.response.data : {}
 
     return new ApiError(
       error.response.status,

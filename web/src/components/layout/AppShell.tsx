@@ -38,7 +38,12 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
         position="fixed"
         color="inherit"
         elevation={0}
-        sx={{ borderBottom: 1, borderColor: 'divider', ml: { md: `${DRAWER_WIDTH}px` }, width: { md: `calc(100% - ${DRAWER_WIDTH}px)` } }}
+        sx={{
+          borderBottom: 1,
+          borderColor: 'divider',
+          ml: { md: `${DRAWER_WIDTH}px` },
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+        }}
       >
         <Toolbar>
           <IconButton

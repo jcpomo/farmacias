@@ -15,7 +15,14 @@ import { TENANT_CREATE_FIELDS, tenantCreateSchema, type TenantCreateInput } from
 
 const t = es.platform.tenants
 
-type FieldDef = { name: Path<TenantCreateInput>; label: string; md?: number; multiline?: boolean; helper?: string; type?: string }
+type FieldDef = {
+  name: Path<TenantCreateInput>
+  label: string
+  md?: number
+  multiline?: boolean
+  helper?: string
+  type?: string
+}
 
 const sections: { title: string; fields: FieldDef[] }[] = [
   {
@@ -52,9 +59,16 @@ const sections: { title: string; fields: FieldDef[] }[] = [
 ]
 
 function errorAt(errors: object, path: string): string | undefined {
-  const value = path.split('.').reduce<unknown>((acc, key) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[key] : undefined), errors)
+  const value = path
+    .split('.')
+    .reduce<unknown>(
+      (acc, key) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[key] : undefined),
+      errors
+    )
 
-  return value && typeof value === 'object' && 'message' in value && typeof value.message === 'string' ? value.message : undefined
+  return value && typeof value === 'object' && 'message' in value && typeof value.message === 'string'
+    ? value.message
+    : undefined
 }
 
 export function TenantForm({ defaultValues, demoLabel }: { defaultValues: TenantCreateInput; demoLabel?: string }) {
@@ -73,7 +87,8 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
       router.push(`/platform/tenants/${tenant.id}`)
     } catch (error) {
       const apiError = toApiError(error)
-      if (!applyFieldErrors(apiError, setError, TENANT_CREATE_FIELDS)) enqueueSnackbar(apiError.fieldErrors.demo_request_id?.[0] ?? apiError.message, { variant: 'error' })
+      if (!applyFieldErrors(apiError, setError, TENANT_CREATE_FIELDS))
+        enqueueSnackbar(apiError.fieldErrors.demo_request_id?.[0] ?? apiError.message, { variant: 'error' })
     }
   })
 

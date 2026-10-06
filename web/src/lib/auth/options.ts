@@ -38,7 +38,13 @@ export const authOptions: NextAuthOptions = {
 
         const { token, ...account } = (body as LoginBody).data
 
-        return { id: String(account.user.id), email: account.user.email, name: account.user.name, accessToken: token, account }
+        return {
+          id: String(account.user.id),
+          email: account.user.email,
+          name: account.user.name,
+          accessToken: token,
+          account,
+        }
       },
     }),
   ],

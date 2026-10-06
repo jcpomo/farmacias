@@ -18,7 +18,9 @@ describe('tenantCreateSchema', () => {
     const result = tenantCreateSchema.safeParse(emptyTenantCreate)
     const paths = result.error?.issues.map(issue => issue.path.join('.'))
 
-    expect(paths).toEqual(expect.arrayContaining(['tenant.name', 'tenant.contact_email', 'pharmacy.name', 'owner.name', 'owner.email']))
+    expect(paths).toEqual(
+      expect.arrayContaining(['tenant.name', 'tenant.contact_email', 'pharmacy.name', 'owner.name', 'owner.email'])
+    )
   })
 })
 
@@ -41,7 +43,11 @@ describe('demoToTenantDefaults', () => {
 
     const defaults = demoToTenantDefaults(demo)
 
-    expect(defaults.tenant).toMatchObject({ name: 'Farmacia Pérez', contact_email: 'lucia@perez.es', contact_phone: '600111222' })
+    expect(defaults.tenant).toMatchObject({
+      name: 'Farmacia Pérez',
+      contact_email: 'lucia@perez.es',
+      contact_phone: '600111222',
+    })
     expect(defaults.pharmacy).toMatchObject({ name: 'Farmacia Pérez', province: 'Valencia', phone: '600111222' })
     expect(defaults.owner).toMatchObject({ name: 'Lucía Pérez', email: 'lucia@perez.es' })
     expect(defaults.demo_request_id).toBe(7)

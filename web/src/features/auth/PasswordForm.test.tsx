@@ -41,7 +41,9 @@ describe('PasswordForm', () => {
 
   it('muestra el error de token caducado y ofrece pedir otro enlace', async () => {
     post.mockRejectedValue(
-      new ApiError(422, 'VALIDATION_FAILED', 'x', { token: ['El enlace no es válido o ha caducado. Solicita uno nuevo.'] })
+      new ApiError(422, 'VALIDATION_FAILED', 'x', {
+        token: ['El enlace no es válido o ha caducado. Solicita uno nuevo.'],
+      })
     )
     render(<PasswordForm type="reset" token="tok" email="ana@farmacia.com" />)
 

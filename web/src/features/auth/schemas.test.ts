@@ -20,6 +20,9 @@ describe('auth schemas', () => {
     expect(weak.error?.issues[0]?.message).toBe(es.validation.passwordRules)
 
     const mismatch = passwordSchema.safeParse({ password: 'Clave1234', password_confirmation: 'Clave12345' })
-    expect(mismatch.error?.issues[0]).toMatchObject({ path: ['password_confirmation'], message: es.validation.passwordMismatch })
+    expect(mismatch.error?.issues[0]).toMatchObject({
+      path: ['password_confirmation'],
+      message: es.validation.passwordMismatch,
+    })
   })
 })
