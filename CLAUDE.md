@@ -63,10 +63,11 @@ pnpm format              # Prettier (en CI corre pnpm format:check)
 ## Reglas de la web
 
 - Grupos de rutas: `(auth)` (login, contraseñas), `(app)` (cliente, protegido por `requireTenantSession` en su layout) y `(platform)/platform` (Super-administrador, `requirePlatformSession`). La protección se hace en los layouts de servidor, no en middleware/proxy.
-- Los layouts no se vuelven a ejecutar en la navegación cliente: las páginas que pintan datos deben llamar ellas mismas a `requireTenantSession()` / `requirePlatformSession()`.
+- Las páginas de servidor que pintan datos de la sesión o del servidor llaman a `requireTenantSession()`/`requirePlatformSession()`; las que solo montan componentes cliente que consultan la API pueden apoyarse en el guard del layout + Sanctum.
 - Datos: TanStack Query con `useApi()` (Axios con el token de Sanctum de la sesión). Las claves de query se agrupan por feature (`tenantKeys`). Sin Redux.
 - Errores: todo rechazo es `ApiError`. Los 422 se pintan con `applyFieldErrors(error, setError, FIELDS)`; si no corresponden a ningún campo, se muestran como aviso con notistack.
 - Sesión: `session.accessToken` y `session.account` (user, tenant, roles, permissions, pharmacies). Si cambia la respuesta de `/auth/login` en la API, actualizar `src/lib/api/types.ts` (`SessionData`) y `src/lib/auth/options.ts`.
+- Listados (`DataGrid`): paginación y ordenación en servidor (`paginationMode="server"`, `sortingMode="server"`, `sortModel` controlado con `-created_at` por defecto) y `toSortParam()` de `src/lib/api/sort.ts` para enviar `sort=campo`/`sort=-campo`; solo son ordenables las columnas que admite la API (el resto con `sortable: false`) y `sort` forma parte de los parámetros y de la clave de query. Las filas se alcanzan con el teclado: un enlace (`Link` de MUI con `next/link`) a la ficha o un botón «Ver» con `aria-label`; el clic en la fila se mantiene para el ratón. Los errores se muestran con un `Alert` con botón Reintentar (`refetch`). Cambiar búsqueda, filtro u ordenación vuelve a la página 0.
 - Menú: `src/features/navigation/nav.ts`. Cada módulo nuevo añade su entrada a `tenantNav` con `permission`.
 - Textos: siempre en `src/i18n/es.ts`.
 - Organización por feature: `src/features/<feature>/{schemas,api,Componentes}.ts(x)` y páginas finas en `src/app`.
