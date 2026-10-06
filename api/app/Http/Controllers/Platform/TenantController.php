@@ -23,9 +23,11 @@ class TenantController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $status = ListQuery::stringParam($request, 'status');
+        $search = ListQuery::stringParam($request, 'search');
         $query = Tenant::query()->withCount(['pharmacies', 'users'])
-            ->when(ListQuery::stringParam($request, 'status'), fn (Builder $q, string $status) => $q->where('status', $status))
-            ->when(ListQuery::stringParam($request, 'search'), function (Builder $q, string $search): void {
+            ->when($status !== null, fn (Builder $q) => $q->where('status', $status))
+            ->when($search !== null, function (Builder $q) use ($search): void {
                 $term = ListQuery::like($search);
                 $q->where(fn (Builder $w) => $w->where('name', 'like', $term)->orWhere('cif', 'like', $term)->orWhere('contact_email', 'like', $term));
             });

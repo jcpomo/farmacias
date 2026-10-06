@@ -8,8 +8,10 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\SetPasswordNotification;
+use App\Services\Platform\TenantProvisioningService;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
 function tenantPayload(array $overrides = []): array
@@ -134,4 +136,37 @@ it('la plataforma no expone datos operativos: el alta no deja farmacias fuera de
     $tenant = Tenant::query()->sole();
 
     expect(inTenant($tenant, fn () => Pharmacy::query()->count()))->toBe(1);
+});
+
+it('el servicio revierte todo si la solicitud de demo ya está convertida', function () {
+    $demo = DemoRequest::factory()->create(['status' => 'converted']);
+    $tenants = Tenant::query()->count();
+
+    expect(fn () => app(TenantProvisioningService::class)->provision(tenantPayload(['demo_request_id' => $demo->id])))
+        ->toThrow(ValidationException::class);
+
+    expect(Tenant::query()->count())->toBe($tenants)
+        ->and(User::query()->where('email', 'marta@ruzafa.es')->exists())->toBeFalse()
+        ->and(Role::query()->count())->toBe(0);
+});
+
+it('el filtro de búsqueda no ignora el valor "0"', function () {
+    makeTenant(['name' => 'Farmacia 0', 'cif' => 'B1', 'contact_email' => 'a@x.es']);
+    makeTenant(['name' => 'Farmacia Alfa', 'cif' => 'B2', 'contact_email' => 'b@x.es']);
+
+    $this->getJson('/api/platform/tenants?search=0')->assertOk()->assertJsonCount(1, 'data');
+});
+
+it('suspender solo revoca los tokens del cliente suspendido', function () {
+    $a = makeTenant();
+    $b = makeTenant();
+    makeTenantUser($a, role: BaseRole::OWNER)->createToken('web');
+    $other = makeTenantUser($b, role: BaseRole::OWNER);
+    $other->createToken('web');
+    $admin = User::factory()->superadmin()->create();
+    $admin->createToken('web');
+
+    $this->postJson("/api/platform/tenants/{$a->id}/suspend")->assertOk();
+
+    expect($other->tokens()->count())->toBe(1)->and($admin->tokens()->count())->toBe(1);
 });

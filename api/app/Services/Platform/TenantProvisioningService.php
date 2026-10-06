@@ -17,6 +17,7 @@ use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class TenantProvisioningService
 {
@@ -54,10 +55,17 @@ final class TenantProvisioningService
             });
 
             if (! empty($data['demo_request_id'])) {
-                DemoRequest::query()->whereKey($data['demo_request_id'])->update([
-                    'status' => DemoRequestStatus::Converted->value,
-                    'tenant_id' => $tenant->id,
-                ]);
+                $updated = DemoRequest::query()
+                    ->whereKey($data['demo_request_id'])
+                    ->where('status', '!=', DemoRequestStatus::Converted->value)
+                    ->update([
+                        'status' => DemoRequestStatus::Converted->value,
+                        'tenant_id' => $tenant->id,
+                    ]);
+
+                if ($updated === 0) {
+                    throw ValidationException::withMessages(['demo_request_id' => ['La solicitud de demo ya se ha convertido en cliente.']]);
+                }
             }
 
             return [$tenant, $owner];
