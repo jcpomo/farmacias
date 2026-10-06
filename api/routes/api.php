@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
+use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -22,4 +24,12 @@ Route::prefix('auth')->group(function (): void {
 
 Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
+});
+
+Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
+
+Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
+    Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);
+    Route::get('/demo-requests/{demoRequest}', [PlatformDemoRequestController::class, 'show']);
+    Route::patch('/demo-requests/{demoRequest}', [PlatformDemoRequestController::class, 'update']);
 });
