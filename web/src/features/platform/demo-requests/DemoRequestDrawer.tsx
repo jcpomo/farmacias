@@ -51,7 +51,7 @@ export function DemoRequestDrawer({ demo, onClose }: { demo: DemoRequest; onClos
   })
 
   return (
-    <Drawer anchor="right" open onClose={onClose} PaperProps={{ sx: { width: { xs: '100%', sm: 440 } } }}>
+    <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 440 } } } }}>
       <Stack component="form" onSubmit={onSubmit} spacing={2} p={3} noValidate>
         <Typography variant="h2">{demo.pharmacy_name}</Typography>
         <Typography variant="body2" color="text.secondary">
