@@ -24,6 +24,9 @@ class Tenant extends Model
 
     protected $fillable = ['name', 'cif', 'contact_email', 'contact_phone', 'notes'];
 
+    /** @var array<string, mixed> */
+    protected $attributes = ['status' => 'active'];
+
     protected function casts(): array
     {
         return [

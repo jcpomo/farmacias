@@ -1,7 +1,3 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-
-Route::get('/', function () {
-    return view('welcome');
-});
+// Gesfar es una API pura: no hay rutas web. Todo vive en routes/api.php.

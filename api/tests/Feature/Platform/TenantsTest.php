@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\TenantStatus;
 use App\Models\DemoRequest;
 use App\Models\Pharmacy;
 use App\Models\Role;
@@ -178,4 +179,8 @@ it('ignora el filtro de estado en forma de array o vacío', function () {
     $this->getJson('/api/platform/tenants?filter[status][]=x')->assertOk()->assertJsonPath('meta.total', 2);
     $this->getJson('/api/platform/tenants?filter[status]=%20')->assertOk()->assertJsonPath('meta.total', 2);
     $this->getJson('/api/platform/tenants?filter=x')->assertOk()->assertJsonPath('meta.total', 2);
+});
+
+it('un cliente nuevo está activo por defecto', function () {
+    expect((new Tenant(['name' => 'Farmacia Nueva']))->status)->toBe(TenantStatus::Active);
 });

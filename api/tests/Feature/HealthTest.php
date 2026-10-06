@@ -7,3 +7,9 @@ it('responde ok en /api/health', function () {
         ->assertOk()
         ->assertExactJson(['data' => ['status' => 'ok']]);
 });
+
+it('no expone la página de bienvenida de Laravel', function () {
+    $this->get('/')->assertNotFound();
+
+    expect(view()->exists('welcome'))->toBeFalse();
+});
