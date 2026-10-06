@@ -2,6 +2,7 @@
 
 - **Fecha:** 2026-10-06
 - **Estado:** pendiente de revisión
+- **Enmiendas:** `2026-10-07-gesfar-hito2-suscripciones-design.md` (alta autónoma, prueba de 15 días, Stripe y nueva numeración de hitos) prevalece sobre §1, §3.3, §6 y §10 de este documento.
 - **Producto:** Gesfar (Gestión Farmacéutica)
 
 ## 1. Contexto y objetivo

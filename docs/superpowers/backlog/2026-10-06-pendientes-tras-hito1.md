@@ -2,7 +2,7 @@
 
 Salen de las revisiones del hito 1 (cimientos de la API y de la web). Cada punto indica en qué hito hay que resolverlo. Los planes de esos hitos deben incluirlos de forma explícita.
 
-## Hito 2 (farmacias, usuarios, roles y perfil)
+## Hito 3 (farmacias, usuarios, roles y perfil; antes llamado hito 2)
 
 ### API
 - Al asignar usuarios a farmacias o centros (`pharmacy_user`, `center_user`), comprobar que los dos lados son del mismo cliente con la regla `TenantExists`. La tabla pivote no lo impide.
@@ -21,7 +21,7 @@ Salen de las revisiones del hito 1 (cimientos de la API y de la web). Cada punto
 - `aria-label` del avatar: "Cuenta de {nombre}".
 - Tratar `ERR_CANCELED` aparte de `NETWORK_ERROR`.
 
-## Hito 6 (despliegue)
+## Hito 7 (despliegue; antes llamado hito 6)
 - `roles.team_id` NOT NULL y con FK a `tenants`.
 - Limitador de login por IP, entre todos los emails (password spraying).
 - Impedir en la base de datos un `is_superadmin` con `tenant_id`.
