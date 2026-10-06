@@ -21,6 +21,7 @@ composer test                          # Pest (BD gesfar_test en MariaDB local)
 composer lint / composer format        # Pint
 composer analyse                       # Larastan nivel 6
 php artisan gesfar:sync-permissions    # tras cambiar config/gesfar/permissions.php
+php artisan migrate --force && php artisan gesfar:sync-permissions   # despliegue/instalación: sin esto no se pueden dar de alta clientes
 php artisan gesfar:create-superadmin   # usuario de plataforma
 php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
 ```

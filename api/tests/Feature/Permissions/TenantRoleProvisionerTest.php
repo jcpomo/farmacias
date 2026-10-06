@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use App\Models\Role;
+use App\Models\Tenant;
 use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\PermissionCatalog;
 use App\Support\Permissions\TenantRoleProvisioner;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\PermissionRegistrar;
 
 it('crea los cuatro roles base del cliente', function () {
     $tenant = makeTenant();
@@ -49,4 +52,23 @@ it('provisionar dos veces no duplica roles', function () {
     app(TenantRoleProvisioner::class)->provision($tenant);
 
     expect(Role::query()->where('team_id', $tenant->id)->count())->toBe(4);
+});
+
+it('falla con un error claro si el catálogo de permisos no está sincronizado', function () {
+    Permission::query()->delete();
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+    $tenant = Tenant::factory()->create();
+
+    expect(fn () => app(TenantRoleProvisioner::class)->provision($tenant))
+        ->toThrow(LogicException::class, 'El catálogo de permisos no está sincronizado: ejecuta php artisan gesfar:sync-permissions.');
+    expect(Role::query()->where('team_id', $tenant->id)->count())->toBe(0);
+});
+
+it('falla con un error claro si falta un permiso del catálogo', function () {
+    Permission::query()->where('name', 'users.create')->delete();
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+    $tenant = Tenant::factory()->create();
+
+    expect(fn () => app(TenantRoleProvisioner::class)->provision($tenant))
+        ->toThrow(LogicException::class, 'El catálogo de permisos no está sincronizado: ejecuta php artisan gesfar:sync-permissions.');
 });

@@ -7,6 +7,8 @@ namespace App\Support\Permissions;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Support\Tenancy\TenantContext;
+use LogicException;
+use Spatie\Permission\Models\Permission;
 
 final class TenantRoleProvisioner
 {
@@ -17,6 +19,8 @@ final class TenantRoleProvisioner
 
     public function provision(Tenant $tenant): void
     {
+        $this->assertCatalogSynced();
+
         $this->context->runAs($tenant, function () use ($tenant): void {
             /** @var array<string, array{protected: bool, permissions: '*'|list<string>}> $roles */
             $roles = config('gesfar.default_roles');
@@ -30,5 +34,18 @@ final class TenantRoleProvisioner
                 $role->syncPermissions($definition['permissions'] === '*' ? $this->catalog->all() : $definition['permissions']);
             }
         });
+    }
+
+    private function assertCatalogSynced(): void
+    {
+        $expected = $this->catalog->all();
+        $present = Permission::query()
+            ->where('guard_name', PermissionCatalog::GUARD)
+            ->whereIn('name', $expected)
+            ->count();
+
+        if ($present !== count($expected)) {
+            throw new LogicException('El catálogo de permisos no está sincronizado: ejecuta php artisan gesfar:sync-permissions.');
+        }
     }
 }
