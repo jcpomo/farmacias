@@ -1,3 +1,4 @@
+import CreditCardOutlined from '@mui/icons-material/CreditCardOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
 import MarkEmailUnreadOutlined from '@mui/icons-material/MarkEmailUnreadOutlined'
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined'
@@ -13,7 +14,10 @@ export type NavItem = {
   permission?: string | readonly string[]
 }
 
-export const tenantNav: NavItem[] = [{ label: es.nav.home, href: '/', icon: HomeOutlined }]
+export const tenantNav: NavItem[] = [
+  { label: es.nav.home, href: '/', icon: HomeOutlined },
+  { label: es.nav.subscription, href: '/suscripcion', icon: CreditCardOutlined, permission: 'billing.manage' },
+]
 
 export const platformNav: NavItem[] = [
   { label: es.nav.tenants, href: '/platform/tenants', icon: StorefrontOutlined },

@@ -92,7 +92,7 @@ export const es = {
       generic: 'No se ha podido iniciar sesión. Inténtalo de nuevo.',
     },
   },
-  nav: { home: 'Inicio', tenants: 'Clientes', demoRequests: 'Solicitudes de demo' },
+  nav: { home: 'Inicio', subscription: 'Mi suscripción', tenants: 'Clientes', demoRequests: 'Solicitudes de demo' },
   home: {
     greeting: (name: string) => `Hola, ${name}`,
     pharmacies: 'Tus farmacias',
@@ -119,6 +119,28 @@ export const es = {
       expired: 'Bloqueada',
       complimentary: 'Cortesía',
     },
+  },
+  subscription: {
+    status: 'Estado',
+    trialEnds: (date: string) => `Tu prueba termina el ${date}`,
+    purgeOn: (date: string) => `Tus datos se borrarán el ${date} si no activas la suscripción.`,
+    usage: 'Uso de tu plan',
+    activate: 'Activar suscripción',
+    changePlan: 'Cambiar plan',
+    manageBilling: 'Facturas y método de pago',
+    updatePaymentMethod: 'Hay un problema con tu pago. Actualiza tu método de pago desde el portal de facturación.',
+    card: (brand: string, last4: string) => `Tarjeta ${brand.toUpperCase()} terminada en ${last4}`,
+    nextInvoice: (amount: string, date: string) => `Próxima factura: ${amount} el ${date}`,
+    confirming: 'Estamos confirmando tu pago con Stripe…',
+    confirmingSlow:
+      'La confirmación está tardando más de lo normal. Puede tardar unos minutos; vuelve a cargar la página en un rato.',
+    confirmed: '¡Suscripción activada! Gracias.',
+    cancelled: 'Has cancelado el pago. Puedes activar tu suscripción cuando quieras.',
+    complimentary: 'Tu cuenta es de cortesía: no necesitas suscripción.',
+    planChanged: 'Plan actualizado. Stripe prorrateará la diferencia en tu próxima factura.',
+    choosePlan: 'Elige tu plan',
+    confirmPlan: 'Confirmar',
+    ownerOnly: 'Solo el titular de la cuenta puede gestionar la suscripción.',
   },
   platform: {
     tenants: {

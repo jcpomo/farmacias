@@ -16,6 +16,20 @@ export type Pricing = {
   limits: Record<keyof PlanQuantities, { min: number; max: number }>
 }
 
+export type BillingSummary = {
+  status: BillingStatus
+  trial_ends_at: string | null
+  billing_blocked_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+  usage: PlanQuantities
+  has_subscription: boolean
+  can_checkout: boolean
+  can_change_plan: boolean
+  card: { brand: string; last4: string } | null
+  upcoming_invoice: { amount: number; currency: string; date: string } | null
+}
+
 export type SessionBilling = {
   status: BillingStatus
   trial_ends_at: string | null
