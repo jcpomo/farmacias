@@ -15,8 +15,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Comandos (api/)
 
 ```bash
-php artisan serve                      # http://localhost:8000
-php artisan queue:work                 # en otra terminal: sin worker, los emails/notificaciones locales no se envían (composer dev solo sirve)
+php artisan serve --port=8001          # http://localhost:8001 (el 8000 suele estar ocupado en local)
+php artisan queue:work                 # en otra terminal: sin worker no se envía ningún email/notificación (todos van en cola; composer dev solo sirve). En producción es OBLIGATORIO (ver runbook de Stripe)
 composer test                          # Pest (BD gesfar_test en MariaDB local)
 ./vendor/bin/pest --filter="texto"     # una prueba
 composer lint / composer format        # Pint
@@ -25,7 +25,7 @@ php artisan gesfar:sync-permissions    # tras cambiar config/gesfar/permissions.
 php artisan migrate --force && php artisan gesfar:sync-permissions   # despliegue/instalación: sin esto no se pueden dar de alta clientes
 php artisan gesfar:create-superadmin   # usuario de plataforma
 php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
-php artisan schedule:work              # ejecuta expire-trials, billing-reminders y purge-tenants en local
+php artisan schedule:work              # ejecuta gesfar:expire-trials, gesfar:billing-reminders y gesfar:purge-tenants en local
 stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en local (ver docs/superpowers/runbooks/stripe-modo-test.md)
 ```
 
@@ -46,8 +46,8 @@ stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en loc
 - Toda ruta nueva queda cubierta por `tests/Feature/Security/RouteAuditTest.php`. Cada módulo de cliente añade pruebas de aislamiento: un usuario del cliente A no ve, edita, borra ni enlaza recursos del cliente B (404/422).
 - Helpers de prueba (`tests/Pest.php`): `makeTenant()`, `makeTenantUser($tenant, $permissions, $role)` e `inTenant($tenant, fn)`.
 - **Facturación:** toda llamada a Stripe pasa por `App\Contracts\BillingGateway` (real: `StripeBillingGateway`; pruebas: `Tests\Support\FakeBillingGateway`, enlazado en `TestCase`). Nunca llamar a Cashier/Stripe directamente desde controladores.
-- `billing_status` solo lo cambian `BillingLifecycle` y `TenantBillingSync` (recomputa desde todas las suscripciones locales, nunca desde un único evento). Las rutas de cliente usan el grupo `tenant` (exige suscripción, 402 `SUBSCRIPTION_REQUIRED`); las de `api/billing/*` usan `tenant.billing`. El webhook de Stripe rechaza requests (500) si `STRIPE_WEBHOOK_SECRET` está vacío fuera de local/testing.
-- Al crear farmacias, centros o usuarios llamar a `PlanLimits::assertCanAdd($tenant, 'pharmacies'|'centers'|'users')`. Cada recurso nuevo registra su contador con `PlanUsage::registerCounter()`.
+- `billing_status` solo lo cambian `BillingLifecycle` y `TenantBillingSync` (recomputa desde todas las suscripciones locales, nunca desde un único evento). Ambos bloquean la fila del cliente (`lockForUpdate`) y revalidan sobre su estado actual, porque webhooks, comandos y acciones de plataforma compiten; no escribir `billing_status` con un modelo cargado antes. Las reglas de qué puede hacer el cliente (Checkout, cambiar plan) viven en `BillingActions` y las comparten los endpoints y `GET /billing` (`can_checkout`, `can_change_plan`). Las rutas de cliente usan el grupo `tenant` (exige suscripción, 402 `SUBSCRIPTION_REQUIRED`); las de `api/billing/*` usan `tenant.billing`. El webhook de Stripe rechaza requests (500) si `STRIPE_WEBHOOK_SECRET` está vacío fuera de local/testing.
+- Al crear farmacias, centros o usuarios llamar a `assertCanAdd($tenant, 'pharmacies'|'centers'|'users')` sobre una instancia de `PlanLimits` (inyectada, o `app(PlanLimits::class)->assertCanAdd(...)`; no es estático). Cada recurso nuevo registra su contador con `PlanUsage::registerCounter()`.
 - Cada módulo con datos de cliente registra un `TenantDataPurger` en el tag `gesfar.purgers` ANTES de `CoreTenantPurger` (en AppServiceProvider se añaden al mismo `tag([...])` array). `TenantPurger::purge()` retorna `PurgeResult` y nunca purga un cliente con suscripción activa en Stripe (BillingGateway::prepareForPurge lo valida). Cada purger debe pasar `PurgeTenantsTest` (no quedan filas con su `tenant_id`).
 
 ## Convenciones
@@ -59,7 +59,7 @@ stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en loc
 ## Comandos (web/)
 
 ```bash
-pnpm dev                 # http://localhost:3000 (necesita la API en :8000)
+pnpm dev                 # http://localhost:3000 (necesita la API; su URL sale de NEXT_PUBLIC_API_URL en web/.env.local, p. ej. http://localhost:8001/api)
 pnpm test                # Vitest
 pnpm test src/lib/api    # una carpeta o archivo
 pnpm lint && pnpm typecheck && pnpm build
