@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+Schedule::command('gesfar:expire-trials')->hourly();
+Schedule::command('gesfar:billing-reminders')->dailyAt('09:00')->timezone('Europe/Madrid');
