@@ -100,3 +100,32 @@ it('un usuario de cliente no puede usar las acciones de plataforma', function ()
 
     $this->postJson("/api/platform/tenants/{$tenant->id}/billing/extend-trial", ['days' => 7])->assertStatus(403);
 });
+
+it('no pasa a cortesía a un cliente con suscripción viva', function (string $status) {
+    $tenant = makeTenant(['max_users' => 7]);
+    $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_'.$status, 'stripe_status' => $status]);
+    $before = $tenant->billing_status;
+
+    $this->postJson("/api/platform/tenants/{$tenant->id}/billing/complimentary", ['pharmacies' => 3, 'centers' => 4, 'users' => 9])
+        ->assertStatus(409)->assertJsonPath('code', 'RESOURCE_IN_USE');
+
+    $tenant->refresh();
+    expect($tenant->billing_status)->toBe($before)->and($tenant->max_users)->toBe(7);
+})->with(['active', 'past_due']);
+
+it('la cortesía respeta el uso actual', function () {
+    $tenant = makeTenant(['billing_status' => 'trialing', 'trial_ends_at' => now()->addDays(3)]);
+    User::factory()->for($tenant)->count(3)->create();
+
+    $this->postJson("/api/platform/tenants/{$tenant->id}/billing/complimentary", ['pharmacies' => 2, 'centers' => 1, 'users' => 2])
+        ->assertStatus(422)->assertJsonPath('code', 'PLAN_BELOW_USAGE');
+});
+
+it('no pospone el borrado ni reinicia la prueba fuera de su estado', function () {
+    $tenant = makeTenant();
+
+    $this->postJson("/api/platform/tenants/{$tenant->id}/billing/postpone-purge", ['days' => 5])
+        ->assertStatus(422)->assertJsonPath('code', 'INVALID_TRANSITION');
+    $this->postJson("/api/platform/tenants/{$tenant->id}/billing/restart-trial")
+        ->assertStatus(422)->assertJsonPath('code', 'INVALID_TRANSITION');
+});

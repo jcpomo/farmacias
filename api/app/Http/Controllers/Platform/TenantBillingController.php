@@ -34,6 +34,10 @@ class TenantBillingController extends Controller
 
     public function complimentary(PlanLimitsRequest $request, Tenant $tenant, PlanLimits $limits): TenantResource
     {
+        if ($tenant->hasLiveSubscription()) {
+            throw new ApiException(ErrorCode::ResourceInUse, 'El cliente tiene una suscripción activa en Stripe. Cancélala en Stripe antes de pasarlo a cortesía.', 409);
+        }
+
         $limits->assertFits($tenant, $request->plan());
         $this->lifecycle->makeComplimentary($tenant, $request->plan());
 
