@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Contracts\BillingGateway;
+use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\Tenant;
 use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PriceList;
@@ -19,13 +20,15 @@ class FakeBillingGateway implements BillingGateway
     public bool $failPrices = false;
 
     /** @var array<string, int> */
-    public array $calls = ['prices' => 0, 'checkout' => 0, 'changePlan' => 0, 'portal' => 0, 'cancel' => 0];
+    public array $calls = ['prices' => 0, 'checkout' => 0, 'changePlan' => 0, 'portal' => 0];
 
     /** @var list<array{tenant_id: int, plan: array<string, int>, trial_end: ?string, success: string, cancel: string}> */
     public array $checkouts = [];
 
+    public int $liveSubscriptionsInStripe = 0;
+
     /** @var list<int> */
-    public array $cancelledTenants = [];
+    public array $preparedTenants = [];
 
     /** @var array{amount: int, currency: string, date: string}|null */
     public ?array $upcoming = null;
@@ -79,9 +82,11 @@ class FakeBillingGateway implements BillingGateway
         return $this->upcoming;
     }
 
-    public function cancelSubscriptions(Tenant $tenant): void
+    public function prepareForPurge(Tenant $tenant): void
     {
-        $this->calls['cancel']++;
-        $this->cancelledTenants[] = $tenant->id;
+        if ($this->liveSubscriptionsInStripe > 0) {
+            throw new TenantHasLiveSubscription($tenant->id);
+        }
+        $this->preparedTenants[] = $tenant->id;
     }
 }

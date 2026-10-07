@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
+use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
 use App\Models\Role;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\Purge\TenantPurger;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\FakeBillingGateway;
@@ -27,6 +29,9 @@ function fullTenant(array $attributes = []): Tenant
     TenantConsent::query()->create(['tenant_id' => $tenant->id, 'terms_accepted_at' => now(), 'privacy_accepted_at' => now()]);
     DB::table('tenant_notices')->insert(['tenant_id' => $tenant->id, 'type' => 'blocked', 'reference' => 'x', 'sent_at' => now()]);
     $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_'.$tenant->id, 'stripe_status' => 'canceled']);
+    $email = $owner->email;
+    DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
+    DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
     Storage::disk('local')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
 
     return $tenant;
@@ -37,7 +42,7 @@ function fullTenant(array $attributes = []): Tenant
  */
 function tablesWith(string $column): array
 {
-    return collect(Schema::getTables())->pluck('name')->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
+    return collect(Schema::getTableListing(schemaQualified: false))->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
 }
 
 it('borra todos los datos del cliente vencido y deja intactos los demás', function () {
@@ -55,12 +60,20 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
     foreach (tablesWith('team_id') as $table) {
         expect(DB::table($table)->where('team_id', $victimId)->count())->toBe(0, "Quedan filas en {$table}");
     }
+    $survivor = fn (string $table, string $column = 'tenant_id') => DB::table($table)->where($column, $other->id)->count();
+    expect($survivor('pharmacies'))->toBe(1)
+        ->and($survivor('tenant_consents'))->toBe(1)
+        ->and($survivor('tenant_notices'))->toBe(1)
+        ->and($survivor('subscriptions'))->toBe(1)
+        ->and(DB::table('pharmacy_user')->count())->toBe(1)
+        ->and(DB::table('password_reset_tokens')->count())->toBe(1)
+        ->and(DB::table('password_set_tokens')->count())->toBe(1);
     expect(DB::table('personal_access_tokens')->count())->toBe(1)
         ->and(Storage::disk('local')->exists("tenants/{$victimId}"))->toBeFalse()
         ->and(Storage::disk('local')->exists("tenants/{$other->id}/documentos/a.pdf"))->toBeTrue()
         ->and(User::query()->where('tenant_id', $other->id)->count())->toBe(1)
         ->and(Role::query()->where('team_id', $other->id)->count())->toBe(4)
-        ->and(billing()->cancelledTenants)->toBe([$victimId])
+        ->and(billing()->preparedTenants)->toBe([$victimId])
         ->and(PlatformEvent::query()->where('type', 'tenant_purged')->sole()->payload)->toBe(['tenant_id' => $victimId]);
 });
 
@@ -79,12 +92,49 @@ it('si Stripe falla no borra nada para no seguir cobrando a una cuenta sin datos
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     app()->instance(BillingGateway::class, new class extends FakeBillingGateway
     {
-        public function cancelSubscriptions(Tenant $tenant): void
+        public function prepareForPurge(Tenant $tenant): void
         {
             throw new RuntimeException('Stripe caído');
         }
     });
 
     expect(fn () => app(TenantPurger::class)->purge($tenant))->toThrow(RuntimeException::class);
-    expect(Tenant::query()->find($tenant->id))->not->toBeNull();
+    expect(Tenant::query()->find($tenant->id))->not->toBeNull()
+        ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1);
+});
+
+it('no borra si el cliente se reactivó tras cargarlo el comando', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    $stale = Tenant::query()->findOrFail($tenant->id);
+    DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'active', 'purge_scheduled_at' => null]);
+
+    expect(app(TenantPurger::class)->purge($stale))->toBeFalse()
+        ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
+        ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
+        ->and(Storage::disk('local')->exists("tenants/{$tenant->id}/documentos/a.pdf"))->toBeTrue()
+        ->and(PlatformEvent::query()->count())->toBe(0);
+});
+
+it('no borra ni cancela si Stripe tiene una suscripción viva', function () {
+    Storage::fake('local');
+    Exceptions::fake();
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    billing()->liveSubscriptionsInStripe = 1;
+
+    expect(app(TenantPurger::class)->purge($tenant))->toBeFalse()
+        ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
+        ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
+        ->and(billing()->preparedTenants)->toBe([]);
+    Exceptions::assertReported(TenantHasLiveSubscription::class);
+});
+
+it('borra un cliente sin stripe_id sin llamar a la pasarela', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    DB::table('tenants')->where('id', $tenant->id)->update(['stripe_id' => null]);
+
+    expect(app(TenantPurger::class)->purge(Tenant::query()->findOrFail($tenant->id)))->toBeTrue()
+        ->and(Tenant::query()->find($tenant->id))->toBeNull()
+        ->and(billing()->preparedTenants)->toBe([]);
 });

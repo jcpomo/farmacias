@@ -26,8 +26,11 @@ class PurgeTenants extends Command
             ->where('purge_scheduled_at', '<', now())
             ->eachById(function (Tenant $tenant) use ($purger, &$purged): void {
                 try {
-                    $purger->purge($tenant);
-                    $purged++;
+                    if ($purger->purge($tenant)) {
+                        $purged++;
+                    } else {
+                        $this->warn("Cliente {$tenant->id} omitido (estado cambiado).");
+                    }
                 } catch (Throwable $e) {
                     report($e);
                     $this->error("No se pudo borrar el cliente {$tenant->id}: {$e->getMessage()}");

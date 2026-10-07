@@ -29,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
 
+        // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
         $this->app->tag([CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Contracts;
 
+use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\Tenant;
 use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PriceList;
@@ -30,5 +31,11 @@ interface BillingGateway
      */
     public function upcomingInvoice(Tenant $tenant): ?array;
 
-    public function cancelSubscriptions(Tenant $tenant): void;
+    /**
+     * Consulta las suscripciones del cliente en Stripe (fuente de verdad). Si alguna está viva lanza
+     * TenantHasLiveSubscription; cancela las impagadas/pausadas. Sin stripe_id no hace nada.
+     *
+     * @throws TenantHasLiveSubscription
+     */
+    public function prepareForPurge(Tenant $tenant): void;
 }

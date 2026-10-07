@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Billing;
 
 use App\Contracts\BillingGateway;
+use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\Tenant;
 use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PriceList;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Collection;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription;
-use Stripe\Exception\InvalidRequestException;
 
 /**
  * Implementación real con Cashier. No se ejecuta en la suite; se verifica a mano en modo test de Stripe.
@@ -95,21 +94,24 @@ final class StripeBillingGateway implements BillingGateway
         ];
     }
 
-    public function cancelSubscriptions(Tenant $tenant): void
+    public function prepareForPurge(Tenant $tenant): void
     {
-        /** @var Collection<int, Subscription> $subscriptions */
-        $subscriptions = $tenant->subscriptions;
+        if ($tenant->stripe_id === null) {
+            return;
+        }
 
-        foreach ($subscriptions as $subscription) {
-            if (in_array($subscription->stripe_status, ['canceled', 'incomplete_expired'], true) || $subscription->ended()) {
-                continue;
+        $stripe = Cashier::stripe();
+        $subscriptions = $stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100]);
+
+        foreach ($subscriptions->data as $subscription) {
+            if (in_array($subscription->status, ['active', 'trialing', 'past_due', 'incomplete'], true)) {
+                throw new TenantHasLiveSubscription($tenant->id);
             }
+        }
 
-            try {
-                $subscription->noProrate()->cancelNow();
-            } catch (InvalidRequestException $e) {
-                // Stripe indica que ya estaba cancelada: se registra y se continúa con el resto.
-                report($e);
+        foreach ($subscriptions->data as $subscription) {
+            if (in_array($subscription->status, ['unpaid', 'paused'], true)) {
+                $stripe->subscriptions->cancel($subscription->id, ['prorate' => false]);
             }
         }
     }
