@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime } from './format'
+import { formatDate, formatDateTime, formatMoney } from './format'
 
 describe('format', () => {
   it('formatea en horario de Madrid', () => {
@@ -9,5 +9,12 @@ describe('format', () => {
   it('devuelve un guion si no hay fecha', () => {
     expect(formatDateTime(null)).toBe('—')
     expect(formatDate(undefined)).toBe('—')
+  })
+})
+
+describe('formatMoney', () => {
+  it('formatea céntimos en euros es-ES', () => {
+    expect(formatMoney(23668, 'eur')).toBe('236,68\u00a0€')
+    expect(formatMoney(0, 'eur')).toBe('0,00\u00a0€')
   })
 })

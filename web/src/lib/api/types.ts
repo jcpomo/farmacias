@@ -5,12 +5,24 @@ export type Paginated<T> = {
 
 export type TenantStatus = 'active' | 'suspended' | 'cancelled'
 
+export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'complimentary'
+
+export type PlanQuantities = { pharmacies: number; centers: number; users: number }
+
+export type SessionBilling = {
+  status: BillingStatus
+  trial_ends_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+}
+
 export type SessionData = {
   user: { id: number; name: string; last_name: string | null; email: string; is_superadmin: boolean }
   tenant: { id: number; name: string; status: TenantStatus } | null
   roles: string[]
   permissions: string[]
   pharmacies: { id: number; name: string }[]
+  billing: SessionBilling | null
 }
 
 export type Tenant = {

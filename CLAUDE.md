@@ -59,7 +59,7 @@ stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en loc
 ## Comandos (web/)
 
 ```bash
-pnpm dev                 # http://localhost:3000 (necesita la API; su URL sale de NEXT_PUBLIC_API_URL en web/.env.local, p. ej. http://localhost:8001/api)
+pnpm dev                 # http://localhost:3000 (necesita la API en :8001; su URL sale de NEXT_PUBLIC_API_URL en web/.env.local)
 pnpm test                # Vitest
 pnpm test src/lib/api    # una carpeta o archivo
 pnpm lint && pnpm typecheck && pnpm build
