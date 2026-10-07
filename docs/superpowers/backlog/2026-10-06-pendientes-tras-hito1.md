@@ -41,3 +41,13 @@ Salen de las revisiones del hito 1 (cimientos de la API y de la web). Cada punto
 - Configurar `sharp` (optimización de imágenes).
 - Pruebas de extremo a extremo con Playwright: login, y la sesión que se cierra tras un 401.
 - Seguridad de las cabeceras: decidir HSTS `preload` cuando el dominio sea definitivo.
+
+## Pulido de suscripciones (pendiente tras hito 2)
+
+- Web: un 422 en `plan.*` del alta vuelve al paso 1 sin explicar el error (mostrar aviso).
+- Web: pruebas del bloqueo en el layout `(app)/(main)`, de `TenantBillingCard` y de `PlanSelector` (resta, valores fuera de rango).
+- Web: en las acciones de facturación de plataforma, mantener abierto el diálogo si la API responde 422.
+- Web: `SessionGuard` cierra sesión sin `callbackUrl` (volver a la página tras entrar).
+- Web: helpers de formulario duplicados entre features; segundo botón en la pantalla de bloqueo.
+- API: reintentar el email de «cuenta bloqueada» si falló al encolarse; acciones de ciclo de vida y webhook ya usan bloqueo, revisar eventos de Stripe fuera de orden.
+- Verificar con Stripe en modo test (runbook): expiración de Checkouts abiertos, importe/fecha de la próxima factura y tarjeta tras Checkout.
