@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
@@ -27,6 +28,10 @@ Route::prefix('auth')->group(function (): void {
 
 Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
+});
+
+Route::middleware(['auth:sanctum', 'tenant.billing'])->prefix('billing')->group(function (): void {
+    Route::get('/', [BillingController::class, 'show']);
 });
 
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');

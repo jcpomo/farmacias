@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\ResolveTenant;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -44,7 +45,11 @@ it('las rutas de plataforma usan platform y el resto de rutas privadas usan tena
             continue;
         }
         $middleware = $route->gatherMiddleware();
-        $expected = str_starts_with($uri, 'api/platform/') ? 'platform' : 'tenant';
+        $expected = match (true) {
+            str_starts_with($uri, 'api/platform/') => 'platform',
+            str_starts_with($uri, 'api/billing') => 'tenant.billing',
+            default => 'tenant',
+        };
         expect(in_array($expected, $middleware, true))->toBeTrue("La ruta {$uri} debería usar el middleware {$expected}");
     }
 });
@@ -56,7 +61,7 @@ it('las rutas de cliente y plataforma resuelven el acceso antes del route bindin
     foreach (apiRoutes() as $route) {
         $declared = $route->gatherMiddleware();
         $guard = match (true) {
-            in_array('tenant', $declared, true) => ResolveTenant::class,
+            in_array('tenant', $declared, true), in_array('tenant.billing', $declared, true) => ResolveTenant::class,
             in_array('platform', $declared, true) => EnsurePlatformAdmin::class,
             default => null,
         };
@@ -77,6 +82,9 @@ it('las rutas de cliente y plataforma resuelven el acceso antes del route bindin
 
         if ($guard === ResolveTenant::class) {
             expect(array_search(EnsureTenantActive::class, $sorted, true))->toBeLessThan($bindings);
+        }
+        if (in_array('tenant', $declared, true)) {
+            expect(array_search(EnsureSubscriptionActive::class, $sorted, true))->toBeLessThan($bindings);
         }
         $checked++;
     }

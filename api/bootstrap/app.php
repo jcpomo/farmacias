@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\ResolveTenant;
 use App\Support\Api\ApiErrorRenderer;
@@ -23,11 +24,18 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->group('tenant', [
             ResolveTenant::class,
             EnsureTenantActive::class,
+            EnsureSubscriptionActive::class,
+        ]);
+        // Facturación: accesible aunque la suscripción haya caducado, para poder pagar.
+        $middleware->group('tenant.billing', [
+            ResolveTenant::class,
+            EnsureTenantActive::class,
         ]);
         // El cliente y el acceso se resuelven antes del route binding: si no, los modelos de cliente
         // se buscarían sin contexto (500) y un cliente suspendido o un usuario ajeno vería 404 en vez de 403.
         $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsureTenantActive::class);
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureSubscriptionActive::class);
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsurePlatformAdmin::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
