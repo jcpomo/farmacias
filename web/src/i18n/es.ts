@@ -120,6 +120,20 @@ export const es = {
       complimentary: 'Cortesía',
     },
   },
+  banner: {
+    trialDays: (days: number) => `Te quedan ${days} ${days === 1 ? 'día' : 'días'} de prueba.`,
+    trialToday: 'Tu prueba termina hoy.',
+    pastDue: 'No hemos podido cobrar tu suscripción. Actualiza tu método de pago para no perder el acceso.',
+    activate: 'Activar',
+    updatePayment: 'Actualizar pago',
+  },
+  blocked: {
+    title: 'Tu cuenta está bloqueada',
+    ownerBody: (date: string) =>
+      `La suscripción no está activa. Si no la activas, todos los datos se borrarán el ${date}.`,
+    ownerBodyNoDate: 'La suscripción no está activa. Actívala para recuperar el acceso.',
+    memberBody: 'La cuenta de tu farmacia está pendiente de pago. Avisa al titular para que la active.',
+  },
   subscription: {
     status: 'Estado',
     trialEnds: (date: string) => `Tu prueba termina el ${date}`,
