@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -9,7 +9,7 @@ const summary = vi.fn()
 const checkout = vi.fn()
 const portal = vi.fn()
 vi.mock('./api', () => ({
-  useBillingSummary: () => summary(),
+  useBillingSummary: (options: unknown) => summary(options),
   usePricing: () => ({ data: undefined, error: null }),
   useCheckout: () => ({ mutateAsync: checkout, isPending: false }),
   useChangePlan: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -129,5 +129,20 @@ describe('SubscriptionView', () => {
     render(<SubscriptionView checkoutResult="success" />)
 
     expect(screen.getByText(es.subscription.confirming)).toBeInTheDocument()
+  })
+
+  it('deja de consultar la API pasados 60 s desde que se cargó la página', () => {
+    vi.useFakeTimers()
+    present({ status: 'trialing', has_subscription: false, can_checkout: true, can_change_plan: false })
+
+    render(<SubscriptionView checkoutResult="success" />)
+
+    expect(summary).toHaveBeenLastCalledWith({ pollWhilePending: true })
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(summary).toHaveBeenLastCalledWith({ pollWhilePending: false })
+    expect(screen.getByText(es.subscription.confirmingSlow)).toBeInTheDocument()
+    vi.useRealTimers()
   })
 })

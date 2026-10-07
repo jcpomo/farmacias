@@ -13,7 +13,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 
 import { useBillingSummary, useChangePlan, useCheckout, usePortal } from './api'
 import { ChangePlanDialog } from './ChangePlanDialog'
-import { confirmationState } from './checkoutPolling'
+import { CONFIRMATION_TIMEOUT_MS, confirmationState } from './checkoutPolling'
 import { PLAN_RESOURCES } from './calculator'
 
 const STATUS_COLOR: Record<BillingStatus, ChipColor> = {
@@ -32,13 +32,14 @@ export function SubscriptionView({ checkoutResult }: { checkoutResult: 'success'
   const t = es.subscription
   const { update } = useSession()
   const { enqueueSnackbar } = useSnackbar()
-  const summary = useBillingSummary({ pollWhilePending: checkoutResult === 'success' })
+  const [startedAt] = useState(() => Date.now())
+  const [now, setNow] = useState(startedAt)
+  const timedOut = now - startedAt >= CONFIRMATION_TIMEOUT_MS
+  const summary = useBillingSummary({ pollWhilePending: checkoutResult === 'success' && !timedOut })
   const checkout = useCheckout()
   const changePlan = useChangePlan()
   const portal = usePortal()
   const [dialog, setDialog] = useState<'checkout' | 'change' | null>(null)
-  const [startedAt] = useState(() => Date.now())
-  const [now, setNow] = useState(startedAt)
   const refreshed = useRef(false)
 
   const status = summary.data?.status
@@ -46,12 +47,12 @@ export function SubscriptionView({ checkoutResult }: { checkoutResult: 'success'
     checkoutResult === 'success' && status !== undefined ? confirmationState(status, startedAt, now) : null
 
   useEffect(() => {
-    if (checkoutResult !== 'success' || confirmation === 'confirmed') return
+    if (checkoutResult !== 'success' || confirmation === 'confirmed' || timedOut) return
 
     const timer = setInterval(() => setNow(Date.now()), 1000)
 
     return () => clearInterval(timer)
-  }, [checkoutResult, confirmation])
+  }, [checkoutResult, confirmation, timedOut])
 
   useEffect(() => {
     if (confirmation === 'confirmed' && !refreshed.current) {

@@ -47,7 +47,10 @@ export function useChangePlan() {
   return useMutation({
     mutationFn: async (plan: PlanQuantities) =>
       (await api.put<{ data: BillingSummary }>('/billing/plan', plan)).data.data,
-    onSuccess: summary => queryClient.setQueryData(billingKeys.summary, summary),
+    onSuccess: async summary => {
+      queryClient.setQueryData(billingKeys.summary, summary)
+      await queryClient.invalidateQueries({ queryKey: billingKeys.all })
+    },
   })
 }
 
