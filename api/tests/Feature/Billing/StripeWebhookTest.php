@@ -90,10 +90,38 @@ it('un evento repetido se procesa una sola vez', function () {
 });
 
 it('un cliente de Stripe desconocido responde 200 sin hacer nada', function () {
-    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_desconocido', 'active', ['pharmacies' => 1, 'users' => 1]))->assertOk();
+    Exceptions::fake();
+
+    postStripeEvent('customer.subscription.deleted', stripeSubscription('cus_desconocido', 'canceled', ['pharmacies' => 1, 'users' => 1]))->assertOk();
 
     expect(Tenant::query()->count())->toBe(0);
+    Exceptions::assertNothingReported();
 });
+
+it('una suscripción viva de un cliente de Stripe desconocido responde 200 y se avisa', function (string $type, string $status) {
+    Exceptions::fake();
+
+    postStripeEvent($type, stripeSubscription('cus_desconocido', $status, ['pharmacies' => 1, 'users' => 1]))->assertOk();
+
+    expect(Tenant::query()->count())->toBe(0);
+    Exceptions::assertReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'cus_desconocido'));
+})->with([
+    ['customer.subscription.created', 'active'],
+    ['customer.subscription.updated', 'trialing'],
+    ['customer.subscription.updated', 'past_due'],
+]);
+
+it('pasar a activa borra la prueba restaurada por un Checkout incompleto', function (string $status) {
+    $tenant = customerTenant();
+    $q = ['pharmacies' => 1, 'users' => 1];
+
+    postStripeEvent('customer.subscription.created', stripeSubscription('cus_A', 'incomplete', $q), 'evt_1')->assertOk();
+    expect($tenant->refresh()->trial_ends_at)->not->toBeNull();
+
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', $status, $q), 'evt_2')->assertOk();
+
+    expect($tenant->refresh()->trial_ends_at)->toBeNull();
+})->with(['active', 'past_due']);
 
 it('una cuenta de cortesía ignora los cambios de Stripe', function () {
     $tenant = customerTenant(['billing_status' => 'complimentary', 'max_pharmacies' => 9]);

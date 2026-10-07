@@ -30,6 +30,13 @@ class FakeBillingGateway implements BillingGateway
     /** @var list<int> */
     public array $preparedTenants = [];
 
+    /**
+     * Clientes cuyos Checkouts abiertos se caducaron (al crear un Checkout nuevo y al preparar el borrado).
+     *
+     * @var list<int>
+     */
+    public array $expiredCheckoutsFor = [];
+
     /** @var array{amount: int, currency: string, date: string}|null */
     public ?array $upcoming = null;
 
@@ -52,6 +59,7 @@ class FakeBillingGateway implements BillingGateway
     public function checkoutUrl(Tenant $tenant, PlanQuantities $plan, ?CarbonInterface $trialEnd, string $successUrl, string $cancelUrl): string
     {
         $this->calls['checkout']++;
+        $this->expiredCheckoutsFor[] = $tenant->id;
         $this->checkouts[] = [
             'tenant_id' => $tenant->id,
             'plan' => $plan->toArray(),
@@ -84,6 +92,7 @@ class FakeBillingGateway implements BillingGateway
 
     public function prepareForPurge(Tenant $tenant): void
     {
+        $this->expiredCheckoutsFor[] = $tenant->id;
         if ($this->liveSubscriptionsInStripe > 0) {
             throw new TenantHasLiveSubscription($tenant->id);
         }

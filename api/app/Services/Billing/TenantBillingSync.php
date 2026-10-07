@@ -7,6 +7,7 @@ namespace App\Services\Billing;
 use App\Enums\BillingStatus;
 use App\Models\Tenant;
 use App\Support\Billing\PlanQuantities;
+use Illuminate\Support\Facades\DB;
 use Laravel\Cashier\Subscription;
 
 final class TenantBillingSync
@@ -17,6 +18,17 @@ final class TenantBillingSync
      * Recalcula el estado de cobro del cliente a partir de todas sus suscripciones locales (ya actualizadas por Cashier).
      */
     public function syncFromLocalSubscriptions(Tenant $tenant): void
+    {
+        DB::transaction(function () use ($tenant): void {
+            // Se decide sobre el estado actual de la fila, bloqueada frente a gesfar:expire-trials y las acciones de plataforma.
+            $row = Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+            $tenant->setRawAttributes($row->getAttributes(), true);
+
+            $this->syncLocked($tenant);
+        });
+    }
+
+    private function syncLocked(Tenant $tenant): void
     {
         if ($tenant->billing_status === BillingStatus::Complimentary) {
             return;

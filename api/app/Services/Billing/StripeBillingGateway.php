@@ -39,6 +39,8 @@ final class StripeBillingGateway implements BillingGateway
             }
         }
 
+        $this->expireOpenCheckouts($tenant);
+
         $builder = $tenant->newSubscription('default', array_keys($items));
         foreach ($items as $price => $quantity) {
             $builder->quantity($quantity, $price);
@@ -100,6 +102,8 @@ final class StripeBillingGateway implements BillingGateway
             return;
         }
 
+        $this->expireOpenCheckouts($tenant);
+
         $stripe = Cashier::stripe();
         $subscriptions = [];
         foreach ($stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100])->autoPagingIterator() as $item) {
@@ -116,6 +120,27 @@ final class StripeBillingGateway implements BillingGateway
             if (in_array($subscription->status, ['unpaid', 'paused'], true)) {
                 $stripe->subscriptions->cancel($subscription->id, ['prorate' => false]);
             }
+        }
+    }
+
+    /**
+     * Caduca las sesiones de Checkout abiertas del cliente. Si una se acaba de pagar, Stripe rechaza la
+     * caducidad y la excepción aborta la operación (la suscripción llegará por webhook).
+     */
+    private function expireOpenCheckouts(Tenant $tenant): void
+    {
+        if ($tenant->stripe_id === null) {
+            return;
+        }
+
+        $sessions = Cashier::stripe()->checkout->sessions;
+        $open = [];
+        foreach ($sessions->all(['customer' => $tenant->stripe_id, 'status' => 'open', 'limit' => 100])->autoPagingIterator() as $session) {
+            $open[] = $session->id;
+        }
+
+        foreach ($open as $id) {
+            $sessions->expire($id);
         }
     }
 

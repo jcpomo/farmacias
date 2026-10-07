@@ -176,3 +176,12 @@ it('force no borra un cliente activo', function () {
     expect(app(TenantPurger::class)->purge($tenant, force: true))->toBe(PurgeResult::StateChanged)
         ->and(Tenant::query()->find($tenant->id))->not->toBeNull();
 });
+
+it('al borrar caduca en Stripe los Checkouts abiertos del cliente a través de la pasarela', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+
+    expect(app(TenantPurger::class)->purge($tenant))->toBe(PurgeResult::Purged)
+        ->and(billing()->preparedTenants)->toBe([$tenant->id])
+        ->and(billing()->expiredCheckoutsFor)->toBe([$tenant->id]);
+});

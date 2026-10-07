@@ -17,6 +17,10 @@ interface BillingGateway
 {
     public function prices(): PriceList;
 
+    /**
+     * Antes de crear la sesión caduca los Checkouts abiertos del cliente: solo puede haber uno pagable a la vez
+     * (dos pestañas o volver atrás no deben acabar en dos suscripciones).
+     */
     public function checkoutUrl(Tenant $tenant, PlanQuantities $plan, ?CarbonInterface $trialEnd, string $successUrl, string $cancelUrl): string;
 
     /**
@@ -32,7 +36,8 @@ interface BillingGateway
     public function upcomingInvoice(Tenant $tenant): ?array;
 
     /**
-     * Consulta las suscripciones del cliente en Stripe (fuente de verdad). Si alguna está viva lanza
+     * Caduca los Checkouts abiertos del cliente (para que no se pague una sesión de una cuenta ya borrada) y
+     * consulta sus suscripciones en Stripe (fuente de verdad). Si alguna está viva lanza
      * TenantHasLiveSubscription; cancela las impagadas/pausadas. Sin stripe_id no hace nada.
      *
      * @throws TenantHasLiveSubscription

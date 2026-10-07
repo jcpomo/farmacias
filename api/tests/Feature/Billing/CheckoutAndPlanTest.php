@@ -125,3 +125,13 @@ it('permite reactivar con Checkout si la única suscripción está cancelada', f
     $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertOk();
     expect(billing()->calls['checkout'])->toBe(1);
 });
+
+it('caduca los Checkouts abiertos del cliente antes de crear uno nuevo', function () {
+    $tenant = actingOwner(['billing_status' => 'trialing', 'trial_ends_at' => now()->addDays(10)]);
+
+    $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertOk();
+    $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertOk();
+
+    expect(billing()->expiredCheckoutsFor)->toBe([$tenant->id, $tenant->id])
+        ->and(billing()->calls['checkout'])->toBe(2);
+});

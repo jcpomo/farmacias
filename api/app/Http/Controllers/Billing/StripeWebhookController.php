@@ -118,6 +118,17 @@ class StripeWebhookController extends WebhookController
         $tenant = $this->tenantFor($subscription['customer'] ?? null);
 
         if ($tenant === null) {
+            // Se responde 200 igualmente, pero una suscripción viva sin cuenta (p. ej. un Checkout pagado tras
+            // borrar el cliente) se está cobrando: hay que revisarla en Stripe.
+            if (in_array($subscription['status'] ?? null, ['active', 'trialing', 'past_due'], true)) {
+                report(new \RuntimeException(sprintf(
+                    'Suscripción %s viva (%s) de un cliente de Stripe desconocido: %s',
+                    (string) ($subscription['id'] ?? '?'),
+                    (string) $subscription['status'],
+                    is_string($subscription['customer'] ?? null) ? $subscription['customer'] : '?',
+                )));
+            }
+
             return;
         }
 
