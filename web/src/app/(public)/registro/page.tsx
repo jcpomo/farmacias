@@ -1,8 +1,8 @@
-import { Box, Card, CardContent, Link as MuiLink, Stack, Typography } from '@mui/material'
+import { Box, Card, CardContent, Stack, Typography } from '@mui/material'
 import type { Metadata } from 'next'
-import Link from 'next/link'
 
 import { SignupWizard } from '@/features/signup/SignupWizard'
+import { RouterLink } from '@/components/navigation/RouterLink'
 import { es } from '@/i18n/es'
 import { redirectIfAuthenticated } from '@/lib/auth/session'
 
@@ -24,9 +24,9 @@ export default async function SignupPage() {
               <Typography color="text.secondary">{es.signup.subtitle}</Typography>
             </Stack>
             <SignupWizard />
-            <MuiLink component={Link} href="/login" variant="body2" textAlign="center">
+            <RouterLink href="/login" variant="body2" textAlign="center">
               {es.signup.haveAccount}
-            </MuiLink>
+            </RouterLink>
           </Stack>
         </CardContent>
       </Card>

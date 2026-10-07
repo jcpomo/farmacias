@@ -79,4 +79,5 @@ pnpm format              # Prettier (en CI corre pnpm format:check)
 - Menú: `src/features/navigation/nav.ts`. Cada módulo nuevo añade su entrada a `tenantNav` con `permission`.
 - Textos: siempre en `src/i18n/es.ts`.
 - Organización por feature: `src/features/<feature>/{schemas,api,Componentes}.ts(x)` y páginas finas en `src/app`.
+- En componentes de servidor nunca `component={Link}` de `next/link` en un componente de MUI (Next lanza un 500 al pasar una función a un componente cliente): usar `RouterLink` (`src/components/navigation/RouterLink.tsx`) o marcar el componente con `'use client'`. Las pruebas de Vitest no lo detectan; `pnpm build` tampoco.
 - CI (`.github/workflows/web.yml`): lint, `pnpm format:check`, typecheck, test y build.

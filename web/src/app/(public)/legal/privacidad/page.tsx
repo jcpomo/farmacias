@@ -1,8 +1,8 @@
-import { Box, Container, Link as MuiLink, Stack, Typography } from '@mui/material'
+import { Box, Container, Stack, Typography } from '@mui/material'
 import type { Metadata } from 'next'
-import Link from 'next/link'
 
 import { privacySections } from '@/content/legal'
+import { RouterLink } from '@/components/navigation/RouterLink'
 import { es } from '@/i18n/es'
 
 export const metadata: Metadata = { title: es.legal.privacyTitle }
@@ -12,9 +12,9 @@ export default function PrivacyPage() {
     <Box sx={{ minHeight: '100vh', py: 6, bgcolor: 'background.default' }}>
       <Container maxWidth="md">
         <Stack spacing={3}>
-          <MuiLink component={Link} href="/registro" variant="body2">
+          <RouterLink href="/registro" variant="body2">
             {es.legal.back}
-          </MuiLink>
+          </RouterLink>
           <Typography variant="h1">{es.legal.privacyTitle}</Typography>
           {privacySections.map(section => (
             <Stack key={section.heading} spacing={1}>
