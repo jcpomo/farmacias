@@ -19,6 +19,7 @@ const PUBLIC_API_ROUTES = [
     'api/public/demo-requests',
     'api/public/pricing',
     'api/public/signup',
+    'api/stripe/webhook',
 ];
 
 /**
