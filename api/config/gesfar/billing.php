@@ -5,7 +5,7 @@ declare(strict_types=1);
 return [
     'trial_days' => 15,
     'purge_after_days' => 30,
-    'trial_reminder_days' => [3, 0],
+    'trial_reminder_days' => [3, 1],
     'purge_reminder_days' => [7, 1],
     'checkout_min_trial_hours' => 48,
     'currency' => 'eur',

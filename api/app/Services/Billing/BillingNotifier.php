@@ -9,6 +9,7 @@ use App\Support\Billing\TenantOwners;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Throwable;
 
 final class BillingNotifier
 {
@@ -28,7 +29,13 @@ final class BillingNotifier
             return false;
         }
 
-        NotificationFacade::send(TenantOwners::of($tenant), $notification);
+        try {
+            NotificationFacade::send(TenantOwners::of($tenant), $notification);
+        } catch (Throwable $e) {
+            DB::table('tenant_notices')->where(['tenant_id' => $tenant->id, 'type' => $type, 'reference' => $reference])->delete();
+
+            throw $e;
+        }
 
         return true;
     }

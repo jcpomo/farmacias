@@ -30,7 +30,7 @@ class TrialEndingNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject($this->daysLeft === 0 ? 'Tu prueba de Gesfar termina hoy' : "Te quedan {$this->daysLeft} días de prueba en Gesfar")
+            ->subject($this->daysLeft === 1 ? 'Te queda 1 día de prueba en Gesfar' : "Te quedan {$this->daysLeft} días de prueba en Gesfar")
             ->line('Activa tu suscripción para seguir usando Gesfar sin interrupciones.')
             ->action('Activar suscripción', config('gesfar.app.front_url').'/suscripcion');
     }
