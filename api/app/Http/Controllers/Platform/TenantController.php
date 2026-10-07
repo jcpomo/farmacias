@@ -24,23 +24,32 @@ class TenantController extends Controller
     public function index(Request $request): JsonResponse
     {
         $status = ListQuery::filter($request, 'status');
+        $billingStatus = ListQuery::filter($request, 'billing_status');
         $search = ListQuery::stringParam($request, 'search');
         $query = Tenant::query()->withCount(['pharmacies', 'users'])
             ->when($status !== null, fn (Builder $q) => $q->where('status', $status))
+            ->when($billingStatus !== null, fn (Builder $q) => $q->where('billing_status', $billingStatus))
             ->when($search !== null, function (Builder $q) use ($search): void {
                 $term = ListQuery::like($search);
                 $q->where(fn (Builder $w) => $w->where('name', 'like', $term)->orWhere('cif', 'like', $term)->orWhere('contact_email', 'like', $term));
             });
 
-        ListQuery::applySort($query, $request, ['name', 'created_at', 'status'], '-created_at');
+        ListQuery::applySort($query, $request, ['name', 'created_at', 'status', 'trial_ends_at'], '-created_at');
 
         return ApiResponse::paginated($query->paginate(ListQuery::perPage($request)), TenantResource::class);
     }
 
     public function store(StoreTenantRequest $request, TenantProvisioningService $provisioning): JsonResponse
     {
-        /** @var array{tenant: array<string, mixed>, pharmacy: array<string, mixed>, owner: array<string, mixed>, demo_request_id?: int|null} $data */
-        $data = $request->validated();
+        $validated = $request->validated();
+        $data = [
+            'tenant' => $validated['tenant'],
+            'pharmacy' => $validated['pharmacy'],
+            'owner' => $validated['owner'],
+            'plan' => $validated['plan'],
+            'mode' => $validated['billing_mode'],
+            'demo_request_id' => $validated['demo_request_id'] ?? null,
+        ];
         $tenant = $provisioning->provision($data);
 
         return (new TenantResource($tenant->loadCount(['pharmacies', 'users'])))->response()->setStatusCode(201);

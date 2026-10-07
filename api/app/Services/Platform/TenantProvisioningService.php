@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Platform;
 
+use App\Enums\BillingStatus;
 use App\Enums\DemoRequestStatus;
 use App\Enums\TenantStatus;
 use App\Models\DemoRequest;
@@ -11,6 +12,7 @@ use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Auth\PasswordLinks;
+use App\Support\Billing\PlanQuantities;
 use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\TenantRoleProvisioner;
 use App\Support\Tenancy\TenantContext;
@@ -28,14 +30,24 @@ final class TenantProvisioningService
     ) {}
 
     /**
-     * @param  array{tenant: array<string, mixed>, pharmacy: array<string, mixed>, owner: array<string, mixed>, demo_request_id?: int|null}  $data
+     * @param  array{tenant: array<string, mixed>, pharmacy: array<string, mixed>, owner: array<string, mixed>, plan: array{pharmacies: int, centers: int, users: int}, mode: string, demo_request_id?: int|null}  $data
      */
     public function provision(array $data): Tenant
     {
         /** @var array{0: Tenant, 1: User} $result */
         $result = DB::transaction(function () use ($data): array {
+            $plan = PlanQuantities::fromArray($data['plan']);
+            $complimentary = $data['mode'] === 'complimentary';
+
             $tenant = new Tenant($data['tenant']);
             $tenant->status = TenantStatus::Active;
+            $tenant->forceFill([
+                'billing_status' => $complimentary ? BillingStatus::Complimentary : BillingStatus::Trialing,
+                'trial_ends_at' => $complimentary ? null : now()->addDays((int) config('gesfar.billing.trial_days')),
+                'max_pharmacies' => $plan->pharmacies,
+                'max_centers' => $plan->centers,
+                'max_users' => $plan->users,
+            ]);
             $tenant->save();
 
             $owner = $this->context->runAs($tenant, function () use ($tenant, $data): User {

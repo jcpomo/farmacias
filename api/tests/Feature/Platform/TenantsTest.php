@@ -21,6 +21,8 @@ function tenantPayload(array $overrides = []): array
         'tenant' => ['name' => 'Farmacia Ruzafa', 'cif' => 'B12345678', 'contact_email' => 'contacto@ruzafa.es', 'contact_phone' => '963000000'],
         'pharmacy' => ['name' => 'Farmacia Ruzafa', 'city' => 'Valencia', 'province' => 'Valencia'],
         'owner' => ['name' => 'Marta', 'last_name' => 'Ruiz', 'email' => 'marta@ruzafa.es'],
+        'plan' => ['pharmacies' => 2, 'centers' => 2, 'users' => 4],
+        'billing_mode' => 'trial',
     ], $overrides);
 }
 
@@ -143,7 +145,7 @@ it('el servicio revierte todo si la solicitud de demo ya está convertida', func
     $demo = DemoRequest::factory()->create(['status' => 'converted']);
     $tenants = Tenant::query()->count();
 
-    expect(fn () => app(TenantProvisioningService::class)->provision(tenantPayload(['demo_request_id' => $demo->id])))
+    expect(fn () => app(TenantProvisioningService::class)->provision(tenantPayload(['demo_request_id' => $demo->id, 'mode' => 'trial'])))
         ->toThrow(ValidationException::class);
 
     expect(Tenant::query()->count())->toBe($tenants)
@@ -183,4 +185,39 @@ it('ignora el filtro de estado en forma de array o vacío', function () {
 
 it('un cliente nuevo está activo por defecto', function () {
     expect((new Tenant(['name' => 'Farmacia Nueva']))->status)->toBe(TenantStatus::Active);
+});
+
+it('el alta en prueba fija 15 días de prueba y los límites del plan', function () {
+    $this->travelTo(now()->startOfDay());
+
+    $id = $this->postJson('/api/platform/tenants', tenantPayload())->assertCreated()
+        ->assertJsonPath('data.billing_status', 'trialing')
+        ->assertJsonPath('data.limits', ['pharmacies' => 2, 'centers' => 2, 'users' => 4])
+        ->json('data.id');
+
+    expect(Tenant::query()->findOrFail($id)->trial_ends_at->toDateString())->toBe(now()->addDays(15)->toDateString());
+});
+
+it('el alta de cortesía no tiene prueba', function () {
+    $this->postJson('/api/platform/tenants', tenantPayload(['billing_mode' => 'complimentary']))->assertCreated()
+        ->assertJsonPath('data.billing_status', 'complimentary')
+        ->assertJsonPath('data.trial_ends_at', null);
+});
+
+it('valida las cantidades del plan con los límites configurados', function () {
+    $this->postJson('/api/platform/tenants', tenantPayload(['plan' => ['pharmacies' => 0, 'centers' => -1, 'users' => 501]]))
+        ->assertStatus(422)->assertJsonValidationErrors(['plan.pharmacies', 'plan.centers', 'plan.users']);
+    $this->postJson('/api/platform/tenants', tenantPayload(['billing_mode' => 'gratis']))
+        ->assertStatus(422)->assertJsonValidationErrors('billing_mode');
+});
+
+it('filtra por estado de cobro y expone el enlace al cliente de Stripe', function () {
+    $trial = makeTenant(['billing_status' => 'trialing']);
+    makeTenant();
+    $trial->forceFill(['stripe_id' => 'cus_123'])->save();
+
+    $this->getJson('/api/platform/tenants?filter[billing_status]=trialing')->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.has_stripe_customer', true)
+        ->assertJsonPath('data.0.stripe_customer_url', 'https://dashboard.stripe.com/test/customers/cus_123');
 });
