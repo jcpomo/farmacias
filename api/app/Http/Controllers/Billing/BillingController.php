@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Billing;
 
 use App\Contracts\BillingGateway;
-use App\Enums\BillingStatus;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Billing\ManageBillingRequest;
 use App\Http\Requests\Billing\PlanRequest;
+use App\Services\Billing\BillingActions;
 use App\Services\Billing\BillingSummary;
 use App\Services\Billing\TenantBillingSync;
 use App\Support\Billing\PlanLimits;
@@ -24,6 +24,7 @@ class BillingController extends Controller
         private readonly BillingGateway $gateway,
         private readonly PlanLimits $limits,
         private readonly TenantBillingSync $sync,
+        private readonly BillingActions $actions,
     ) {}
 
     public function show(ManageBillingRequest $request): JsonResponse
@@ -35,11 +36,9 @@ class BillingController extends Controller
     {
         $tenant = $this->context->tenant();
 
-        if ($tenant->billing_status === BillingStatus::Complimentary) {
-            throw ApiException::invalidTransition('Tu cuenta es de cortesía y no necesita suscripción.');
-        }
-        if ($tenant->hasLiveSubscription()) {
-            throw ApiException::invalidTransition('Ya tienes una suscripción en curso. Gestiónala desde «Facturas y método de pago» o «Cambiar plan».');
+        $blocker = $this->actions->checkoutBlocker($tenant);
+        if ($blocker !== null) {
+            throw ApiException::invalidTransition($blocker);
         }
 
         $plan = $request->plan();
@@ -58,8 +57,9 @@ class BillingController extends Controller
     {
         $tenant = $this->context->tenant();
 
-        if (! $tenant->hasActiveSubscription()) {
-            throw ApiException::invalidTransition('Activa tu suscripción para poder cambiar el plan.');
+        $blocker = $this->actions->planChangeBlocker($tenant);
+        if ($blocker !== null) {
+            throw ApiException::invalidTransition($blocker);
         }
 
         $plan = $request->plan();

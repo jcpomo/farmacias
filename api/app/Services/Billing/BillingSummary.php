@@ -14,6 +14,7 @@ final class BillingSummary
     public function __construct(
         private readonly PlanUsage $usage,
         private readonly BillingGateway $gateway,
+        private readonly BillingActions $actions,
     ) {}
 
     /**
@@ -31,6 +32,8 @@ final class BillingSummary
             'limits' => $tenant->limits()->toArray(),
             'usage' => $this->usage->for($tenant)->toArray(),
             'has_subscription' => $hasSubscription,
+            'can_checkout' => $this->actions->checkoutBlocker($tenant) === null,
+            'can_change_plan' => $this->actions->planChangeBlocker($tenant) === null,
             'card' => $tenant->pm_last_four !== null ? ['brand' => $tenant->pm_type, 'last4' => $tenant->pm_last_four] : null,
             'upcoming_invoice' => $hasSubscription ? $this->upcoming($tenant) : null,
         ];

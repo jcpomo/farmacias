@@ -64,3 +64,25 @@ it('un Titular solo ve la facturación de su propio cliente', function () {
 
     $this->getJson('/api/billing')->assertOk()->assertJsonPath('data.limits.pharmacies', 2);
 });
+
+it('el resumen indica si se puede activar o cambiar el plan según el estado', function (string $status, ?string $subscription, bool $canCheckout, bool $canChangePlan) {
+    $tenant = makeTenant(['billing_status' => $status, 'trial_ends_at' => $status === 'trialing' ? now()->addDays(5) : null]);
+    if ($subscription !== null) {
+        $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_1', 'stripe_status' => $subscription]);
+    }
+    Sanctum::actingAs(makeTenantUser($tenant, role: BaseRole::OWNER));
+
+    $this->getJson('/api/billing')->assertOk()
+        ->assertJsonPath('data.can_checkout', $canCheckout)
+        ->assertJsonPath('data.can_change_plan', $canChangePlan);
+
+    $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertStatus($canCheckout ? 200 : 422);
+    $this->putJson('/api/billing/plan', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertStatus($canChangePlan ? 200 : 422);
+})->with([
+    'en prueba' => ['trialing', null, true, false],
+    'activa' => ['active', 'active', false, true],
+    'impago' => ['past_due', 'past_due', false, false],
+    'caducada' => ['expired', null, true, false],
+    'caducada con suscripción unpaid' => ['expired', 'unpaid', false, false],
+    'cortesía' => ['complimentary', null, false, false],
+]);
