@@ -30,7 +30,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
 });
 
-Route::middleware(['auth:sanctum', 'tenant.billing'])->prefix('billing')->group(function (): void {
+Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
     Route::get('/', [BillingController::class, 'show']);
 });
 

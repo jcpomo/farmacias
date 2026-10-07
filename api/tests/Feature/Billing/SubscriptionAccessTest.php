@@ -58,8 +58,8 @@ it('el resumen de facturación incluye límites, uso, tarjeta y próxima factura
 });
 
 it('un Titular solo ve la facturación de su propio cliente', function () {
-    $a = makeTenant(['max_pharmacies' => 2]);
     $b = makeTenant(['max_pharmacies' => 9]);
+    $a = makeTenant(['max_pharmacies' => 2]);
     Sanctum::actingAs(makeTenantUser($a, role: BaseRole::OWNER));
 
     $this->getJson('/api/billing')->assertOk()->assertJsonPath('data.limits.pharmacies', 2);
