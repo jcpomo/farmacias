@@ -12,7 +12,7 @@ import { billingBanner } from './banner'
 export function BillingBanner() {
   const { data } = useSession()
   const { can } = usePermissions()
-  const banner = billingBanner(data?.account.billing ?? null, new Date())
+  const banner = billingBanner(data?.account?.billing ?? null, new Date())
 
   if (!banner) return null
 

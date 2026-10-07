@@ -4,16 +4,25 @@ import { getServerSession, type Session } from 'next-auth'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 
+import type { SessionData } from '@/lib/api/types'
+
 import { authOptions } from './options'
 
+/** Sesión válida: con token y cuenta (una sesión revocada llega sin ellos). */
+export type AuthenticatedSession = Session & { accessToken: string; account: SessionData }
+
+function isAuthenticated(session: Session | null): session is AuthenticatedSession {
+  return !!session?.account && !!session.accessToken
+}
+
 /** Una sola lectura de la sesión por petición, aunque la pidan el layout raíz, los layouts de grupo y la página. */
-export const getSession = cache(async (): Promise<Session | null> => {
+export const getSession = cache(async (): Promise<AuthenticatedSession | null> => {
   const session = await getServerSession(authOptions)
 
-  return session?.account ? session : null
+  return isAuthenticated(session) ? session : null
 })
 
-export async function requireTenantSession(): Promise<Session> {
+export async function requireTenantSession(): Promise<AuthenticatedSession> {
   const session = await getSession()
 
   if (!session) redirect('/login')
@@ -22,7 +31,7 @@ export async function requireTenantSession(): Promise<Session> {
   return session
 }
 
-export async function requirePlatformSession(): Promise<Session> {
+export async function requirePlatformSession(): Promise<AuthenticatedSession> {
   const session = await getSession()
 
   if (!session) redirect('/login')

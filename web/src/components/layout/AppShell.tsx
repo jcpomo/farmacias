@@ -19,8 +19,8 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
   const [mobileOpen, setMobileOpen] = useState(false)
   const { data } = useSession()
 
-  const items = variant === 'platform' ? platformNav : filterNav(tenantNav, data?.account.permissions ?? [])
-  const title = variant === 'platform' ? es.app.platformName : (data?.account.tenant?.name ?? es.app.name)
+  const items = variant === 'platform' ? platformNav : filterNav(tenantNav, data?.account?.permissions ?? [])
+  const title = variant === 'platform' ? es.app.platformName : (data?.account?.tenant?.name ?? es.app.name)
 
   const drawer = (
     <Box>

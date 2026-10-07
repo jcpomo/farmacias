@@ -10,7 +10,7 @@ import { es } from '@/i18n/es'
 export function UserMenu() {
   const { data } = useSession()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
-  const user = data?.account.user
+  const user = data?.account?.user
 
   if (!user) return null
 

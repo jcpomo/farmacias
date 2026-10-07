@@ -3,6 +3,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
   Alert,
+  AlertTitle,
+  Box,
   Button,
   Checkbox,
   FormControlLabel,
@@ -50,7 +52,8 @@ export function SignupWizard() {
   if (done) {
     return (
       <Stack spacing={2}>
-        <Alert severity="success" title={s.doneTitle}>
+        <Alert severity="success">
+          <AlertTitle>{s.doneTitle}</AlertTitle>
           {done}
         </Alert>
         <Button component={Link} href="/login" variant="contained">
@@ -94,6 +97,15 @@ export function SignupWizard() {
         ))}
       </Stepper>
       {formError && <Alert severity="error">{formError}</Alert>}
+
+      {/* Campo trampa: fuera de pantalla (no solo display:none, que algunos bots ignoran) y fuera del tabulador. */}
+      <Box
+        aria-hidden
+        sx={{ position: 'absolute', left: '-10000px', top: 'auto', width: '1px', height: '1px', overflow: 'hidden' }}
+      >
+        <label htmlFor="signup-website">{s.website}</label>
+        <input id="signup-website" type="text" tabIndex={-1} autoComplete="off" {...register('website')} />
+      </Box>
 
       <Stack spacing={2} sx={{ display: step === 0 ? 'flex' : 'none' }}>
         <Controller

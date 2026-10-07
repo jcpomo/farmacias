@@ -23,6 +23,20 @@ describe('billingBanner', () => {
     )
   })
 
+  it('cuenta los días en horario de Madrid aunque en UTC aún sea el día anterior', () => {
+    // 22:30 UTC del 10/10 son las 00:30 del 11/10 en Madrid (CEST, UTC+2).
+    const lateNight = new Date('2026-10-10T22:30:00Z')
+
+    // La prueba termina el 11/10 a las 20:00 de Madrid: es hoy, no mañana.
+    expect(
+      billingBanner({ ...base, status: 'trialing', trial_ends_at: '2026-10-11T18:00:00Z' }, lateNight)?.message
+    ).toBe(es.banner.trialToday)
+    // Y termina el 12/10 a las 00:30 de Madrid (22:30 UTC del 11/10): queda un día.
+    expect(
+      billingBanner({ ...base, status: 'trialing', trial_ends_at: '2026-10-11T22:30:00Z' }, lateNight)?.message
+    ).toBe(es.banner.trialDays(1))
+  })
+
   it('avisa del impago y no muestra nada en activa, cortesía o sin sesión de cliente', () => {
     expect(billingBanner({ ...base, status: 'past_due' }, now)).toEqual({
       severity: 'error',

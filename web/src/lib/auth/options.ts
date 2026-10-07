@@ -4,7 +4,7 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import { API_URL } from '@/lib/api/client'
 import type { SessionData } from '@/lib/api/types'
 
-import { needsRefresh, refreshAccount } from './refreshAccount'
+import { needsRefresh, REFRESH_INTERVAL_MS, refreshAccount, RETRY_AFTER_ERROR_MS } from './refreshAccount'
 
 type LoginBody = { data: SessionData & { token: string } }
 
@@ -66,10 +66,13 @@ export const authOptions: NextAuthOptions = {
         if (result.status === 'ok') {
           token.account = result.account
           token.refreshedAt = Date.now()
-        } else if (result.status === 'unauthorized') {
-          // Token revocado (suspensión, contraseña cambiada, caducidad): la sesión deja de ser válida.
+        } else if (result.status === 'revoked') {
+          // 401 (token revocado o caducado) o 403 TENANT_SUSPENDED/USER_DISABLED: la sesión deja de ser válida.
           delete token.account
           delete token.accessToken
+        } else {
+          // Fallo transitorio (API caída, timeout): se conserva la cuenta y se reintenta en un minuto.
+          token.refreshedAt = Date.now() - REFRESH_INTERVAL_MS + RETRY_AFTER_ERROR_MS
         }
       }
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -55,9 +55,28 @@ describe('SignupWizard', () => {
 
     expect(post).toHaveBeenCalledWith(
       '/public/signup',
-      expect.objectContaining({ plan: { pharmacies: 1, centers: 0, users: 1 }, accept_terms: true })
+      expect.objectContaining({ plan: { pharmacies: 1, centers: 0, users: 1 }, accept_terms: true, website: '' })
     )
     expect(await screen.findByText('Cuenta creada. Revisa tu email…')).toBeInTheDocument()
+    expect(screen.getByText(es.signup.doneTitle)).toBeVisible()
+  })
+
+  it('incluye el campo trampa oculto, fuera del tabulador y sin autocompletar, y lo envía', async () => {
+    post.mockResolvedValue({ data: { data: { message: 'ok' } } })
+    const { container } = renderWizard()
+    await screen.findByTestId('plan-total')
+
+    const trap = container.querySelector<HTMLInputElement>('input[name="website"]')!
+    expect(trap).toHaveValue('')
+    expect(trap).toHaveAttribute('tabindex', '-1')
+    expect(trap).toHaveAttribute('autocomplete', 'off')
+    expect(trap.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: es.signup.website })).toBeNull()
+
+    fireEvent.change(trap, { target: { value: 'http://spam.example' } })
+    await fillAll()
+
+    expect(post).toHaveBeenCalledWith('/public/signup', expect.objectContaining({ website: 'http://spam.example' }))
   })
 
   it('vuelve al paso del campo con error de la API', async () => {

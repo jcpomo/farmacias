@@ -18,6 +18,8 @@ export const signupSchema = z.object({
   }),
   accept_terms: mustAccept,
   accept_privacy: mustAccept,
+  /** Campo trampa (spec §6.1): oculto a las personas; si llega relleno, la API responde 201 sin crear nada. */
+  website: z.string().optional(),
 })
 export type SignupInput = z.infer<typeof signupSchema>
 
@@ -35,4 +37,5 @@ export const emptySignup: SignupInput = {
   owner: { name: '', last_name: '', email: '' },
   accept_terms: false,
   accept_privacy: false,
+  website: '',
 }

@@ -39,6 +39,7 @@ export const es = {
     termsLink: 'Leer condiciones',
     privacyLink: 'Leer política de privacidad',
     doneTitle: '¡Listo!',
+    website: 'Sitio web',
     goToLogin: 'Ir al acceso',
     haveAccount: '¿Ya tienes cuenta? Entra',
     tooManyRequests: 'Demasiados intentos de alta desde tu conexión. Espera unos minutos e inténtalo de nuevo.',

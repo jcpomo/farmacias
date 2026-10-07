@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useMemo } from 'react'
 
 import { createApiClient } from './client'
-import { handleUnauthorized, loginCallbackUrl } from './unauthorized'
+import { handleSubscriptionRequired, handleUnauthorized, loginCallbackUrl } from './unauthorized'
 
 export function useApi(): AxiosInstance {
   const { data, update } = useSession()
@@ -22,7 +22,7 @@ export function useApi(): AxiosInstance {
         },
         onSubscriptionRequired: () => {
           // La sesión tenía un estado de cobro antiguo: refrescarla hace que el layout muestre el bloqueo.
-          void update().then(() => router.refresh())
+          void handleSubscriptionRequired(() => update().then(() => router.refresh()))
         },
       }),
     [token, update, router]

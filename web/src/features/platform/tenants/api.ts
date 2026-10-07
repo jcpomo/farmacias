@@ -20,7 +20,8 @@ export type TenantAction = 'suspend' | 'reactivate' | 'cancel'
 
 export const tenantKeys = {
   all: ['platform', 'tenants'] as const,
-  list: (params: TenantListParams) => [...tenantKeys.all, 'list', params] as const,
+  lists: ['platform', 'tenants', 'list'] as const,
+  list: (params: TenantListParams) => [...tenantKeys.lists, params] as const,
   detail: (id: number) => [...tenantKeys.all, 'detail', id] as const,
 }
 
@@ -106,8 +107,16 @@ export function useTenantBillingAction(id: number) {
       return action === 'purge' ? null : (response.data as { data: Tenant }).data
     },
     onSuccess: tenant => {
-      if (tenant) queryClient.setQueryData(tenantKeys.detail(id), tenant)
-      void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
+      if (tenant) {
+        queryClient.setQueryData(tenantKeys.detail(id), tenant)
+        void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
+
+        return
+      }
+
+      // Purgado: la ficha ya no existe; volver a pedirla daría un 404 visible antes de navegar al listado.
+      queryClient.removeQueries({ queryKey: tenantKeys.detail(id) })
+      void queryClient.invalidateQueries({ queryKey: tenantKeys.lists })
     },
   })
 }
