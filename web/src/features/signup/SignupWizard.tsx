@@ -167,11 +167,13 @@ export function SignupWizard() {
           {s.back}
         </Button>
         {step < 2 ? (
-          <Button variant="contained" onClick={() => void next()}>
+          // Claves distintas: si React reutilizara el mismo <button>, el clic en «Continuar» del paso 2
+          // acabaría enviando el formulario al convertirse en type="submit".
+          <Button key="next" variant="contained" onClick={() => void next()}>
             {s.next}
           </Button>
         ) : (
-          <Button type="submit" variant="contained" disabled={formState.isSubmitting}>
+          <Button key="submit" type="submit" variant="contained" disabled={formState.isSubmitting}>
             {s.submit}
           </Button>
         )}
