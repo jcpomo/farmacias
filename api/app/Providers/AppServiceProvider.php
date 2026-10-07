@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Pharmacy;
 use App\Models\Tenant;
+use App\Models\User;
+use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -33,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
             ->by(self::loginKey($request->input('email')).'|'.$request->ip()));
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+
+        PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
+        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->count());
     }
 
     private static function loginKey(mixed $email): string
