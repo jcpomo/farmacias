@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Billing;
+
+use App\Contracts\BillingGateway;
+use App\Models\Tenant;
+use App\Support\Billing\PlanQuantities;
+use App\Support\Billing\PriceList;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Laravel\Cashier\Cashier;
+use Laravel\Cashier\Subscription;
+
+/**
+ * Implementación real con Cashier. No se ejecuta en la suite; se verifica a mano en modo test de Stripe.
+ */
+final class StripeBillingGateway implements BillingGateway
+{
+    public function prices(): PriceList
+    {
+        $stripe = Cashier::stripe();
+        $amount = fn (string $resource): int => (int) $stripe->prices->retrieve($this->priceId($resource))->unit_amount;
+
+        return new PriceList($amount('pharmacies'), $amount('centers'), $amount('users'), (string) config('gesfar.billing.currency'));
+    }
+
+    public function checkoutUrl(Tenant $tenant, PlanQuantities $plan, ?CarbonInterface $trialEnd, string $successUrl, string $cancelUrl): string
+    {
+        $items = [];
+        foreach (PlanQuantities::RESOURCES as $resource) {
+            if ($plan->get($resource) > 0) {
+                $items[$this->priceId($resource)] = $plan->get($resource);
+            }
+        }
+
+        $builder = $tenant->newSubscription('default', array_keys($items));
+        foreach ($items as $price => $quantity) {
+            $builder->quantity($quantity, $price);
+        }
+        if ($trialEnd !== null) {
+            $builder->trialUntil($trialEnd);
+        }
+
+        $checkout = $builder->checkout([
+            'success_url' => $successUrl,
+            'cancel_url' => $cancelUrl,
+            'locale' => 'es',
+            'billing_address_collection' => 'required',
+            'tax_id_collection' => ['enabled' => true],
+            'customer_update' => ['name' => 'auto', 'address' => 'auto'],
+        ]);
+
+        return (string) $checkout->asStripeCheckoutSession()->url;
+    }
+
+    public function changePlan(Tenant $tenant, PlanQuantities $plan): PlanQuantities
+    {
+        /** @var Subscription $subscription */
+        $subscription = $tenant->subscription('default');
+
+        foreach (PlanQuantities::RESOURCES as $resource) {
+            $price = $this->priceId($resource);
+            $quantity = $plan->get($resource);
+
+            if ($subscription->hasPrice($price)) {
+                $subscription->updateQuantity($quantity, $price);
+            } elseif ($quantity > 0) {
+                $subscription->addPrice($price, $quantity);
+            }
+        }
+
+        return $this->quantitiesOf($subscription->refresh());
+    }
+
+    public function portalUrl(Tenant $tenant, string $returnUrl): string
+    {
+        return $tenant->billingPortalUrl($returnUrl);
+    }
+
+    public function upcomingInvoice(Tenant $tenant): ?array
+    {
+        $invoice = $tenant->upcomingInvoice();
+
+        return $invoice === null ? null : [
+            'amount' => (int) $invoice->rawTotal(),
+            'currency' => (string) config('gesfar.billing.currency'),
+            'date' => $invoice->date()->toIso8601String(),
+        ];
+    }
+
+    public function cancelSubscriptions(Tenant $tenant): void
+    {
+        /** @var Collection<int, Subscription> $subscriptions */
+        $subscriptions = $tenant->subscriptions;
+
+        foreach ($subscriptions as $subscription) {
+            if (! $subscription->ended()) {
+                $subscription->cancelNow();
+            }
+        }
+    }
+
+    private function priceId(string $resource): string
+    {
+        return (string) config("gesfar.billing.prices.{$resource}");
+    }
+
+    private function quantitiesOf(Subscription $subscription): PlanQuantities
+    {
+        $byPrice = $subscription->items->pluck('quantity', 'stripe_price');
+        $quantity = fn (string $resource): int => (int) ($byPrice[$this->priceId($resource)] ?? 0);
+
+        return new PlanQuantities($quantity('pharmacies'), $quantity('centers'), $quantity('users'));
+    }
+}

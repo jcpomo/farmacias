@@ -2,9 +2,11 @@
 
 namespace App\Providers;
 
+use App\Contracts\BillingGateway;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Billing\StripeBillingGateway;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -22,6 +24,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(TenantContext::class);
+
+        $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
 
         Cashier::useCustomerModel(Tenant::class);
         Cashier::ignoreRoutes();

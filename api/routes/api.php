@@ -32,6 +32,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
     Route::get('/', [BillingController::class, 'show']);
+    Route::post('/checkout', [BillingController::class, 'checkout']);
+    Route::put('/plan', [BillingController::class, 'updatePlan']);
+    Route::post('/portal', [BillingController::class, 'portal']);
 });
 
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
