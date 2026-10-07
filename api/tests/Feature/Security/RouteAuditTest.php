@@ -17,6 +17,7 @@ const PUBLIC_API_ROUTES = [
     'api/auth/reset-password',
     'api/public/demo-requests',
     'api/public/pricing',
+    'api/public/signup',
 ];
 
 /**

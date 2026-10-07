@@ -9,6 +9,7 @@ use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestCo
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
+use App\Http\Controllers\Public\SignupController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -30,6 +31,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
 
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
 Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
+Route::post('/public/signup', [SignupController::class, 'store'])->middleware('throttle:signup');
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);
