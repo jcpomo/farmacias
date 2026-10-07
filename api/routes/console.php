@@ -11,3 +11,4 @@ Artisan::command('inspire', function () {
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
 Schedule::command('gesfar:expire-trials')->hourly();
 Schedule::command('gesfar:billing-reminders')->dailyAt('09:00')->timezone('Europe/Madrid');
+Schedule::command('gesfar:purge-tenants')->dailyAt('03:00')->timezone('Europe/Madrid');

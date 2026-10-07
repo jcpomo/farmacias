@@ -7,6 +7,8 @@ use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
+use App\Services\Purge\CoreTenantPurger;
+use App\Services\Purge\TenantPurger;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -26,6 +28,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class);
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
+
+        $this->app->tag([CoreTenantPurger::class], 'gesfar.purgers');
+        $this->app->when(TenantPurger::class)
+            ->needs('$purgers')
+            ->giveTagged('gesfar.purgers');
 
         Cashier::useCustomerModel(Tenant::class);
         Cashier::ignoreRoutes();
