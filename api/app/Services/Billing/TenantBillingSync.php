@@ -14,25 +14,33 @@ final class TenantBillingSync
     public function __construct(private readonly BillingLifecycle $lifecycle) {}
 
     /**
-     * @param  array<string, mixed>  $subscription  objeto `subscription` del webhook de Stripe
+     * Recalcula el estado de cobro del cliente a partir de todas sus suscripciones locales (ya actualizadas por Cashier).
      */
-    public function fromStripeSubscription(Tenant $tenant, array $subscription): void
+    public function syncFromLocalSubscriptions(Tenant $tenant): void
     {
         if ($tenant->billing_status === BillingStatus::Complimentary) {
             return;
         }
 
-        $this->applyLimits($tenant, $this->quantitiesFrom($subscription));
+        $subscriptions = $tenant->subscriptions()->with('items')->orderByDesc('created_at')->orderByDesc('id')->get()
+            ->filter(fn ($subscription): bool => $subscription instanceof Subscription && ! $subscription->ended());
 
-        $status = match ($subscription['status'] ?? null) {
-            'active', 'trialing' => BillingStatus::Active,
-            'past_due' => BillingStatus::PastDue,
-            'unpaid', 'canceled', 'incomplete_expired' => BillingStatus::Expired,
-            default => null,
-        };
+        $active = $subscriptions->first(fn (Subscription $s): bool => in_array($s->stripe_status, ['active', 'trialing'], true));
+        $pastDue = $subscriptions->first(fn (Subscription $s): bool => $s->stripe_status === 'past_due');
+        $pending = $subscriptions->contains(fn (Subscription $s): bool => in_array($s->stripe_status, ['incomplete', 'paused'], true));
 
-        if ($status !== null) {
-            $this->lifecycle->transition($tenant, $status);
+        if ($active instanceof Subscription) {
+            $this->applyLimits($tenant, $this->quantitiesFromItems($active));
+            $this->lifecycle->transition($tenant, BillingStatus::Active);
+        } elseif ($pastDue instanceof Subscription) {
+            $this->applyLimits($tenant, $this->quantitiesFromItems($pastDue));
+            $this->lifecycle->transition($tenant, BillingStatus::PastDue);
+        } elseif ($pending) {
+            // Checkout en curso: sin cambios.
+        } elseif ($tenant->billing_status === BillingStatus::Trialing && $tenant->trial_ends_at?->isFuture()) {
+            // Un primer Checkout fallido o abandonado no termina una prueba válida.
+        } else {
+            $this->lifecycle->expire($tenant);
         }
 
         $this->reportDuplicateSubscriptions($tenant);
@@ -47,14 +55,11 @@ final class TenantBillingSync
         ])->save();
     }
 
-    /**
-     * @param  array<string, mixed>  $subscription
-     */
-    public function quantitiesFrom(array $subscription): PlanQuantities
+    public function quantitiesFromItems(Subscription $subscription): PlanQuantities
     {
         $byPrice = [];
-        foreach ($subscription['items']['data'] ?? [] as $item) {
-            $byPrice[$item['price']['id'] ?? ''] = (int) ($item['quantity'] ?? 0);
+        foreach ($subscription->items as $item) {
+            $byPrice[(string) $item->getAttribute('stripe_price')] = (int) ($item->getAttribute('quantity') ?? 0);
         }
 
         $quantity = fn (string $resource): int => $byPrice[(string) config("gesfar.billing.prices.{$resource}")] ?? 0;
