@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Enums\BillingStatus;
 use App\Models\Tenant;
+use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
 use Illuminate\Console\Command;
 use Throwable;
@@ -26,11 +27,11 @@ class PurgeTenants extends Command
             ->where('purge_scheduled_at', '<', now())
             ->eachById(function (Tenant $tenant) use ($purger, &$purged): void {
                 try {
-                    if ($purger->purge($tenant)) {
-                        $purged++;
-                    } else {
-                        $this->warn("Cliente {$tenant->id} omitido (estado cambiado).");
-                    }
+                    match ($purger->purge($tenant)) {
+                        PurgeResult::Purged => $purged++,
+                        PurgeResult::StateChanged => $this->warn("Cliente {$tenant->id} omitido (estado cambiado)."),
+                        PurgeResult::LiveSubscription => $this->warn("Cliente {$tenant->id} omitido (suscripción viva en Stripe)."),
+                    };
                 } catch (Throwable $e) {
                     report($e);
                     $this->error("No se pudo borrar el cliente {$tenant->id}: {$e->getMessage()}");

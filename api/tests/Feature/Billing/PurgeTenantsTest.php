@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\TenantConsent;
 use App\Models\User;
+use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Support\Facades\DB;
@@ -42,7 +43,7 @@ function fullTenant(array $attributes = []): Tenant
  */
 function tablesWith(string $column): array
 {
-    return collect(Schema::getTableListing(schemaQualified: false))->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
+    return collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), false))->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
 }
 
 it('borra todos los datos del cliente vencido y deja intactos los demás', function () {
@@ -109,7 +110,7 @@ it('no borra si el cliente se reactivó tras cargarlo el comando', function () {
     $stale = Tenant::query()->findOrFail($tenant->id);
     DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'active', 'purge_scheduled_at' => null]);
 
-    expect(app(TenantPurger::class)->purge($stale))->toBeFalse()
+    expect(app(TenantPurger::class)->purge($stale))->toBe(PurgeResult::StateChanged)
         ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
         ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
         ->and(Storage::disk('local')->exists("tenants/{$tenant->id}/documentos/a.pdf"))->toBeTrue()
@@ -122,7 +123,7 @@ it('no borra ni cancela si Stripe tiene una suscripción viva', function () {
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     billing()->liveSubscriptionsInStripe = 1;
 
-    expect(app(TenantPurger::class)->purge($tenant))->toBeFalse()
+    expect(app(TenantPurger::class)->purge($tenant))->toBe(PurgeResult::LiveSubscription)
         ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
         ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
         ->and(billing()->preparedTenants)->toBe([]);
@@ -134,7 +135,44 @@ it('borra un cliente sin stripe_id sin llamar a la pasarela', function () {
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     DB::table('tenants')->where('id', $tenant->id)->update(['stripe_id' => null]);
 
-    expect(app(TenantPurger::class)->purge(Tenant::query()->findOrFail($tenant->id)))->toBeTrue()
+    expect(app(TenantPurger::class)->purge(Tenant::query()->findOrFail($tenant->id)))->toBe(PurgeResult::Purged)
         ->and(Tenant::query()->find($tenant->id))->toBeNull()
         ->and(billing()->preparedTenants)->toBe([]);
+});
+
+it('no borra si se pospuso el borrado tras cargar el cliente', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    $stale = Tenant::query()->findOrFail($tenant->id);
+    DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'expired', 'purge_scheduled_at' => now()->addDays(30)]);
+
+    expect(app(TenantPurger::class)->purge($stale))->toBe(PurgeResult::StateChanged)
+        ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
+        ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1);
+});
+
+it('no borra un cliente activo aunque tenga fecha de borrado pasada', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    $stale = Tenant::query()->findOrFail($tenant->id);
+    DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'active', 'purge_scheduled_at' => now()->subDay()]);
+
+    expect(app(TenantPurger::class)->purge($stale))->toBe(PurgeResult::StateChanged)
+        ->and(Tenant::query()->find($tenant->id))->not->toBeNull();
+});
+
+it('force omite solo la fecha: borra un caducado con fecha futura', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->addDays(10)]);
+
+    expect(app(TenantPurger::class)->purge($tenant, force: true))->toBe(PurgeResult::Purged)
+        ->and(Tenant::query()->find($tenant->id))->toBeNull();
+});
+
+it('force no borra un cliente activo', function () {
+    Storage::fake('local');
+    $tenant = fullTenant(['billing_status' => 'active']);
+
+    expect(app(TenantPurger::class)->purge($tenant, force: true))->toBe(PurgeResult::StateChanged)
+        ->and(Tenant::query()->find($tenant->id))->not->toBeNull();
 });

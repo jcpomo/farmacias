@@ -101,15 +101,18 @@ final class StripeBillingGateway implements BillingGateway
         }
 
         $stripe = Cashier::stripe();
-        $subscriptions = $stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100]);
+        $subscriptions = [];
+        foreach ($stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100])->autoPagingIterator() as $item) {
+            $subscriptions[] = $item;
+        }
 
-        foreach ($subscriptions->data as $subscription) {
+        foreach ($subscriptions as $subscription) {
             if (in_array($subscription->status, ['active', 'trialing', 'past_due', 'incomplete'], true)) {
                 throw new TenantHasLiveSubscription($tenant->id);
             }
         }
 
-        foreach ($subscriptions->data as $subscription) {
+        foreach ($subscriptions as $subscription) {
             if (in_array($subscription->status, ['unpaid', 'paused'], true)) {
                 $stripe->subscriptions->cancel($subscription->id, ['prorate' => false]);
             }

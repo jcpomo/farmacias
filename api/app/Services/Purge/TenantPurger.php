@@ -25,19 +25,19 @@ final class TenantPurger
     ) {}
 
     /**
-     * @return bool true si se ha borrado; false si el estado cambió o Stripe tiene una suscripción viva.
+     * `$force` omite SOLO la comprobación de fecha de borrado; el estado Expired y Stripe se comprueban siempre.
      */
-    public function purge(Tenant $tenant): bool
+    public function purge(Tenant $tenant, bool $force = false): PurgeResult
     {
         $id = $tenant->id;
 
         try {
-            $purged = DB::transaction(function () use ($id): bool {
+            $purged = DB::transaction(function () use ($id, $force): bool {
                 // Se revalida con bloqueo: el cliente pudo pagar/reactivarse tras cargarlo el comando.
                 $locked = Tenant::query()->lockForUpdate()->find($id);
                 if ($locked === null
                     || $locked->billing_status !== BillingStatus::Expired
-                    || $locked->purge_scheduled_at?->isPast() !== true) {
+                    || (! $force && $locked->purge_scheduled_at?->isPast() !== true)) {
                     return false;
                 }
 
@@ -57,17 +57,19 @@ final class TenantPurger
         } catch (TenantHasLiveSubscription $e) {
             report($e);
 
-            return false;
+            return PurgeResult::LiveSubscription;
         }
 
-        if ($purged) {
-            try {
-                $this->files->purge($id);
-            } catch (Throwable $e) {
-                report($e);
-            }
+        if (! $purged) {
+            return PurgeResult::StateChanged;
         }
 
-        return $purged;
+        try {
+            $this->files->purge($id);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return PurgeResult::Purged;
     }
 }
