@@ -25,6 +25,8 @@ php artisan gesfar:sync-permissions    # tras cambiar config/gesfar/permissions.
 php artisan migrate --force && php artisan gesfar:sync-permissions   # despliegue/instalación: sin esto no se pueden dar de alta clientes
 php artisan gesfar:create-superadmin   # usuario de plataforma
 php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
+php artisan schedule:work              # ejecuta expire-trials, billing-reminders y purge-tenants en local
+stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en local (ver docs/superpowers/runbooks/stripe-modo-test.md)
 ```
 
 ## Reglas de arquitectura (no negociables)
@@ -43,6 +45,10 @@ php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
 - Filtros: `?filter[campo]=` leídos con `ListQuery::filter()`.
 - Toda ruta nueva queda cubierta por `tests/Feature/Security/RouteAuditTest.php`. Cada módulo de cliente añade pruebas de aislamiento: un usuario del cliente A no ve, edita, borra ni enlaza recursos del cliente B (404/422).
 - Helpers de prueba (`tests/Pest.php`): `makeTenant()`, `makeTenantUser($tenant, $permissions, $role)` e `inTenant($tenant, fn)`.
+- **Facturación:** toda llamada a Stripe pasa por `App\Contracts\BillingGateway` (real: `StripeBillingGateway`; pruebas: `Tests\Support\FakeBillingGateway`, enlazado en `TestCase`). Nunca llamar a Cashier/Stripe directamente desde controladores.
+- `billing_status` solo lo cambian `BillingLifecycle` y `TenantBillingSync` (recomputa desde todas las suscripciones locales, nunca desde un único evento). Las rutas de cliente usan el grupo `tenant` (exige suscripción, 402 `SUBSCRIPTION_REQUIRED`); las de `api/billing/*` usan `tenant.billing`. El webhook de Stripe rechaza requests (500) si `STRIPE_WEBHOOK_SECRET` está vacío fuera de local/testing.
+- Al crear farmacias, centros o usuarios llamar a `PlanLimits::assertCanAdd($tenant, 'pharmacies'|'centers'|'users')`. Cada recurso nuevo registra su contador con `PlanUsage::registerCounter()`.
+- Cada módulo con datos de cliente registra un `TenantDataPurger` en el tag `gesfar.purgers` ANTES de `CoreTenantPurger` (en AppServiceProvider se añaden al mismo `tag([...])` array). `TenantPurger::purge()` retorna `PurgeResult` y nunca purga un cliente con suscripción activa en Stripe (BillingGateway::prepareForPurge lo valida). Cada purger debe pasar `PurgeTenantsTest` (no quedan filas con su `tenant_id`).
 
 ## Convenciones
 
