@@ -19,8 +19,7 @@ export function BillingBanner() {
   return (
     <Alert
       severity={banner.severity}
-      square
-      sx={{ borderRadius: 0 }}
+      sx={{ mb: 2 }}
       action={
         can('billing.manage') ? (
           <Button component={Link} href="/suscripcion" color="inherit" size="small">

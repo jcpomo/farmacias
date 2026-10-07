@@ -60,7 +60,6 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
           </Typography>
           <UserMenu />
         </Toolbar>
-        {variant === 'tenant' && <BillingBanner />}
       </AppBar>
       <Drawer
         variant="permanent"
@@ -80,6 +79,7 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
       </Drawer>
       <Box component="main" sx={{ flexGrow: 1, p: { xs: 2, md: 3 }, minWidth: 0 }}>
         <Toolbar />
+        {variant === 'tenant' && <BillingBanner />}
         {children}
       </Box>
     </Box>
