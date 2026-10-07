@@ -70,6 +70,28 @@ export const es = {
     pharmacies: 'Tus farmacias',
     noPharmacies: 'Todavía no tienes farmacias asignadas.',
   },
+  billing: {
+    title: 'Mi suscripción',
+    resources: { pharmacies: 'Farmacias', centers: 'Centros', users: 'Trabajadores' },
+    resourceHelp: {
+      pharmacies: 'Oficinas de farmacia que gestionas.',
+      centers: 'Centros (residencias, clínicas…) a los que das servicio.',
+      users: 'Personas con acceso, incluido tú.',
+    },
+    increase: (resource: string) => `Añadir ${resource.toLowerCase()}`,
+    decrease: (resource: string) => `Quitar ${resource.toLowerCase()}`,
+    perUnit: (amount: string) => `${amount}/mes cada uno`,
+    subtotal: 'Subtotal',
+    tax: (pct: number) => `IVA (${pct} %)`,
+    totalPerMonth: 'Total al mes',
+    status: {
+      trialing: 'En prueba',
+      active: 'Activa',
+      past_due: 'Pago pendiente',
+      expired: 'Bloqueada',
+      complimentary: 'Cortesía',
+    },
+  },
   platform: {
     tenants: {
       title: 'Clientes',

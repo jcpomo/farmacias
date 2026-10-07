@@ -9,6 +9,13 @@ export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'co
 
 export type PlanQuantities = { pharmacies: number; centers: number; users: number }
 
+export type Pricing = {
+  currency: string
+  tax_percent: number
+  unit_amounts: PlanQuantities
+  limits: Record<keyof PlanQuantities, { min: number; max: number }>
+}
+
 export type SessionBilling = {
   status: BillingStatus
   trial_ends_at: string | null
