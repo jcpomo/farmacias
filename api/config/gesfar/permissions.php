@@ -60,4 +60,7 @@ return [
     'dashboard' => ['label' => 'Panel', 'permissions' => [
         'dashboard.view' => 'Ver panel de inicio',
     ]],
+    'billing' => ['label' => 'Suscripción', 'permissions' => [
+        'billing.manage' => 'Gestionar la suscripción y la facturación',
+    ]],
 ];

@@ -4,6 +4,8 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import { API_URL } from '@/lib/api/client'
 import type { SessionData } from '@/lib/api/types'
 
+import { needsRefresh, REFRESH_INTERVAL_MS, refreshAccount, RETRY_AFTER_ERROR_MS } from './refreshAccount'
+
 type LoginBody = { data: SessionData & { token: string } }
 
 function errorCode(body: unknown): string {
@@ -49,10 +51,29 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.accessToken = user.accessToken
         token.account = user.account
+        token.refreshedAt = Date.now()
+
+        return token
+      }
+
+      if (token.accessToken && (trigger === 'update' || needsRefresh(token.refreshedAt, Date.now()))) {
+        const result = await refreshAccount(token.accessToken)
+
+        if (result.status === 'ok') {
+          token.account = result.account
+          token.refreshedAt = Date.now()
+        } else if (result.status === 'revoked') {
+          // 401 (token revocado o caducado) o 403 TENANT_SUSPENDED/USER_DISABLED: la sesión deja de ser válida.
+          delete token.account
+          delete token.accessToken
+        } else {
+          // Fallo transitorio (API caída, timeout): se conserva la cuenta y se reintenta en un minuto.
+          token.refreshedAt = Date.now() - REFRESH_INTERVAL_MS + RETRY_AFTER_ERROR_MS
+        }
       }
 
       return token

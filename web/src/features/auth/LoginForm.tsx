@@ -63,6 +63,9 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
       <MuiLink component={Link} href="/forgot-password" variant="body2" textAlign="center">
         {es.auth.login.forgot}
       </MuiLink>
+      <MuiLink component={Link} href="/registro" variant="body2" textAlign="center">
+        {es.auth.login.noAccount}
+      </MuiLink>
     </Stack>
   )
 }

@@ -36,6 +36,12 @@ export const tenantCreateSchema = z.object({
     phone: optional(30),
   }),
   owner: z.object({ name: required(), last_name: optional(), email, phone: optional(30) }),
+  plan: z.object({
+    pharmacies: z.number().int().min(1),
+    centers: z.number().int().min(0),
+    users: z.number().int().min(1),
+  }),
+  billing_mode: z.enum(['trial', 'complimentary']),
   demo_request_id: z.number().int().positive().optional(),
 })
 export type TenantCreateInput = z.infer<typeof tenantCreateSchema>
@@ -57,12 +63,18 @@ export const TENANT_CREATE_FIELDS = [
   'owner.last_name',
   'owner.email',
   'owner.phone',
+  'plan.pharmacies',
+  'plan.centers',
+  'plan.users',
+  'billing_mode',
 ] as const satisfies readonly Path<TenantCreateInput>[]
 
 export const emptyTenantCreate: TenantCreateInput = {
   tenant: { name: '', cif: '', contact_email: '', contact_phone: '', notes: '' },
   pharmacy: { name: '', nif: '', address: '', city: '', province: '', zip_code: '', phone: '' },
   owner: { name: '', last_name: '', email: '', phone: '' },
+  plan: { pharmacies: 1, centers: 0, users: 1 },
+  billing_mode: 'trial',
 }
 
 export function demoToTenantDefaults(demo: DemoRequest): TenantCreateInput {
@@ -80,6 +92,8 @@ export function demoToTenantDefaults(demo: DemoRequest): TenantCreateInput {
       phone: demo.phone,
     },
     owner: { ...emptyTenantCreate.owner, name: demo.contact_name, email: demo.email, phone: demo.phone },
+    plan: { pharmacies: demo.num_pharmacies ?? 1, centers: 0, users: 1 },
+    billing_mode: 'trial',
     demo_request_id: demo.id,
   }
 }

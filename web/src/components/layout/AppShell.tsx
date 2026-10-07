@@ -5,6 +5,7 @@ import { AppBar, Box, Drawer, IconButton, Toolbar, Typography } from '@mui/mater
 import { useSession } from 'next-auth/react'
 import { useState, type ReactNode } from 'react'
 
+import { BillingBanner } from '@/features/billing/BillingBanner'
 import { filterNav, platformNav, tenantNav } from '@/features/navigation/nav'
 import { es } from '@/i18n/es'
 
@@ -18,8 +19,8 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
   const [mobileOpen, setMobileOpen] = useState(false)
   const { data } = useSession()
 
-  const items = variant === 'platform' ? platformNav : filterNav(tenantNav, data?.account.permissions ?? [])
-  const title = variant === 'platform' ? es.app.platformName : (data?.account.tenant?.name ?? es.app.name)
+  const items = variant === 'platform' ? platformNav : filterNav(tenantNav, data?.account?.permissions ?? [])
+  const title = variant === 'platform' ? es.app.platformName : (data?.account?.tenant?.name ?? es.app.name)
 
   const drawer = (
     <Box>
@@ -76,7 +77,9 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
       >
         {drawer}
       </Drawer>
-      <Box component="main" sx={{ flexGrow: 1, p: { xs: 2, md: 3 }, mt: 8, minWidth: 0 }}>
+      <Box component="main" sx={{ flexGrow: 1, p: { xs: 2, md: 3 }, minWidth: 0 }}>
+        <Toolbar />
+        {variant === 'tenant' && <BillingBanner />}
         {children}
       </Box>
     </Box>

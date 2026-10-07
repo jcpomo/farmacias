@@ -5,9 +5,14 @@ declare(strict_types=1);
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Billing\BillingController;
+use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
+use App\Http\Controllers\Platform\TenantBillingController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
+use App\Http\Controllers\Public\PricingController;
+use App\Http\Controllers\Public\SignupController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -27,7 +32,18 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
 });
 
+Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
+    Route::get('/', [BillingController::class, 'show']);
+    Route::post('/checkout', [BillingController::class, 'checkout']);
+    Route::put('/plan', [BillingController::class, 'updatePlan']);
+    Route::post('/portal', [BillingController::class, 'portal']);
+});
+
+Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook']);
+
+Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
 Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
+Route::post('/public/signup', [SignupController::class, 'store'])->middleware('throttle:signup');
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);
@@ -41,4 +57,13 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(funct
     Route::post('/tenants/{tenant}/suspend', [PlatformTenantController::class, 'suspend']);
     Route::post('/tenants/{tenant}/reactivate', [PlatformTenantController::class, 'reactivate']);
     Route::post('/tenants/{tenant}/cancel', [PlatformTenantController::class, 'cancel']);
+
+    Route::prefix('/tenants/{tenant}/billing')->controller(TenantBillingController::class)->group(function (): void {
+        Route::post('/extend-trial', 'extendTrial');
+        Route::post('/complimentary', 'complimentary');
+        Route::post('/restart-trial', 'restartTrial');
+        Route::put('/limits', 'limits');
+        Route::post('/postpone-purge', 'postponePurge');
+        Route::post('/purge', 'purge');
+    });
 });

@@ -25,3 +25,17 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function formatDate(iso: string | null | undefined): string {
   return iso ? dateFormatter.format(new Date(iso)) : es.common.empty
 }
+
+const moneyFormatters = new Map<string, Intl.NumberFormat>()
+
+export function formatMoney(cents: number, currency: string): string {
+  const key = currency.toUpperCase()
+  let formatter = moneyFormatters.get(key)
+
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('es-ES', { style: 'currency', currency: key })
+    moneyFormatters.set(key, formatter)
+  }
+
+  return formatter.format(cents / 100)
+}

@@ -36,6 +36,11 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="STRIPE_WEBHOOK_SECRET" value="whsec_test_secret"/>
+        <env name="STRIPE_PRICE_PHARMACY" value="price_pharmacy"/>
+        <env name="STRIPE_PRICE_CENTER" value="price_center"/>
+        <env name="STRIPE_PRICE_USER" value="price_user"/>
+        <env name="STRIPE_TAX_RATE_ID" value="txr_iva21"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>

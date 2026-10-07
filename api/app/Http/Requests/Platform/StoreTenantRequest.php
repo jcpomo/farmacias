@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Platform;
 
 use App\Enums\DemoRequestStatus;
+use App\Support\Billing\PlanQuantities;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -47,6 +48,8 @@ class StoreTenantRequest extends FormRequest
             'owner.last_name' => ['nullable', 'string', 'max:255'],
             'owner.email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'owner.phone' => ['nullable', 'string', 'max:30'],
+            ...PlanQuantities::rules('plan.'),
+            'billing_mode' => ['required', 'in:trial,complimentary'],
             'demo_request_id' => ['nullable', 'integer', Rule::exists('demo_requests', 'id')->whereNot('status', DemoRequestStatus::Converted->value)],
         ];
     }

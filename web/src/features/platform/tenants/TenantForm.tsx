@@ -1,12 +1,14 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Alert, Button, Card, CardContent, Grid, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Button, Card, CardContent, Grid, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
-import { useForm, type Path } from 'react-hook-form'
+import { Controller, useForm, type Path } from 'react-hook-form'
 
+import { usePricing } from '@/features/billing/api'
+import { PlanSelector } from '@/features/billing/PlanSelector'
 import { es } from '@/i18n/es'
 import { applyFieldErrors } from '@/lib/api/fieldErrors'
 import { toApiError } from '@/lib/api/errors'
@@ -76,7 +78,8 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
   const createTenant = useCreateTenant()
-  const { register, handleSubmit, formState, setError } = useForm<TenantCreateInput>({
+  const pricing = usePricing()
+  const { register, control, handleSubmit, formState, setError } = useForm<TenantCreateInput>({
     resolver: zodResolver(tenantCreateSchema),
     defaultValues,
   })
@@ -124,6 +127,59 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
           </CardContent>
         </Card>
       ))}
+      <Card>
+        <CardContent>
+          <Typography variant="h3" mb={2}>
+            {es.platform.billing.plan}
+          </Typography>
+          <Stack spacing={2}>
+            <Controller
+              name="billing_mode"
+              control={control}
+              render={({ field }) => (
+                <TextField
+                  select
+                  label={es.platform.billing.mode}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  inputRef={field.ref}
+                  error={!!formState.errors.billing_mode}
+                  helperText={formState.errors.billing_mode?.message}
+                  sx={{ maxWidth: 320 }}
+                >
+                  {(Object.keys(es.platform.billing.modes) as (keyof typeof es.platform.billing.modes)[]).map(key => (
+                    <MenuItem key={key} value={key}>
+                      {es.platform.billing.modes[key]}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
+            <Controller
+              name="plan"
+              control={control}
+              render={({ field }) => (
+                <PlanSelector
+                  value={field.value}
+                  onChange={field.onChange}
+                  pricing={pricing.data}
+                  pricingError={pricing.error ? toApiError(pricing.error).message : undefined}
+                />
+              )}
+            />
+            {(['pharmacies', 'centers', 'users'] as const).map(key => {
+              const message = formState.errors.plan?.[key]?.message
+
+              return message ? (
+                <Alert key={key} severity="error">
+                  {message}
+                </Alert>
+              ) : null
+            })}
+          </Stack>
+        </CardContent>
+      </Card>
       <Stack direction="row" justifyContent="flex-end" spacing={2}>
         <Button component={Link} href="/platform/tenants">
           {es.common.cancel}

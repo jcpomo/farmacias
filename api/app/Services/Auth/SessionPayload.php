@@ -30,7 +30,7 @@ final class SessionPayload
         $tenant = $user->tenant;
 
         if ($tenant === null) {
-            return $base + ['tenant' => null, 'roles' => [], 'permissions' => [], 'pharmacies' => []];
+            return $base + ['tenant' => null, 'roles' => [], 'permissions' => [], 'pharmacies' => [], 'billing' => null];
         }
 
         return $this->context->runAs($tenant, function () use ($user, $tenant, $base): array {
@@ -46,6 +46,12 @@ final class SessionPayload
                 'roles' => $user->getRoleNames()->values()->all(),
                 'permissions' => $permissions,
                 'pharmacies' => $pharmacies->map(fn (Pharmacy $p) => ['id' => $p->id, 'name' => $p->name])->values()->all(),
+                'billing' => [
+                    'status' => $tenant->billing_status->value,
+                    'trial_ends_at' => $tenant->trial_ends_at?->toIso8601String(),
+                    'purge_scheduled_at' => $tenant->purge_scheduled_at?->toIso8601String(),
+                    'limits' => $tenant->limits()->toArray(),
+                ],
             ];
         });
     }

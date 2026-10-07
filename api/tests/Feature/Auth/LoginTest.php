@@ -22,7 +22,7 @@ it('inicia sesión y devuelve token y sesión completa', function () {
 
     $response = $this->postJson('/api/auth/login', ['email' => 'owner@farmacia.com', 'password' => 'secreto123'])
         ->assertOk()
-        ->assertJsonStructure(['data' => ['token', 'user' => ['id', 'name', 'last_name', 'email', 'is_superadmin'], 'tenant' => ['id', 'name', 'status'], 'roles', 'permissions', 'pharmacies']])
+        ->assertJsonStructure(['data' => ['token', 'user' => ['id', 'name', 'last_name', 'email', 'is_superadmin'], 'tenant' => ['id', 'name', 'status'], 'roles', 'permissions', 'pharmacies', 'billing']])
         ->assertJsonPath('data.tenant.id', $tenant->id)
         ->assertJsonPath('data.roles', ['Titular']);
 
@@ -103,7 +103,7 @@ it('un super-administrador inicia sesión sin cliente', function () {
     User::factory()->superadmin()->create(['email' => 'admin@gesfar.es', 'password' => 'secreto123']);
 
     $this->postJson('/api/auth/login', ['email' => 'admin@gesfar.es', 'password' => 'secreto123'])
-        ->assertOk()->assertJsonPath('data.tenant', null)->assertJsonPath('data.user.is_superadmin', true);
+        ->assertOk()->assertJsonPath('data.tenant', null)->assertJsonPath('data.user.is_superadmin', true)->assertJsonPath('data.billing', null);
 });
 
 it('me devuelve la sesión y logout revoca el token', function () {

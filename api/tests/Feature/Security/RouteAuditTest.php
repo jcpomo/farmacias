@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\EnsurePlatformAdmin;
+use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\ResolveTenant;
 use Illuminate\Auth\Middleware\Authenticate;
@@ -16,6 +17,9 @@ const PUBLIC_API_ROUTES = [
     'api/auth/forgot-password',
     'api/auth/reset-password',
     'api/public/demo-requests',
+    'api/public/pricing',
+    'api/public/signup',
+    'api/stripe/webhook',
 ];
 
 /**
@@ -42,42 +46,84 @@ it('las rutas de plataforma usan platform y el resto de rutas privadas usan tena
             continue;
         }
         $middleware = $route->gatherMiddleware();
-        $expected = str_starts_with($uri, 'api/platform/') ? 'platform' : 'tenant';
+        $expected = match (true) {
+            str_starts_with($uri, 'api/platform/') => 'platform',
+            $uri === 'api/billing' || str_starts_with($uri, 'api/billing/') => 'tenant.billing',
+            default => 'tenant',
+        };
         expect(in_array($expected, $middleware, true))->toBeTrue("La ruta {$uri} debería usar el middleware {$expected}");
     }
 });
 
-it('las rutas de cliente y plataforma resuelven el acceso antes del route binding', function () {
-    $router = app('router');
-    $checked = 0;
-
-    foreach (apiRoutes() as $route) {
-        $declared = $route->gatherMiddleware();
-        $guard = match (true) {
-            in_array('tenant', $declared, true) => ResolveTenant::class,
-            in_array('platform', $declared, true) => EnsurePlatformAdmin::class,
-            default => null,
-        };
-        if ($guard === null) {
-            continue;
-        }
-
-        $sorted = array_map(fn (string $m) => explode(':', $m, 2)[0], $router->gatherRouteMiddleware($route));
-        $bindings = array_search(SubstituteBindings::class, $sorted, true);
-        $access = array_search($guard, $sorted, true);
-        $auth = array_search(Authenticate::class, $sorted, true);
-
-        expect($access)->not->toBeFalse("La ruta {$route->uri()} no incluye {$guard}")
-            ->and($bindings)->not->toBeFalse("La ruta {$route->uri()} no incluye SubstituteBindings")
-            ->and($auth)->not->toBeFalse("La ruta {$route->uri()} no incluye Authenticate")
-            ->and($access)->toBeLessThan($bindings, "En {$route->uri()} {$guard} debe ir antes de SubstituteBindings")
-            ->and($auth)->toBeLessThan($access, "En {$route->uri()} Authenticate debe ir antes de {$guard}");
-
-        if ($guard === ResolveTenant::class) {
-            expect(array_search(EnsureTenantActive::class, $sorted, true))->toBeLessThan($bindings);
-        }
-        $checked++;
+/**
+ * @return list<string>
+ */
+function accessOrderViolations(RouteDefinition $route): array
+{
+    $declared = $route->gatherMiddleware();
+    $guard = match (true) {
+        in_array('tenant', $declared, true), in_array('tenant.billing', $declared, true) => ResolveTenant::class,
+        in_array('platform', $declared, true) => EnsurePlatformAdmin::class,
+        default => null,
+    };
+    if ($guard === null) {
+        return [];
     }
 
-    expect($checked)->toBeGreaterThan(0);
+    $uri = $route->uri();
+    $sorted = array_map(fn (string $m) => explode(':', $m, 2)[0], app('router')->gatherRouteMiddleware($route));
+    $required = [Authenticate::class, $guard, SubstituteBindings::class];
+    if ($guard === ResolveTenant::class) {
+        $required[] = EnsureTenantActive::class;
+    }
+    if (in_array('tenant', $declared, true)) {
+        $required[] = EnsureSubscriptionActive::class;
+    }
+
+    $violations = [];
+    $pos = [];
+    foreach ($required as $class) {
+        $found = array_search($class, $sorted, true);
+        if ($found === false) {
+            $violations[] = "La ruta {$uri} no incluye {$class}";
+        } else {
+            $pos[$class] = $found;
+        }
+    }
+    if ($violations !== []) {
+        return $violations;
+    }
+
+    foreach ([$guard, EnsureTenantActive::class, EnsureSubscriptionActive::class] as $class) {
+        if (isset($pos[$class]) && $pos[$class] >= $pos[SubstituteBindings::class]) {
+            $violations[] = "En {$uri} {$class} debe ir antes de SubstituteBindings";
+        }
+    }
+    if ($pos[Authenticate::class] >= $pos[$guard]) {
+        $violations[] = "En {$uri} Authenticate debe ir antes de {$guard}";
+    }
+
+    return $violations;
+}
+
+it('las rutas de cliente y plataforma resuelven el acceso antes del route binding', function () {
+    $violations = [];
+    $checked = 0;
+    foreach (apiRoutes() as $route) {
+        $v = accessOrderViolations($route);
+        $violations = [...$violations, ...$v];
+        if (array_intersect(['tenant', 'tenant.billing', 'platform'], $route->gatherMiddleware()) !== []) {
+            $checked++;
+        }
+    }
+
+    expect($violations)->toBe([])->and($checked)->toBeGreaterThan(0);
+});
+
+it('la auditoría detecta una ruta de cliente sin EnsureSubscriptionActive', function () {
+    $route = Route::middleware(['auth:sanctum', 'tenant'])->get('api/__audit-test/{pharmacy}', fn () => 'x');
+    $route->withoutMiddleware(EnsureSubscriptionActive::class);
+
+    expect(accessOrderViolations($route))->not->toBe([])
+        ->and(implode(' ', accessOrderViolations($route)))->toContain('EnsureSubscriptionActive');
 });

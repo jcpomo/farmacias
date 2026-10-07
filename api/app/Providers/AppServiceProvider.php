@@ -2,12 +2,21 @@
 
 namespace App\Providers;
 
+use App\Contracts\BillingGateway;
+use App\Models\Pharmacy;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\Billing\StripeBillingGateway;
+use App\Services\Purge\CoreTenantPurger;
+use App\Services\Purge\TenantPurger;
+use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Laravel\Cashier\Cashier;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -17,6 +26,17 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(TenantContext::class);
+
+        $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
+
+        // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
+        $this->app->tag([CoreTenantPurger::class], 'gesfar.purgers');
+        $this->app->when(TenantPurger::class)
+            ->needs('$purgers')
+            ->giveTagged('gesfar.purgers');
+
+        Cashier::useCustomerModel(Tenant::class);
+        Cashier::ignoreRoutes();
     }
 
     /**
@@ -28,6 +48,13 @@ class AppServiceProvider extends ServiceProvider
             ->by(self::loginKey($request->input('email')).'|'.$request->ip()));
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+        RateLimiter::for('signup', fn (Request $request) => [
+            Limit::perMinute(3)->by('signup-min|'.$request->ip()),
+            Limit::perHour(10)->by('signup-hour|'.$request->ip()),
+        ]);
+
+        PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
+        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->count());
     }
 
     private static function loginKey(mixed $email): string

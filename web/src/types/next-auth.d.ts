@@ -2,8 +2,9 @@ import type { SessionData } from '@/lib/api/types'
 
 declare module 'next-auth' {
   interface Session {
-    accessToken: string
-    account: SessionData
+    /** Ausentes cuando la sesión se ha revocado (401 o 403 suspendida/desactivada en /auth/me). */
+    accessToken?: string
+    account?: SessionData
   }
 
   interface User {
@@ -16,5 +17,6 @@ declare module 'next-auth/jwt' {
   interface JWT {
     accessToken?: string
     account?: SessionData
+    refreshedAt?: number
   }
 }

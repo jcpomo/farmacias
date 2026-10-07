@@ -15,8 +15,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Comandos (api/)
 
 ```bash
-php artisan serve                      # http://localhost:8000
-php artisan queue:work                 # en otra terminal: sin worker, los emails/notificaciones locales no se envían (composer dev solo sirve)
+php artisan serve --port=8001          # http://localhost:8001 (el 8000 suele estar ocupado en local)
+php artisan queue:work                 # en otra terminal: sin worker no se envía ningún email/notificación (todos van en cola; composer dev solo sirve). En producción es OBLIGATORIO (ver runbook de Stripe)
 composer test                          # Pest (BD gesfar_test en MariaDB local)
 ./vendor/bin/pest --filter="texto"     # una prueba
 composer lint / composer format        # Pint
@@ -25,6 +25,8 @@ php artisan gesfar:sync-permissions    # tras cambiar config/gesfar/permissions.
 php artisan migrate --force && php artisan gesfar:sync-permissions   # despliegue/instalación: sin esto no se pueden dar de alta clientes
 php artisan gesfar:create-superadmin   # usuario de plataforma
 php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
+php artisan schedule:work              # ejecuta gesfar:expire-trials, gesfar:billing-reminders y gesfar:purge-tenants en local
+stripe listen --forward-to localhost:8001/api/stripe/webhook   # webhooks en local (ver docs/superpowers/runbooks/stripe-modo-test.md)
 ```
 
 ## Reglas de arquitectura (no negociables)
@@ -43,6 +45,10 @@ php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
 - Filtros: `?filter[campo]=` leídos con `ListQuery::filter()`.
 - Toda ruta nueva queda cubierta por `tests/Feature/Security/RouteAuditTest.php`. Cada módulo de cliente añade pruebas de aislamiento: un usuario del cliente A no ve, edita, borra ni enlaza recursos del cliente B (404/422).
 - Helpers de prueba (`tests/Pest.php`): `makeTenant()`, `makeTenantUser($tenant, $permissions, $role)` e `inTenant($tenant, fn)`.
+- **Facturación:** toda llamada a Stripe pasa por `App\Contracts\BillingGateway` (real: `StripeBillingGateway`; pruebas: `Tests\Support\FakeBillingGateway`, enlazado en `TestCase`). Nunca llamar a Cashier/Stripe directamente desde controladores.
+- `billing_status` solo lo cambian `BillingLifecycle` y `TenantBillingSync` (recomputa desde todas las suscripciones locales, nunca desde un único evento). Ambos bloquean la fila del cliente (`lockForUpdate`) y revalidan sobre su estado actual, porque webhooks, comandos y acciones de plataforma compiten; no escribir `billing_status` con un modelo cargado antes. Las reglas de qué puede hacer el cliente (Checkout, cambiar plan) viven en `BillingActions` y las comparten los endpoints y `GET /billing` (`can_checkout`, `can_change_plan`). Las rutas de cliente usan el grupo `tenant` (exige suscripción, 402 `SUBSCRIPTION_REQUIRED`); las de `api/billing/*` usan `tenant.billing`. El webhook de Stripe rechaza requests (500) si `STRIPE_WEBHOOK_SECRET` está vacío fuera de local/testing.
+- Al crear farmacias, centros o usuarios llamar a `assertCanAdd($tenant, 'pharmacies'|'centers'|'users')` sobre una instancia de `PlanLimits` (inyectada, o `app(PlanLimits::class)->assertCanAdd(...)`; no es estático). Cada recurso nuevo registra su contador con `PlanUsage::registerCounter()`.
+- Cada módulo con datos de cliente registra un `TenantDataPurger` en el tag `gesfar.purgers` ANTES de `CoreTenantPurger` (en AppServiceProvider se añaden al mismo `tag([...])` array). `TenantPurger::purge()` retorna `PurgeResult` y nunca purga un cliente con suscripción activa en Stripe (BillingGateway::prepareForPurge lo valida). Cada purger debe pasar `PurgeTenantsTest` (no quedan filas con su `tenant_id`).
 
 ## Convenciones
 
@@ -53,7 +59,7 @@ php artisan db:seed --class=LocalDemoSeeder   # cliente de prueba (solo local)
 ## Comandos (web/)
 
 ```bash
-pnpm dev                 # http://localhost:3000 (necesita la API en :8000)
+pnpm dev                 # http://localhost:3000 (necesita la API en :8001; su URL sale de NEXT_PUBLIC_API_URL en web/.env.local)
 pnpm test                # Vitest
 pnpm test src/lib/api    # una carpeta o archivo
 pnpm lint && pnpm typecheck && pnpm build
@@ -66,9 +72,12 @@ pnpm format              # Prettier (en CI corre pnpm format:check)
 - Las páginas de servidor que pintan datos de la sesión o del servidor llaman a `requireTenantSession()`/`requirePlatformSession()`; las que solo montan componentes cliente que consultan la API pueden apoyarse en el guard del layout + Sanctum.
 - Datos: TanStack Query con `useApi()` (Axios con el token de Sanctum de la sesión). Las claves de query se agrupan por feature (`tenantKeys`). Sin Redux.
 - Errores: todo rechazo es `ApiError`. Los 422 se pintan con `applyFieldErrors(error, setError, FIELDS)`; si no corresponden a ningún campo, se muestran como aviso con notistack.
-- Sesión: `session.accessToken` y `session.account` (user, tenant, roles, permissions, pharmacies). Si cambia la respuesta de `/auth/login` en la API, actualizar `src/lib/api/types.ts` (`SessionData`) y `src/lib/auth/options.ts`.
+- Sesión: el callback `jwt` refresca `account` contra `/auth/me` cada 5 min (`REFRESH_INTERVAL_MS`) y con `useSession().update()`; `SessionProvider` usa `refetchInterval` de 300 s (y refresca al volver a la pestaña) para que el refresco se persista en la cookie, ya que `getServerSession()` en componentes de servidor no puede reescribirla. Un 401 o un 403 `TENANT_SUSPENDED`/`USER_DISABLED` de `/auth/me` anula la sesión (sin `accessToken` ni `account`) y `SessionGuard` lleva al login; un fallo transitorio conserva la cuenta y reintenta en ~60 s. Tras cambios de cobro o permisos, llamar a `update()`. `session.accessToken` y `session.account` (user, tenant, roles, permissions, pharmacies, billing) son opcionales en el cliente (`data?.account?.…`); en el servidor `getSession()`/`require*Session()` devuelven `AuthenticatedSession` con ambos garantizados. Si cambia la respuesta de `/auth/login` en la API, actualizar `src/lib/api/types.ts` (`SessionData`) y `src/lib/auth/options.ts`.
+- Suscripción: `account.billing` en la sesión. Toda página nueva de cliente va dentro de `(app)/(main)`; si no, se salta el bloqueo por caducidad. `/suscripcion` queda fuera del bloqueo. Un 402 `SUBSCRIPTION_REQUIRED` refresca la sesión y la ruta.
+- El cálculo de precio (`features/billing/calculator.ts`) es copia exacta de `PlanCalculator` de la API: cambiar ambos a la vez.
 - Listados (`DataGrid`): paginación y ordenación en servidor (`paginationMode="server"`, `sortingMode="server"`, `sortModel` controlado con `-created_at` por defecto) y `toSortParam()` de `src/lib/api/sort.ts` para enviar `sort=campo`/`sort=-campo`; solo son ordenables las columnas que admite la API (el resto con `sortable: false`) y `sort` forma parte de los parámetros y de la clave de query. Las filas se alcanzan con el teclado: un enlace (`Link` de MUI con `next/link`) a la ficha o un botón «Ver» con `aria-label`; el clic en la fila se mantiene para el ratón. Los errores se muestran con un `Alert` con botón Reintentar (`refetch`). Cambiar búsqueda, filtro u ordenación vuelve a la página 0.
 - Menú: `src/features/navigation/nav.ts`. Cada módulo nuevo añade su entrada a `tenantNav` con `permission`.
 - Textos: siempre en `src/i18n/es.ts`.
 - Organización por feature: `src/features/<feature>/{schemas,api,Componentes}.ts(x)` y páginas finas en `src/app`.
+- En componentes de servidor nunca `component={Link}` de `next/link` en un componente de MUI (Next lanza un 500 al pasar una función a un componente cliente): usar `RouterLink` (`src/components/navigation/RouterLink.tsx`) o marcar el componente con `'use client'`. Las pruebas de Vitest no lo detectan; `pnpm build` tampoco.
 - CI (`.github/workflows/web.yml`): lint, `pnpm format:check`, typecheck, test y build.

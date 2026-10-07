@@ -5,12 +5,45 @@ export type Paginated<T> = {
 
 export type TenantStatus = 'active' | 'suspended' | 'cancelled'
 
+export type BillingStatus = 'trialing' | 'active' | 'past_due' | 'expired' | 'complimentary'
+
+export type PlanQuantities = { pharmacies: number; centers: number; users: number }
+
+export type Pricing = {
+  currency: string
+  tax_percent: number
+  unit_amounts: PlanQuantities
+  limits: Record<keyof PlanQuantities, { min: number; max: number }>
+}
+
+export type BillingSummary = {
+  status: BillingStatus
+  trial_ends_at: string | null
+  billing_blocked_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+  usage: PlanQuantities
+  has_subscription: boolean
+  can_checkout: boolean
+  can_change_plan: boolean
+  card: { brand: string; last4: string } | null
+  upcoming_invoice: { amount: number; currency: string; date: string } | null
+}
+
+export type SessionBilling = {
+  status: BillingStatus
+  trial_ends_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+}
+
 export type SessionData = {
   user: { id: number; name: string; last_name: string | null; email: string; is_superadmin: boolean }
   tenant: { id: number; name: string; status: TenantStatus } | null
   roles: string[]
   permissions: string[]
   pharmacies: { id: number; name: string }[]
+  billing: SessionBilling | null
 }
 
 export type Tenant = {
@@ -26,6 +59,13 @@ export type Tenant = {
   created_at: string
   pharmacies_count: number
   users_count: number
+  billing_status: BillingStatus
+  trial_ends_at: string | null
+  billing_blocked_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+  has_stripe_customer: boolean
+  stripe_customer_url: string | null
 }
 
 export type DemoRequestStatus = 'new' | 'contacted' | 'converted' | 'discarded'

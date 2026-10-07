@@ -9,7 +9,7 @@ const NO_PERMISSIONS: string[] = []
 
 export function usePermissions() {
   const { data } = useSession()
-  const permissions = data?.account.permissions ?? NO_PERMISSIONS
+  const permissions = data?.account?.permissions ?? NO_PERMISSIONS
   const can = useCallback((required?: string | readonly string[]) => hasAny(permissions, required), [permissions])
 
   return { permissions, can }
