@@ -1,0 +1,38 @@
+import type { Path } from 'react-hook-form'
+import { z } from 'zod'
+
+import { es } from '@/i18n/es'
+
+const required = (max = 255) => z.string().trim().min(1, es.validation.required).max(max, es.validation.max(max))
+const optional = (max = 255) => z.string().trim().max(max, es.validation.max(max))
+const mustAccept = z.boolean().refine(v => v, { message: es.validation.required })
+
+export const signupSchema = z.object({
+  plan: z.object({ pharmacies: z.number().int(), centers: z.number().int(), users: z.number().int() }),
+  tenant: z.object({ name: required(), cif: optional(20) }),
+  pharmacy: z.object({ name: required(), province: optional(100), phone: optional(30) }),
+  owner: z.object({
+    name: required(),
+    last_name: optional(),
+    email: z.string().trim().min(1, es.validation.required).email(es.validation.email),
+  }),
+  accept_terms: mustAccept,
+  accept_privacy: mustAccept,
+})
+export type SignupInput = z.infer<typeof signupSchema>
+
+export const STEP_FIELDS: readonly (readonly Path<SignupInput>[])[] = [
+  ['plan.pharmacies', 'plan.centers', 'plan.users'],
+  ['tenant.name', 'tenant.cif', 'pharmacy.name', 'pharmacy.province', 'pharmacy.phone'],
+  ['owner.name', 'owner.last_name', 'owner.email', 'accept_terms', 'accept_privacy'],
+]
+export const SIGNUP_FIELDS = STEP_FIELDS.flat()
+
+export const emptySignup: SignupInput = {
+  plan: { pharmacies: 1, centers: 0, users: 1 },
+  tenant: { name: '', cif: '' },
+  pharmacy: { name: '', province: '', phone: '' },
+  owner: { name: '', last_name: '', email: '' },
+  accept_terms: false,
+  accept_privacy: false,
+}

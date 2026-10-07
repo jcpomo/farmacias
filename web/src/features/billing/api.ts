@@ -16,5 +16,6 @@ export function usePricing() {
     queryKey: billingKeys.pricing,
     queryFn: async () => (await publicApi.get<{ data: Pricing }>('/public/pricing')).data.data,
     staleTime: 60 * 60 * 1000,
+    retry: false,
   })
 }
