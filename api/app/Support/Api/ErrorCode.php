@@ -17,6 +17,9 @@ enum ErrorCode: string
     case LastOwner = 'LAST_OWNER';
     case ResourceInUse = 'RESOURCE_IN_USE';
     case TooManyRequests = 'TOO_MANY_REQUESTS';
+    case SubscriptionRequired = 'SUBSCRIPTION_REQUIRED';
+    case PlanLimitReached = 'PLAN_LIMIT_REACHED';
+    case PlanBelowUsage = 'PLAN_BELOW_USAGE';
     case HttpError = 'HTTP_ERROR';
     case ServerError = 'SERVER_ERROR';
 }
