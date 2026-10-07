@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
+use App\Http\Controllers\Platform\TenantBillingController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
@@ -56,4 +57,13 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(funct
     Route::post('/tenants/{tenant}/suspend', [PlatformTenantController::class, 'suspend']);
     Route::post('/tenants/{tenant}/reactivate', [PlatformTenantController::class, 'reactivate']);
     Route::post('/tenants/{tenant}/cancel', [PlatformTenantController::class, 'cancel']);
+
+    Route::prefix('/tenants/{tenant}/billing')->controller(TenantBillingController::class)->group(function (): void {
+        Route::post('/extend-trial', 'extendTrial');
+        Route::post('/complimentary', 'complimentary');
+        Route::post('/restart-trial', 'restartTrial');
+        Route::put('/limits', 'limits');
+        Route::post('/postpone-purge', 'postponePurge');
+        Route::post('/purge', 'purge');
+    });
 });
