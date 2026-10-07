@@ -12,6 +12,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription;
+use Stripe\Exception\InvalidRequestException;
 
 /**
  * Implementación real con Cashier. No se ejecuta en la suite; se verifica a mano en modo test de Stripe.
@@ -28,6 +29,10 @@ final class StripeBillingGateway implements BillingGateway
 
     public function checkoutUrl(Tenant $tenant, PlanQuantities $plan, ?CarbonInterface $trialEnd, string $successUrl, string $cancelUrl): string
     {
+        if (empty(config('gesfar.billing.tax_rate_id'))) {
+            throw new \RuntimeException('STRIPE_TAX_RATE_ID no está configurado: no se puede crear el Checkout sin IVA.');
+        }
+
         $items = [];
         foreach (PlanQuantities::RESOURCES as $resource) {
             if ($plan->get($resource) > 0) {
@@ -96,8 +101,15 @@ final class StripeBillingGateway implements BillingGateway
         $subscriptions = $tenant->subscriptions;
 
         foreach ($subscriptions as $subscription) {
-            if (! $subscription->ended()) {
-                $subscription->cancelNow();
+            if (in_array($subscription->stripe_status, ['canceled', 'incomplete_expired'], true) || $subscription->ended()) {
+                continue;
+            }
+
+            try {
+                $subscription->noProrate()->cancelNow();
+            } catch (InvalidRequestException $e) {
+                // Stripe indica que ya estaba cancelada: se registra y se continúa con el resto.
+                report($e);
             }
         }
     }

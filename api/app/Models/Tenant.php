@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Laravel\Cashier\Billable;
+use Laravel\Cashier\Subscription;
 
 /**
  * @property TenantStatus $status
@@ -68,6 +69,17 @@ class Tenant extends Model
     public function hasActiveSubscription(): bool
     {
         return $this->subscribed('default');
+    }
+
+    /**
+     * Hay una suscripción todavía viva en Stripe (aunque esté impagada o incompleta).
+     */
+    public function hasLiveSubscription(): bool
+    {
+        return $this->subscriptions()
+            ->whereNotIn('stripe_status', ['canceled', 'incomplete_expired'])
+            ->get()
+            ->contains(fn ($subscription): bool => $subscription instanceof Subscription && ! $subscription->ended());
     }
 
     public function stripeEmail(): ?string

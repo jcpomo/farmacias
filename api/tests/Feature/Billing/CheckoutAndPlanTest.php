@@ -108,3 +108,20 @@ it('un usuario sin billing.manage no puede usar Checkout, plan ni portal', funct
     $this->putJson('/api/billing/plan', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertStatus(403);
     $this->postJson('/api/billing/portal')->assertStatus(403);
 });
+
+it('no permite Checkout si ya hay una suscripción en curso aunque no esté al corriente', function () {
+    $tenant = actingOwner();
+    $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_2', 'stripe_status' => 'past_due']);
+
+    $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])
+        ->assertStatus(422)->assertJsonPath('code', 'INVALID_TRANSITION');
+    expect(billing()->calls['checkout'])->toBe(0);
+});
+
+it('permite reactivar con Checkout si la única suscripción está cancelada', function () {
+    $tenant = actingOwner(['billing_status' => 'expired']);
+    $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_3', 'stripe_status' => 'canceled', 'ends_at' => now()->subDay()]);
+
+    $this->postJson('/api/billing/checkout', ['pharmacies' => 1, 'centers' => 0, 'users' => 1])->assertOk();
+    expect(billing()->calls['checkout'])->toBe(1);
+});

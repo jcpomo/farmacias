@@ -38,8 +38,8 @@ class BillingController extends Controller
         if ($tenant->billing_status === BillingStatus::Complimentary) {
             throw ApiException::invalidTransition('Tu cuenta es de cortesía y no necesita suscripción.');
         }
-        if ($tenant->hasActiveSubscription()) {
-            throw ApiException::invalidTransition('Ya tienes una suscripción activa. Usa «Cambiar plan».');
+        if ($tenant->hasLiveSubscription()) {
+            throw ApiException::invalidTransition('Ya tienes una suscripción en curso. Gestiónala desde «Facturas y método de pago» o «Cambiar plan».');
         }
 
         $plan = $request->plan();
