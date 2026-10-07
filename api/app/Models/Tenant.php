@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\BillingStatus;
 use App\Enums\TenantStatus;
+use App\Support\Billing\PlanQuantities;
 use App\Support\Tenancy\TenantScope;
 use Database\Factories\TenantFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -105,5 +106,10 @@ class Tenant extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
+    }
+
+    public function limits(): PlanQuantities
+    {
+        return new PlanQuantities($this->max_pharmacies, $this->max_centers, $this->max_users);
     }
 }

@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Contracts\BillingGateway;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Permissions\TenantRoleProvisioner;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\FakeBillingGateway;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');
@@ -51,4 +53,10 @@ function makeTenantUser(Tenant $tenant, array $permissions = [], ?string $role =
 function inTenant(Tenant $tenant, callable $callback): mixed
 {
     return app(TenantContext::class)->runAs($tenant, $callback);
+}
+
+function billing(): FakeBillingGateway
+{
+    /** @var FakeBillingGateway */
+    return app(BillingGateway::class);
 }
