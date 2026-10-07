@@ -9,13 +9,13 @@ import { useDeferredValue, useState } from 'react'
 
 import { StatusChip } from '@/components/data/StatusChip'
 import { es } from '@/i18n/es'
-import type { Tenant, TenantStatus } from '@/lib/api/types'
+import type { BillingStatus, Tenant, TenantStatus } from '@/lib/api/types'
 import { toApiError } from '@/lib/api/errors'
 import { DEFAULT_SORT_MODEL, toSortParam } from '@/lib/api/sort'
 import { formatDate } from '@/lib/format'
 
 import { useTenants } from './api'
-import { TENANT_STATUS_COLOR } from './status'
+import { BILLING_STATUS_COLOR, TENANT_STATUS_COLOR } from './status'
 
 const t = es.platform.tenants
 
@@ -39,6 +39,21 @@ const columns: GridColDef<Tenant>[] = [
     width: 130,
     renderCell: ({ row }) => <StatusChip label={t.status[row.status]} color={TENANT_STATUS_COLOR[row.status]} />,
   },
+  {
+    field: 'billing_status',
+    headerName: t.billingStatus,
+    width: 150,
+    sortable: false,
+    renderCell: ({ row }) => (
+      <StatusChip label={es.billing.status[row.billing_status]} color={BILLING_STATUS_COLOR[row.billing_status]} />
+    ),
+  },
+  {
+    field: 'trial_ends_at',
+    headerName: t.trialEnds,
+    width: 140,
+    valueFormatter: (value: string | null) => (value ? formatDate(value) : ''),
+  },
   { field: 'pharmacies_count', headerName: t.pharmacies, width: 100, type: 'number', sortable: false },
   { field: 'users_count', headerName: t.users, width: 100, type: 'number', sortable: false },
   {
@@ -54,6 +69,7 @@ export function TenantsTable() {
   const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 25 })
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<TenantStatus | ''>('')
+  const [billingStatus, setBillingStatus] = useState<BillingStatus | ''>('')
   const [sortModel, setSortModel] = useState<GridSortModel>(DEFAULT_SORT_MODEL)
   const deferredSearch = useDeferredValue(search)
   const { data, isFetching, error, refetch } = useTenants({
@@ -61,6 +77,7 @@ export function TenantsTable() {
     perPage: pagination.pageSize,
     search: deferredSearch,
     status,
+    billingStatus,
     sort: toSortParam(sortModel),
   })
 
@@ -97,6 +114,23 @@ export function TenantsTable() {
             {(Object.keys(t.status) as TenantStatus[]).map(key => (
               <MenuItem key={key} value={key}>
                 {t.status[key]}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            label={t.billingStatus}
+            value={billingStatus}
+            onChange={e => {
+              setBillingStatus(e.target.value as BillingStatus | '')
+              setPagination(p => ({ ...p, page: 0 }))
+            }}
+            sx={{ maxWidth: 200 }}
+          >
+            <MenuItem value="">{es.common.all}</MenuItem>
+            {(Object.keys(es.billing.status) as BillingStatus[]).map(key => (
+              <MenuItem key={key} value={key}>
+                {es.billing.status[key]}
               </MenuItem>
             ))}
           </TextField>

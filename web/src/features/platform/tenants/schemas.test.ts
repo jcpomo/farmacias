@@ -24,23 +24,32 @@ describe('tenantCreateSchema', () => {
   })
 })
 
-describe('demoToTenantDefaults', () => {
-  it('rellena el alta a partir de la solicitud de demo', () => {
-    const demo: DemoRequest = {
-      id: 7,
-      contact_name: 'Lucía Pérez',
-      pharmacy_name: 'Farmacia Pérez',
-      email: 'lucia@perez.es',
-      phone: '600111222',
-      province: 'Valencia',
-      num_pharmacies: 2,
-      message: null,
-      status: 'contacted',
-      internal_notes: null,
-      tenant_id: null,
-      created_at: '2026-10-01T10:00:00Z',
-    }
+const demo: DemoRequest = {
+  id: 7,
+  contact_name: 'Lucía Pérez',
+  pharmacy_name: 'Farmacia Pérez',
+  email: 'lucia@perez.es',
+  phone: '600111222',
+  province: 'Valencia',
+  num_pharmacies: 2,
+  message: null,
+  status: 'contacted',
+  internal_notes: null,
+  tenant_id: null,
+  created_at: '2026-10-01T10:00:00Z',
+}
 
+it('el alta incluye plan y modo de facturación', () => {
+  expect(emptyTenantCreate.billing_mode).toBe('trial')
+  expect(emptyTenantCreate.plan).toEqual({ pharmacies: 1, centers: 0, users: 1 })
+})
+
+describe('demoToTenantDefaults', () => {
+  it('la demo rellena el número de farmacias', () => {
+    expect(demoToTenantDefaults({ ...demo, num_pharmacies: 3 }).plan.pharmacies).toBe(3)
+  })
+
+  it('rellena el alta a partir de la solicitud de demo', () => {
     const defaults = demoToTenantDefaults(demo)
 
     expect(defaults.tenant).toMatchObject({

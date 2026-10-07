@@ -59,6 +59,13 @@ export type Tenant = {
   created_at: string
   pharmacies_count: number
   users_count: number
+  billing_status: BillingStatus
+  trial_ends_at: string | null
+  billing_blocked_at: string | null
+  purge_scheduled_at: string | null
+  limits: PlanQuantities
+  has_stripe_customer: boolean
+  stripe_customer_url: string | null
 }
 
 export type DemoRequestStatus = 'new' | 'contacted' | 'converted' | 'discarded'

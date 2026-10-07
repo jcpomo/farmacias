@@ -16,6 +16,7 @@ import type { Tenant } from '@/lib/api/types'
 import { formatDate } from '@/lib/format'
 
 import { tenantKeys, useTenant, useTenantAction, useUpdateTenant, type TenantAction } from './api'
+import { TenantBillingCard } from './TenantBillingCard'
 import { TENANT_UPDATE_FIELDS, tenantUpdateSchema, type TenantUpdateInput } from './schemas'
 import { TENANT_STATUS_COLOR } from './status'
 
@@ -151,6 +152,7 @@ export function TenantDetail({ id }: { id: number }) {
           </Stack>
         </CardContent>
       </Card>
+      <TenantBillingCard tenant={tenant} />
       <ConfirmDialog
         open={pending !== null}
         title={pending ? ACTIONS[pending].label : ''}

@@ -26,6 +26,13 @@ const tenant: Tenant = {
   created_at: '2026-10-01T10:00:00Z',
   pharmacies_count: 1,
   users_count: 2,
+  billing_status: 'trialing',
+  trial_ends_at: '2026-10-16T10:00:00Z',
+  billing_blocked_at: null,
+  purge_scheduled_at: null,
+  limits: { pharmacies: 1, centers: 0, users: 1 },
+  has_stripe_customer: false,
+  stripe_customer_url: null,
 }
 
 function lastParams(): TenantListParams {
@@ -81,6 +88,6 @@ describe('TenantsTable', () => {
       .filter(header => header.classList.contains('MuiDataGrid-columnHeader--sortable'))
       .map(header => header.getAttribute('data-field'))
 
-    expect(sortable).toEqual(['name', 'status', 'created_at'])
+    expect(sortable).toEqual(['name', 'status', 'trial_ends_at', 'created_at'])
   })
 })

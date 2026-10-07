@@ -2,9 +2,10 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { Paginated, Tenant, TenantStatus } from '@/lib/api/types'
+import type { BillingStatus, Paginated, Tenant, TenantStatus } from '@/lib/api/types'
 import { useApi } from '@/lib/api/useApi'
 
+import { BILLING_ENDPOINTS, type BillingAction } from './billingActions'
 import type { TenantCreateInput, TenantUpdateInput } from './schemas'
 
 export type TenantListParams = {
@@ -12,6 +13,7 @@ export type TenantListParams = {
   perPage: number
   search: string
   status: TenantStatus | ''
+  billingStatus: BillingStatus | ''
   sort: string | undefined
 }
 export type TenantAction = 'suspend' | 'reactivate' | 'cancel'
@@ -35,6 +37,7 @@ export function useTenants(params: TenantListParams) {
             per_page: params.perPage,
             search: params.search || undefined,
             'filter[status]': params.status || undefined,
+            'filter[billing_status]': params.billingStatus || undefined,
             sort: params.sort,
           },
         })
@@ -86,6 +89,24 @@ export function useTenantAction(id: number) {
       (await api.post<{ data: Tenant }>(`/platform/tenants/${id}/${action}`)).data.data,
     onSuccess: tenant => {
       queryClient.setQueryData(tenantKeys.detail(id), tenant)
+      void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
+    },
+  })
+}
+
+export function useTenantBillingAction(id: number) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ action, body }: { action: BillingAction; body?: object }) => {
+      const { method, path } = BILLING_ENDPOINTS[action]
+      const response = await api[method]<{ data: Tenant } | ''>(`/platform/tenants/${id}/billing/${path}`, body ?? {})
+
+      return action === 'purge' ? null : (response.data as { data: Tenant }).data
+    },
+    onSuccess: tenant => {
+      if (tenant) queryClient.setQueryData(tenantKeys.detail(id), tenant)
       void queryClient.invalidateQueries({ queryKey: tenantKeys.all })
     },
   })
