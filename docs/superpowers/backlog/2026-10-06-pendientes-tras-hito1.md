@@ -14,7 +14,6 @@ Salen de las revisiones del hito 1 (cimientos de la API y de la web). Cada punto
 - Ampliar `RouteAuditTest` para exigir una Policy en las rutas de cliente.
 
 ### Web
-- Refrescar la sesión con `/auth/me` en el callback `jwt` cada N minutos. Hoy los permisos y el estado del cliente quedan fijos durante 8 horas: un titular suspendido sigue viendo el inicio hasta la siguiente llamada a la API.
 - Extraer un hook `useServerList` y un componente `DataTable` compartidos: paginación, ordenación en servidor, búsqueda con debounce de verdad, `Alert` de error con reintentar, filas accesibles con teclado y `sortingOrder={['asc','desc']}`.
 - Pruebas de `createApiClient`: cabecera Bearer, un solo 401 y que un 401 sin token no cierre la sesión.
 - Pasar los esquemas de Zod a `z.email()`.
@@ -22,9 +21,22 @@ Salen de las revisiones del hito 1 (cimientos de la API y de la web). Cada punto
 - Tratar `ERR_CANCELED` aparte de `NETWORK_ERROR`.
 
 ## Hito 7 (despliegue; antes llamado hito 6)
+
+### API
+- `trustProxies` para Dokploy/Traefik (los limitadores de rate dependen de la IP del cliente).
+- CAPTCHA (Turnstile) en registro y solicitud de demostración.
+- `afterCommit` en las notificaciones de facturación encoladas dentro de transacciones.
+- Eventos Stripe fuera de orden.
+- Mapping de errores de Stripe a 502/503.
+- `queue:work` debe ejecutarse en producción, porque los emails de facturación van en cola.
 - `roles.team_id` NOT NULL y con FK a `tenants`.
 - Limitador de login por IP, entre todos los emails (password spraying).
 - Impedir en la base de datos un `is_superadmin` con `tenant_id`.
+
+### Web
+- **Revisión legal obligatoria** de `web/src/content/legal.ts` (condiciones y privacidad) y datos del responsable antes de abrir el registro público.
+- Verifactu / facturación española: decidir con el gestor si las facturas de Stripe bastan o se integra un programa homologado.
+- Configurar en producción: precios y Tax Rate de Stripe, Customer Portal (sin cambio de plan), endpoint de webhook y `STRIPE_WEBHOOK_SECRET`, `schedule:work`/cron para los comandos de cobro.
 - CSP completa en la web, y que `NEXT_PUBLIC_API_URL` sea obligatoria en el build de producción.
 - Configurar `sharp` (optimización de imágenes).
 - Pruebas de extremo a extremo con Playwright: login, y la sesión que se cierra tras un 401.
