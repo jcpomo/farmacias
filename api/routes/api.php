@@ -51,6 +51,11 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/users', [UserController::class, 'index'])->can('viewAny', User::class);
     Route::post('/users', [UserController::class, 'store'])->can('create', User::class);
     Route::get('/users/{user}', [UserController::class, 'show'])->can('view', 'user');
+    Route::put('/users/{user}', [UserController::class, 'update'])->can('update', 'user');
+    Route::delete('/users/{user}', [UserController::class, 'destroy'])->can('delete', 'user');
+    Route::post('/users/{user}/activate', [UserController::class, 'activate'])->can('update', 'user');
+    Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->can('update', 'user');
+    Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])->can('update', 'user');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

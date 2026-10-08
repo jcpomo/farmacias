@@ -43,6 +43,22 @@ final class UserPolicy
             return Response::denyAsNotFound();
         }
 
-        return $actor->checkPermissionTo($permission) ? Response::allow() : Response::deny();
+        if (! $actor->checkPermissionTo($permission)) {
+            return Response::deny();
+        }
+
+        return $this->managesOwnerOnlyIfOwner($actor, $target, $permission);
+    }
+
+    /**
+     * Solo un Titular modifica a otro Titular (datos, email, estado, borrado, invitación); ver sí está permitido.
+     */
+    private function managesOwnerOnlyIfOwner(User $actor, User $target, string $permission): Response
+    {
+        if ($permission !== 'users.view' && $target->isOwner() && ! $actor->isOwner()) {
+            return Response::deny('Solo un Titular puede gestionar a otro Titular.');
+        }
+
+        return Response::allow();
     }
 }

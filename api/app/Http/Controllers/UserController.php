@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 class UserController extends Controller
 {
@@ -57,6 +58,39 @@ class UserController extends Controller
     public function show(Request $request, User $user): UserResource
     {
         return $this->resource($user, $this->actor($request));
+    }
+
+    public function update(SaveUserRequest $request, User $user): UserResource
+    {
+        $actor = $this->actor($request);
+
+        return $this->resource($this->users->update($user, $request->validated(), $request->pharmacyIds(), $actor), $actor);
+    }
+
+    public function destroy(Request $request, User $user): Response
+    {
+        $this->users->delete($user, $this->actor($request));
+
+        return response()->noContent();
+    }
+
+    public function activate(Request $request, User $user): UserResource
+    {
+        return $this->resource($this->users->activate($user), $this->actor($request));
+    }
+
+    public function deactivate(Request $request, User $user): UserResource
+    {
+        $actor = $this->actor($request);
+
+        return $this->resource($this->users->deactivate($user, $actor), $actor);
+    }
+
+    public function resendInvite(User $user): JsonResponse
+    {
+        $this->users->resendInvite($user);
+
+        return response()->json(['data' => ['message' => 'Invitación enviada.']]);
     }
 
     private function resource(User $user, User $actor): UserResource

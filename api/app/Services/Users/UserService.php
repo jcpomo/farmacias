@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Auth\PasswordLinks;
 use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanLimits;
+use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\PermissionCatalog;
 use App\Support\Tenancy\TenantContext;
 use App\Support\Tenancy\TenantLock;
@@ -17,6 +18,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -44,7 +46,7 @@ final class UserService
     {
         $user = DB::transaction(function () use ($data, $pharmacyIds, $actor): User {
             $tenant = $this->lock->acquire();
-            $this->assertEmailAvailable((string) $data['email'], null);
+            $this->assertEmailAvailable((string) $data['email'], null, $actor);
             $this->limits->assertCanAdd($tenant, 'users');
             $role = $this->findRole((string) $data['role']);
             $this->rules->assertRole($actor, $role, null);
@@ -65,10 +67,125 @@ final class UserService
     }
 
     /**
-     * En el alta, el email de un usuario desactivado de la misma cuenta da 409 para ofrecer reactivarlo.
-     * En cualquier otro caso (otra cuenta, usuario activo, super-administrador, edición) da 422 sin decir de quién es.
+     * @param  array<string, mixed>  $data  datos validados por SaveUserRequest
+     * @param  list<int>  $pharmacyIds
      */
-    private function assertEmailAvailable(string $email, ?User $except): void
+    public function update(User $target, array $data, array $pharmacyIds, User $actor): User
+    {
+        return DB::transaction(function () use ($target, $data, $pharmacyIds, $actor): User {
+            $this->lock->acquire();
+            $this->assertEmailAvailable((string) $data['email'], $target, $actor);
+            $role = $this->findRole((string) $data['role']);
+            $this->rules->assertRole($actor, $role, $target);
+
+            if ($role->name !== BaseRole::OWNER) {
+                $this->assertNotLastOwner($target);
+            }
+
+            $pharmacies = $this->rules->resolvePharmacies($actor, $pharmacyIds, $target);
+
+            $target->fill(Arr::only($data, self::PROFILE_FIELDS));
+            $this->saveOrRejectEmail($target);
+            $target->syncRoles([$role]);
+            $target->pharmacies()->sync($pharmacies);
+
+            return $target;
+        });
+    }
+
+    public function deactivate(User $target, User $actor): User
+    {
+        $this->assertNotSelf($target, $actor, 'No puedes desactivar tu propio usuario.');
+
+        return DB::transaction(function () use ($target): User {
+            $this->lock->acquire();
+
+            if (! $target->refresh()->active) {
+                return $target;
+            }
+
+            $this->assertNotLastOwner($target);
+            $target->forceFill(['active' => false])->save();
+            $target->tokens()->delete();
+
+            return $target;
+        });
+    }
+
+    /**
+     * Reactivar ocupa una plaza del plan. Si el usuario aún no creó su contraseña, se le reenvía la invitación.
+     */
+    public function activate(User $target): User
+    {
+        $activated = DB::transaction(function () use ($target): bool {
+            $tenant = $this->lock->acquire();
+
+            if ($target->refresh()->active) {
+                return false;
+            }
+
+            $this->limits->assertCanAdd($tenant, 'users');
+            $target->forceFill(['active' => true])->save();
+
+            return true;
+        });
+
+        if ($activated && ! $target->hasPassword()) {
+            $this->passwordLinks->sendSetPasswordLink($target);
+        }
+
+        return $target;
+    }
+
+    /**
+     * Borrado lógico: el email queda libre para cualquier cuenta. Sus archivos se conservan hasta la purga del cliente.
+     */
+    public function delete(User $target, User $actor): void
+    {
+        $this->assertNotSelf($target, $actor, 'No puedes eliminar tu propio usuario.');
+
+        DB::transaction(function () use ($target): void {
+            $this->lock->acquire();
+            $this->assertNotLastOwner($target);
+
+            $target->tokens()->delete();
+            $target->syncRoles([]);
+            $target->pharmacies()->detach();
+            // Un enlace pendiente no debe servir para quien reciba este email en otra cuenta.
+            DB::table('password_set_tokens')->where('email', $target->email)->delete();
+            DB::table('password_reset_tokens')->where('email', $target->email)->delete();
+            $target->forceFill(['email' => "deleted+{$target->id}@gesfar.invalid", 'active' => false])->save();
+            $target->delete();
+        });
+    }
+
+    public function resendInvite(User $target): void
+    {
+        if ($target->hasPassword()) {
+            throw new ApiException(ErrorCode::ValidationFailed, 'Este usuario ya ha creado su contraseña.', 422);
+        }
+
+        if (! $target->active) {
+            throw new ApiException(ErrorCode::ValidationFailed, 'El usuario está desactivado. Reactívalo para enviarle la invitación.', 422);
+        }
+
+        // Se cuenta por usuario y solo tras autorizar: alguien de otra cuenta (404) no puede agotar el cupo.
+        $key = 'resend-invite:'.$target->id;
+
+        if (RateLimiter::tooManyAttempts($key, 3)) {
+            throw new ApiException(ErrorCode::TooManyRequests, 'Ya se han enviado 3 invitaciones a este usuario en la última hora. Inténtalo más tarde.', 429);
+        }
+
+        RateLimiter::hit($key, 3600);
+        $this->passwordLinks->sendSetPasswordLink($target);
+    }
+
+    /**
+     * En el alta, el email de un usuario desactivado de la misma cuenta da 409 para ofrecer reactivarlo.
+     * Solo si quien da el alta puede ver a ese usuario. En cualquier otro caso (otra cuenta, usuario activo,
+     * super-administrador, usuario fuera de su alcance, edición) da 422 sin decir de quién es.
+     */
+    private function assertEmailAvailable(string $email, ?User $except, User $actor): void
     {
         $query = User::withTrashed()->where('email', $email);
 
@@ -85,7 +202,8 @@ final class UserService
         $reactivable = $except === null
             && $existing->tenant_id === $this->context->id()
             && ! $existing->trashed()
-            && ! $existing->active;
+            && ! $existing->active
+            && User::query()->visibleTo($actor)->whereKey($existing->id)->exists();
 
         if ($reactivable) {
             throw new ApiException(
@@ -116,6 +234,29 @@ final class UserService
             $user->save();
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['email' => [self::EMAIL_TAKEN]]);
+        }
+    }
+
+    private function assertNotSelf(User $target, User $actor, string $message): void
+    {
+        if ($target->is($actor)) {
+            throw new ApiException(ErrorCode::ValidationFailed, $message, 422);
+        }
+    }
+
+    /**
+     * Se llama con el cliente bloqueado (TenantLock): dos cambios simultáneos no pueden dejar la cuenta sin Titular.
+     */
+    private function assertNotLastOwner(User $target): void
+    {
+        if (! $target->active || ! $target->isOwner()) {
+            return;
+        }
+
+        $activeOwners = User::query()->inCurrentTenant()->where('active', true)->role(BaseRole::OWNER)->count();
+
+        if ($activeOwners <= 1) {
+            throw new ApiException(ErrorCode::LastOwner, 'La cuenta debe tener al menos un Titular activo.', 422);
         }
     }
 }
