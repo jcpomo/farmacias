@@ -181,7 +181,8 @@ it('no se pueden asignar farmacias de otra cuenta', function () {
 
 it('sin pharmacies.access_all solo se asignan farmacias propias, y al menos una', function () {
     $s = usersScenario();
-    $manager = makeTenantUser($s['tenant'], ['users.view', 'users.create']);
+    // Con el rol Técnico: quien no es Titular solo asigna roles cuyos permisos tiene (techo de privilegios).
+    $manager = makeTenantUser($s['tenant'], ['users.view', 'users.create'], BaseRole::TECHNICIAN);
     $manager->pharmacies()->attach($s['a']->id);
     Sanctum::actingAs($manager);
 

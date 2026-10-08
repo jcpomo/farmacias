@@ -6,6 +6,7 @@ namespace App\Support\Api;
 
 use App\Exceptions\ApiException;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response as GateResponse;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -19,17 +20,41 @@ final class ApiErrorRenderer
 {
     public static function render(Throwable $e): ?Response
     {
+        // Laravel convierte la denegación de una política en una HttpException; se recupera la original.
+        if ($e instanceof HttpExceptionInterface && $e->getPrevious() instanceof AuthorizationException) {
+            $e = $e->getPrevious();
+        }
+
         return match (true) {
             $e instanceof HttpResponseException => $e->getResponse(),
             $e instanceof ApiException => self::json($e->getMessage(), $e->errorCode, $e->status, $e->errors),
             $e instanceof ValidationException => self::json('Los datos enviados no son válidos.', ErrorCode::ValidationFailed, 422, $e->errors()),
             $e instanceof AuthenticationException => self::forStatus(401),
-            $e instanceof AuthorizationException => self::forStatus($e->hasStatus() ? (int) $e->status() : 403),
+            $e instanceof AuthorizationException => self::forAuthorization($e),
             $e instanceof ModelNotFoundException => self::forStatus(404),
             // El código depende del estado HTTP, nunca de la clase ni del mensaje del framework.
             $e instanceof HttpExceptionInterface => self::forStatus($e->getStatusCode(), $e->getHeaders()),
             default => config('app.debug') ? null : self::json('Error interno del servidor.', ErrorCode::ServerError, 500),
         };
+    }
+
+    /**
+     * Una política que niega con `Response::deny('mensaje', ErrorCode::Forbidden->value)` muestra su mensaje
+     * (en español) al usuario; cualquier otra denegación usa el texto genérico de su estado.
+     */
+    private static function forAuthorization(AuthorizationException $e): JsonResponse
+    {
+        $status = $e->hasStatus() ? (int) $e->status() : 403;
+
+        // Una AuthorizationException lanzada a mano no trae Response de la política, aunque el PHPDoc lo diga.
+        /** @var GateResponse|null $response */
+        $response = $e->response();
+
+        if ($status === 403 && $response?->code() === ErrorCode::Forbidden->value) {
+            return self::json($e->getMessage(), ErrorCode::Forbidden, 403);
+        }
+
+        return self::forStatus($status);
     }
 
     /**

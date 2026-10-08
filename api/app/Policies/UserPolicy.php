@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Policies;
 
 use App\Models\User;
+use App\Support\Api\ErrorCode;
+use App\Support\Permissions\RoleCeiling;
 use Illuminate\Auth\Access\Response;
 
 final class UserPolicy
@@ -59,16 +61,26 @@ final class UserPolicy
             return Response::deny();
         }
 
-        return $this->managesOwnerOnlyIfOwner($actor, $target, $permission);
+        if ($permission === 'users.view') {
+            return Response::allow();
+        }
+
+        return $this->managesWithinCeiling($actor, $target);
     }
 
     /**
-     * Solo un Titular modifica a otro Titular (datos, email, estado, borrado, invitación); ver sí está permitido.
+     * Gestionar (datos, email, estado, borrado, invitación, documentos) tiene techo; ver no:
+     * solo un Titular modifica a otro Titular, y quien no es Titular solo gestiona a usuarios cuyo rol
+     * no tenga permisos que él no tiene.
      */
-    private function managesOwnerOnlyIfOwner(User $actor, User $target, string $permission): Response
+    private function managesWithinCeiling(User $actor, User $target): Response
     {
-        if ($permission !== 'users.view' && $target->isOwner() && ! $actor->isOwner()) {
-            return Response::deny('Solo un Titular puede gestionar a otro Titular.');
+        if ($target->isOwner() && ! $actor->isOwner()) {
+            return Response::deny('Solo un Titular puede gestionar a otro Titular.', ErrorCode::Forbidden->value);
+        }
+
+        if (! RoleCeiling::allows($actor, RoleCeiling::roleOf($target))) {
+            return Response::deny('No puedes gestionar a un usuario con permisos que tú no tienes.', ErrorCode::Forbidden->value);
         }
 
         return Response::allow();

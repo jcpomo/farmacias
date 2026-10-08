@@ -119,6 +119,8 @@ Todas las rutas cuelgan de `/api`, exigen `Authorization: Bearer {token}` y usan
 | `POST /me/avatar` | usuario de cliente | multipart, campo `avatar` | 200 `{data: User}` | 422 (`errors.avatar`) |
 | `DELETE /me/avatar` | usuario de cliente | — | 200 `{data: User}` | — |
 
+Techo de privilegios (revisión final, regla F1): en todas las rutas de `/users` que modifican un usuario y en sus documentos (`/users/{id}/files` y `/files/{id}` de un documento de usuario), quien no tiene el rol Titular recibe 403 `FORBIDDEN` si el rol del usuario (o el rol que intenta asignar) tiene algún permiso que él no tiene; solo un Titular gestiona a otro Titular. El `message` explica el motivo; la web no necesita cambios.
+
 Formas JSON (las fechas van en ISO 8601; `?` significa que puede ser `null`):
 
 ```ts

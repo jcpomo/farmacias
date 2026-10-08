@@ -69,6 +69,7 @@ Todas las rutas usan el grupo de middleware `tenant` (exige suscripción), con s
 - **Reglas de asignación** (en alta y edición). Todas responden 403 `FORBIDDEN` con un mensaje claro:
   - el rol debe existir en el cliente (422 si no);
   - el rol `Titular` solo lo asigna quien tiene el rol `Titular`;
+  - quien no tiene el rol `Titular` solo asigna un rol si tiene todos sus permisos («No puedes asignar un rol con permisos que tú no tienes.»), y solo gestiona (edita, cambia el email, activa, desactiva, borra, reenvía la invitación o ve y gestiona los documentos de) a un usuario cuyo rol actual no tenga permisos que él no tiene («No puedes gestionar a un usuario con permisos que tú no tienes.»);
   - nadie cambia su propio rol;
   - las `pharmacy_ids` deben ser del cliente (regla `TenantExists`; 422 si no);
   - sin `pharmacies.access_all`, solo se asignan farmacias propias y al menos una.

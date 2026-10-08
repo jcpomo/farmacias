@@ -109,10 +109,12 @@ it('nadie puede cambiar su propio rol, pero sí sus datos', function () {
 it('solo un Titular asigna o quita el rol Titular', function () {
     $s = lifecycleScenario();
     $second = makeTenantUser($s['tenant'], role: BaseRole::OWNER);
-    Sanctum::actingAs(makeTenantUser($s['tenant'], ['users.view', 'users.update', 'pharmacies.access_all']));
+    Sanctum::actingAs(makeTenantUser($s['tenant'], ['users.view', 'users.update', 'pharmacies.access_all'], BaseRole::PHARMACIST));
 
-    $this->putJson("/api/users/{$s['pharmacistA']->id}", editUserPayload($s['pharmacistA'], BaseRole::OWNER, [$s['a']->id]))->assertForbidden();
-    $this->putJson("/api/users/{$second->id}", editUserPayload($second, BaseRole::PHARMACIST, []))->assertForbidden();
+    $this->putJson("/api/users/{$s['pharmacistA']->id}", editUserPayload($s['pharmacistA'], BaseRole::OWNER, [$s['a']->id]))->assertForbidden()
+        ->assertJsonPath('message', 'Solo un Titular puede asignar o quitar el rol Titular.');
+    $this->putJson("/api/users/{$second->id}", editUserPayload($second, BaseRole::PHARMACIST, []))->assertForbidden()
+        ->assertJsonPath('message', 'Solo un Titular puede gestionar a otro Titular.');
 
     expect(roleOf($second))->toBe(BaseRole::OWNER)
         ->and(roleOf($s['pharmacistA']))->toBe(BaseRole::PHARMACIST);
@@ -121,7 +123,8 @@ it('solo un Titular asigna o quita el rol Titular', function () {
 it('quien no ve todas las farmacias conserva las farmacias ajenas del usuario que edita', function () {
     $s = lifecycleScenario();
     $c = inTenant($s['tenant'], fn () => Pharmacy::factory()->create());
-    $manager = makeTenantUser($s['tenant'], ['users.view', 'users.update']);
+    // Con el rol Técnico: quien no es Titular solo gestiona a usuarios cuyo rol no le supera (techo de privilegios).
+    $manager = makeTenantUser($s['tenant'], ['users.view', 'users.update'], BaseRole::TECHNICIAN);
     $manager->pharmacies()->attach($s['a']->id);
     Sanctum::actingAs($manager);
     $url = "/api/users/{$s['technicianAB']->id}";

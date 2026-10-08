@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Permissions\BaseRole;
+use App\Support\Permissions\RoleCeiling;
 
 /**
  * Reglas de asignación de rol y farmacias en el alta y la edición de usuarios (§3.2 del hito 3). Todas responden 403.
@@ -28,6 +29,10 @@ final class UserAssignmentRules
 
         if (($role->name === BaseRole::OWNER || $current === BaseRole::OWNER) && ! $actor->isOwner()) {
             throw ApiException::forbidden('Solo un Titular puede asignar o quitar el rol Titular.');
+        }
+
+        if (! RoleCeiling::allows($actor, $role)) {
+            throw ApiException::forbidden('No puedes asignar un rol con permisos que tú no tienes.');
         }
     }
 
