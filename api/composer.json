@@ -41,7 +41,8 @@
             "Tests\\": "tests/"
         },
         "files": [
-            "tests/Support/StripeWebhooks.php"
+            "tests/Support/StripeWebhooks.php",
+            "tests/Support/TenantIsolation.php"
         ]
     },
     "scripts": {

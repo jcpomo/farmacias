@@ -127,3 +127,44 @@ it('la auditoría detecta una ruta de cliente sin EnsureSubscriptionActive', fun
     expect(accessOrderViolations($route))->not->toBe([])
         ->and(implode(' ', accessOrderViolations($route)))->toContain('EnsureSubscriptionActive');
 });
+
+/**
+ * Rutas de cliente que no llevan `can:` porque solo actúan sobre el propio usuario o su cliente.
+ */
+const SELF_SCOPED_TENANT_ROUTES = ['api/account'];
+
+function lacksAuthorization(RouteDefinition $route): bool
+{
+    $middleware = $route->gatherMiddleware();
+
+    if (! in_array('tenant', $middleware, true) || in_array($route->uri(), SELF_SCOPED_TENANT_ROUTES, true)) {
+        return false;
+    }
+
+    foreach ($middleware as $item) {
+        if (is_string($item) && str_starts_with($item, 'can:')) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+it('toda ruta de cliente declara su autorización con can: (Policy o permiso)', function () {
+    $missing = [];
+    foreach (apiRoutes() as $route) {
+        if (lacksAuthorization($route)) {
+            $missing[] = implode('|', $route->methods()).' '.$route->uri();
+        }
+    }
+
+    expect($missing)->toBe([]);
+});
+
+it('la auditoría detecta una ruta de cliente sin can:', function () {
+    $bare = Route::middleware(['auth:sanctum', 'tenant'])->get('api/__audit-test/sin-policy', fn () => 'x');
+    $authorized = Route::middleware(['auth:sanctum', 'tenant'])->get('api/__audit-test/con-policy', fn () => 'x')->can('roles.manage');
+
+    expect(lacksAuthorization($bare))->toBeTrue()
+        ->and(lacksAuthorization($authorized))->toBeFalse();
+});
