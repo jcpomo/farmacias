@@ -24,7 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 final class UserService
 {
-    public const EMAIL_TAKEN = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.';
+    public const EMAIL_TAKEN = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.';
 
     private const PROFILE_FIELDS = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code'];
 

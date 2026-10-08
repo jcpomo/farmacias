@@ -24,7 +24,7 @@ Todo respeta el aislamiento entre clientes, la visibilidad por farmacias y los l
 | Visibilidad de usuarios | Con `pharmacies.access_all` se ven todos los de la cuenta. Sin él, se ve uno mismo y los usuarios que comparten al menos una farmacia con uno. Solo se edita, desactiva o borra a quien se puede ver. |
 | Altas por quien no tiene `pharmacies.access_all` | Solo puede asignar farmacias suyas, y al menos una (si no, crearía usuarios que luego no vería). |
 | Email ya existente en la misma cuenta, usuario desactivado | 409 `USER_EXISTS_INACTIVE` con `{user_id, name}`. La web ofrece reactivarlo. |
-| Email de otra cuenta, o de un usuario activo de la misma | 422 en `email`: «Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.» No se dice a qué cuenta pertenece. |
+| Email de otra cuenta, o de un usuario activo de la misma | 422 en `email`: «Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.» No se dice a qué cuenta pertenece. |
 | Borrar usuario | Borrado lógico. El email pasa a `deleted+{id}@gesfar.invalid`, de modo que el original queda libre para cualquier cuenta. Se revocan sus tokens y se quitan sus asignaciones y su rol. |
 | Desactivar usuario | `active = false`, se revocan sus tokens y el email sigue reservado en la cuenta. |
 | Archivos | Tabla `files` propia sobre `Storage`, en el disco privado `files` (local en desarrollo, S3 compatible en producción). Descarga por URL firmada de 5 minutos. No se usa medialibrary. |

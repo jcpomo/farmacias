@@ -36,7 +36,7 @@ Todo respeta el aislamiento entre clientes, la visibilidad por farmacias y los l
   - sin él, se ven las farmacias de `pharmacy_user`, uno mismo y los usuarios que comparten al menos una farmacia con uno;
   - lo no visible responde 404.
 - Plazas de «trabajadores»: cuentan **solo los usuarios activos**, incluido el Titular. Esto sustituye a la regla del hito 2, que contaba todos los usuarios no eliminados.
-- Mensaje exacto (422 en `email`) cuando el email es de otra cuenta, o de un usuario activo de la misma: «Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.»
+- Mensaje exacto (422 en `email`) cuando el email es de otra cuenta, o de un usuario activo de la misma: «Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.»
 - Al borrar un usuario, su email pasa a `deleted+{id}@gesfar.invalid`.
 - Archivos:
   - disco `files`, privado (local en `storage/app/private/files`, o S3 con `FILES_DISK=s3`);
@@ -3032,7 +3032,7 @@ it('el email de otra cuenta, de un usuario activo o de un super-administrador re
     makeTenantUser(makeTenant(['name' => 'Farmacia Secreta']), attributes: ['email' => 'ajeno@otra.es']);
     User::factory()->superadmin()->create(['email' => 'root@gesfar.es']);
     Sanctum::actingAs($s['owner']);
-    $message = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.';
+    $message = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.';
 
     foreach (['ajeno@otra.es', $s['pharmacistA']->email, 'root@gesfar.es'] as $email) {
         $response = $this->postJson('/api/users', newUserPayload(['email' => $email]))->assertStatus(422)
@@ -3342,7 +3342,7 @@ use Illuminate\Validation\ValidationException;
 
 final class UserService
 {
-    public const EMAIL_TAKEN = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.';
+    public const EMAIL_TAKEN = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.';
 
     private const PROFILE_FIELDS = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code'];
 

@@ -139,7 +139,7 @@ it('el email de otra cuenta, de un usuario activo o de un super-administrador re
     makeTenantUser(makeTenant(['name' => 'Farmacia Secreta']), attributes: ['email' => 'ajeno@otra.es']);
     User::factory()->superadmin()->create(['email' => 'root@gesfar.es']);
     Sanctum::actingAs($s['owner']);
-    $message = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la desactive o la elimine.';
+    $message = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.';
 
     foreach (['ajeno@otra.es', $s['pharmacistA']->email, 'root@gesfar.es'] as $email) {
         $response = $this->postJson('/api/users', newUserPayload(['email' => $email]))->assertStatus(422)
