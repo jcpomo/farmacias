@@ -28,6 +28,10 @@ vi.mock('@/features/files/FileList', () => ({
   ),
 }))
 
+vi.mock('@/features/users/UsersTable', () => ({
+  UsersTable: ({ pharmacyId }: { pharmacyId: number }) => <div>{`users:${pharmacyId}`}</div>,
+}))
+
 const t = es.pharmacies
 
 describe('PharmacyDetail', () => {
@@ -96,5 +100,20 @@ describe('PharmacyDetail', () => {
 
     expect(screen.getByText('No encontrado.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: es.common.retry })).toBeInTheDocument()
+  })
+
+  it('con users.view muestra la pestaña Usuarios con los usuarios de la farmacia', async () => {
+    account = makeAccount({ permissions: ['pharmacies.view', 'users.view'] })
+    render(<PharmacyDetail id={10} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: t.tabs.users }))
+
+    expect(screen.getByText('users:10')).toBeInTheDocument()
+  })
+
+  it('sin users.view no hay pestaña Usuarios', () => {
+    render(<PharmacyDetail id={10} />)
+
+    expect(screen.queryByRole('tab', { name: t.tabs.users })).not.toBeInTheDocument()
   })
 })

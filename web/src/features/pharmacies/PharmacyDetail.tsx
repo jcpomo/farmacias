@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
 import { LoadError } from '@/components/feedback/LoadError'
 import { FileList } from '@/features/files/FileList'
+import { UsersTable } from '@/features/users/UsersTable'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
 import { usePermissions } from '@/lib/auth/usePermissions'
@@ -78,9 +79,11 @@ export function PharmacyDetail({ id }: { id: number }) {
         allowScrollButtonsMobile
       >
         <Tab value="summary" label={t.tabs.summary} />
+        {can('users.view') && <Tab value="users" label={t.tabs.users} />}
         <Tab value="documents" label={t.tabs.documents} />
       </Tabs>
       {tab === 'summary' && <PharmacySummary pharmacy={pharmacy} />}
+      {tab === 'users' && <UsersTable pharmacyId={id} />}
       {tab === 'documents' && (
         <FileList
           endpoint={`/pharmacies/${id}/files`}

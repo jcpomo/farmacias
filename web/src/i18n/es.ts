@@ -402,5 +402,6 @@ export const es = {
     deleteConfirm: (name: string) =>
       `Se eliminará a ${name}: perderá el acceso y su email quedará libre para usarse de nuevo, también en otra cuenta. ¿Continuar?`,
     deleted: 'Usuario eliminado.',
+    resendThrottled: 'Ya has reenviado la invitación varias veces. Inténtalo de nuevo dentro de una hora.',
   },
 } as const
