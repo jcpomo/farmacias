@@ -7,6 +7,8 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\Files\FileController;
+use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantBillingController;
@@ -38,6 +40,11 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/pharmacies/{pharmacy}', [PharmacyController::class, 'show'])->can('view', 'pharmacy');
     Route::put('/pharmacies/{pharmacy}', [PharmacyController::class, 'update'])->can('update', 'pharmacy');
     Route::delete('/pharmacies/{pharmacy}', [PharmacyController::class, 'destroy'])->can('delete', 'pharmacy');
+
+    Route::get('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'index'])->can('view', 'pharmacy');
+    Route::post('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'store'])->can('update', 'pharmacy');
+    Route::get('/files/{file}/url', [FileController::class, 'url'])->can('view', 'file');
+    Route::delete('/files/{file}', [FileController::class, 'destroy'])->can('delete', 'file');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

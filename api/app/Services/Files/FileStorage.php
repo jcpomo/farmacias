@@ -19,7 +19,35 @@ final class FileStorage
 {
     public const DISK = 'files';
 
+    /**
+     * Los formatos ofimáticos son contenedores zip y finfo puede detectarlos como `application/zip`:
+     * en ese caso se confía en la extensión del cliente, pero solo para estas cuatro.
+     */
+    public const OFFICE_MIMES = [
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'odt' => 'application/vnd.oasis.opendocument.text',
+        'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
+    ];
+
     public function __construct(private readonly TenantContext $context) {}
+
+    /**
+     * MIME efectivo del archivo subido: el detectado por contenido, o el ofimático si es un zip con extensión ofimática.
+     */
+    public static function detectMime(UploadedFile $upload): string
+    {
+        $mime = (string) $upload->getMimeType();
+
+        return $mime === 'application/zip'
+            ? (self::OFFICE_MIMES[self::clientExtension($upload)] ?? $mime)
+            : $mime;
+    }
+
+    private static function clientExtension(UploadedFile $upload): string
+    {
+        return strtolower(pathinfo($upload->getClientOriginalName(), PATHINFO_EXTENSION));
+    }
 
     /**
      * Ruta: tenants/{tenant_id}/{tabla del dueño}/{id del dueño}/{uuid}.{ext}. La extensión sale del contenido, no del nombre.
@@ -27,7 +55,9 @@ final class FileStorage
     public function store(Pharmacy|User $owner, UploadedFile $upload, string $category, ?User $uploader): File
     {
         $directory = sprintf('tenants/%d/%s/%d', $this->context->id(), $owner->getTable(), $owner->id);
-        $name = Str::uuid()->toString().'.'.($upload->guessExtension() ?? 'bin');
+        $mime = self::detectMime($upload);
+        $extension = array_search($mime, self::OFFICE_MIMES, true) ?: ($upload->guessExtension() ?? 'bin');
+        $name = Str::uuid()->toString().'.'.$extension;
         $path = $directory.'/'.$name;
 
         $this->disk()->putFileAs($directory, $upload, $name);
@@ -38,7 +68,7 @@ final class FileStorage
                 'disk' => self::DISK,
                 'path' => $path,
                 'original_name' => self::cleanName($upload->getClientOriginalName()),
-                'mime' => (string) $upload->getMimeType(),
+                'mime' => $mime,
                 'size' => (int) $upload->getSize(),
                 'uploaded_by' => $uploader?->id,
             ]);

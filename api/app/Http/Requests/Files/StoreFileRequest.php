@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Files;
 
+use App\Services\Files\FileStorage;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 
@@ -26,7 +28,11 @@ class StoreFileRequest extends FormRequest
         $mimes = config('gesfar.files.mimes');
 
         return [
-            'file' => ['required', 'file', 'max:'.(int) config('gesfar.files.max_kb'), 'mimetypes:'.implode(',', $mimes)],
+            'file' => ['required', 'file', 'max:'.(int) config('gesfar.files.max_kb'), function (string $attribute, mixed $value, Closure $fail) use ($mimes): void {
+                if (! $value instanceof UploadedFile || ! in_array(FileStorage::detectMime($value), $mimes, true)) {
+                    $fail('Tipo de archivo no permitido. Sube un PDF, una imagen (JPG, PNG o WEBP) o un documento de Word, Excel u OpenDocument.');
+                }
+            }],
         ];
     }
 
@@ -36,7 +42,6 @@ class StoreFileRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'file.mimetypes' => 'Tipo de archivo no permitido. Sube un PDF, una imagen (JPG, PNG o WEBP) o un documento de Word, Excel u OpenDocument.',
             'file.max' => 'El archivo supera el tamaño máximo permitido (:max KB).',
         ];
     }
