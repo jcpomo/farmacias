@@ -98,3 +98,27 @@ it('aísla los documentos de usuario entre clientes', function () {
     $this->getJson("/api/users/{$victim['technician']->id}/files")->assertNotFound();
     $this->post("/api/users/{$victim['technician']->id}/files", ['file' => pdfUpload()], ['Accept' => 'application/json'])->assertNotFound();
 });
+
+it('quien no es Titular no ve, sube, descarga ni borra los documentos privados de un Titular', function () {
+    $s = userFilesScenario();
+    $ownerDocument = inTenant($s['tenant'], fn () => app(FileStorage::class)->store($s['owner'], pdfUpload('Contrato titular.pdf'), File::CATEGORY_DOCUMENT, $s['owner']));
+    Sanctum::actingAs(makeTenantUser($s['tenant'], ['users.view', 'users.update', 'pharmacies.access_all'], BaseRole::TECHNICIAN));
+
+    $this->getJson("/api/users/{$s['owner']->id}/files")->assertForbidden();
+    $this->post("/api/users/{$s['owner']->id}/files", ['file' => pdfUpload()], ['Accept' => 'application/json'])->assertForbidden();
+    $this->getJson("/api/files/{$ownerDocument->id}/url")->assertForbidden();
+    $this->deleteJson("/api/files/{$ownerDocument->id}")->assertForbidden();
+
+    expect(inTenant($s['tenant'], fn () => File::query()->whereKey($ownerDocument->id)->exists()))->toBeTrue();
+    Storage::disk('files')->assertExists($ownerDocument->path);
+});
+
+it('un gestor autorizado borra el documento privado de un usuario: fila y fichero', function () {
+    $s = userFilesScenario();
+    Sanctum::actingAs(makeTenantUser($s['tenant'], ['users.view', 'users.update', 'pharmacies.access_all'], BaseRole::TECHNICIAN));
+
+    $this->deleteJson("/api/files/{$s['document']->id}")->assertNoContent();
+
+    expect(inTenant($s['tenant'], fn () => File::query()->whereKey($s['document']->id)->exists()))->toBeFalse();
+    Storage::disk('files')->assertMissing($s['document']->path);
+});

@@ -351,6 +351,39 @@ it('un gestor sin rol Titular no puede editar, desactivar, borrar ni reenviar la
     expect($stored->email)->toBe($s['owner']->email)->and($stored->active)->toBeTrue()->and($stored->trashed())->toBeFalse();
 });
 
+it('un gestor sin rol Titular no reactiva a un Titular desactivado', function () {
+    $s = lifecycleScenario();
+    $inactiveOwner = makeTenantUser($s['tenant'], role: BaseRole::OWNER, attributes: ['active' => false]);
+    Sanctum::actingAs(makeTenantUser($s['tenant'], ['users.view', 'users.update', 'pharmacies.access_all']));
+
+    $this->postJson("/api/users/{$inactiveOwner->id}/activate")->assertForbidden()
+        ->assertJsonPath('message', 'Solo un Titular puede gestionar a otro Titular.');
+
+    expect(User::query()->findOrFail($inactiveOwner->id)->active)->toBeFalse();
+});
+
+it('borrar decide con el usuario recargado bajo el bloqueo y no repite el borrado de uno ya borrado', function () {
+    $s = lifecycleScenario();
+    $stale = User::query()->findOrFail($s['technicianAB']->id);
+    // Otra petición le cambió el email después de cargarlo y antes de bloquear.
+    User::query()->whereKey($stale->id)->update(['email' => 'nuevo@farmacia.es']);
+    DB::table('password_set_tokens')->insert(['email' => 'nuevo@farmacia.es', 'token' => 'x', 'created_at' => now()]);
+
+    inTenant($s['tenant'], fn () => app(UserService::class)->delete($stale, $s['owner']));
+
+    expect(DB::table('password_set_tokens')->where('email', 'nuevo@farmacia.es')->exists())->toBeFalse();
+
+    // Dos borrados del mismo usuario cargado antes de que el primero termine: el segundo no hace nada.
+    $first = User::query()->findOrFail($s['pharmacistA']->id);
+    $second = User::query()->findOrFail($s['pharmacistA']->id);
+    inTenant($s['tenant'], fn () => app(UserService::class)->delete($first, $s['owner']));
+    $deletedAt = User::withTrashed()->findOrFail($first->id)->deleted_at;
+    $this->travel(1)->hours();
+    inTenant($s['tenant'], fn () => app(UserService::class)->delete($second, $s['owner']));
+
+    expect(User::withTrashed()->findOrFail($first->id)->deleted_at?->equalTo($deletedAt))->toBeTrue();
+});
+
 it('un Titular sí gestiona a otro Titular, con la regla del último Titular', function () {
     $s = lifecycleScenario();
     $second = makeTenantUser($s['tenant'], role: BaseRole::OWNER);

@@ -74,6 +74,8 @@ final class UserService
     {
         return DB::transaction(function () use ($target, $data, $pharmacyIds, $actor): User {
             $this->lock->acquire();
+            // Con el cliente bloqueado se decide sobre el estado actual, no sobre el cargado antes.
+            $target->refresh();
             $this->assertEmailAvailable((string) $data['email'], $target, $actor);
             $role = $this->findRole((string) $data['role']);
             $this->rules->assertRole($actor, $role, $target);
@@ -146,6 +148,11 @@ final class UserService
 
         DB::transaction(function () use ($target): void {
             $this->lock->acquire();
+
+            if ($target->refresh()->trashed()) {
+                return;
+            }
+
             $this->assertNotLastOwner($target);
 
             $target->tokens()->delete();
