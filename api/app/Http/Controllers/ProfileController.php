@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Profile\AvatarRequest;
 use App\Http\Requests\Profile\UpdatePasswordRequest;
 use App\Http\Requests\Profile\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\Files\FileStorage;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +53,22 @@ class ProfileController extends Controller
         $others->delete();
 
         return response()->json(['data' => ['message' => 'Contraseña actualizada. Se han cerrado tus otras sesiones.']]);
+    }
+
+    public function storeAvatar(AvatarRequest $request, FileStorage $storage): UserResource
+    {
+        $user = $this->actor($request);
+        $storage->replaceAvatar($user, $request->upload());
+
+        return $this->resource($user);
+    }
+
+    public function destroyAvatar(Request $request, FileStorage $storage): UserResource
+    {
+        $user = $this->actor($request);
+        $storage->deleteAvatar($user);
+
+        return $this->resource($user);
     }
 
     private function resource(User $user): UserResource

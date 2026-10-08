@@ -131,7 +131,7 @@ it('la auditoría detecta una ruta de cliente sin EnsureSubscriptionActive', fun
 /**
  * Rutas de cliente que no llevan `can:` porque solo actúan sobre el propio usuario o su cliente.
  */
-const SELF_SCOPED_TENANT_ROUTES = ['api/account', 'api/me', 'api/me/password'];
+const SELF_SCOPED_TENANT_ROUTES = ['api/account', 'api/me', 'api/me/password', 'api/me/avatar'];
 
 function lacksAuthorization(RouteDefinition $route): bool
 {

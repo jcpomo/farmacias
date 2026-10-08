@@ -44,6 +44,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/me', [ProfileController::class, 'show']);
     Route::put('/me', [ProfileController::class, 'update']);
     Route::put('/me/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:password');
+    Route::post('/me/avatar', [ProfileController::class, 'storeAvatar']);
+    Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar']);
 
     Route::get('/pharmacies', [PharmacyController::class, 'index'])->can('viewAny', Pharmacy::class);
     Route::post('/pharmacies', [PharmacyController::class, 'store'])->can('create', Pharmacy::class);

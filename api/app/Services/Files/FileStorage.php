@@ -86,6 +86,28 @@ final class FileStorage
     }
 
     /**
+     * Un único avatar por usuario: guarda el nuevo y después borra los anteriores (filas y ficheros).
+     */
+    public function replaceAvatar(User $user, UploadedFile $upload): File
+    {
+        $previous = $user->files()->where('category', File::CATEGORY_AVATAR)->get();
+        $avatar = $this->store($user, $upload, File::CATEGORY_AVATAR, $user);
+
+        foreach ($previous as $file) {
+            $this->delete($file);
+        }
+
+        return $avatar;
+    }
+
+    public function deleteAvatar(User $user): void
+    {
+        foreach ($user->files()->where('category', File::CATEGORY_AVATAR)->get() as $file) {
+            $this->delete($file);
+        }
+    }
+
+    /**
      * URL firmada de corta duración: `temporaryUrl` en S3 y ruta firmada de Laravel en local.
      *
      * @return array{url: string, expires_at: string}
