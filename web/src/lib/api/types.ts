@@ -190,3 +190,10 @@ export type Role = {
   /** Ausente si quien pide no tiene `roles.manage`. */
   permissions?: string[]
 }
+
+export type PermissionModule = {
+  module: string
+  label: string
+  /** `restriction` es `true` en los permisos `*_assigned_only` («Solo asignados»). */
+  permissions: { name: string; label: string; restriction: boolean }[]
+}
