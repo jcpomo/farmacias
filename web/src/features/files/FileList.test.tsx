@@ -167,6 +167,21 @@ describe('FileList', () => {
     expect(screen.getByRole('button', { name: t.downloadAria('contrato.pdf') })).toBeInTheDocument()
   })
 
+  it('si la API niega el acceso al listado (403) no pinta la sección', () => {
+    filesState.mockReturnValue({
+      isPending: false,
+      isError: true,
+      error: new ApiError(403, 'FORBIDDEN', 'Solo un Titular puede gestionar a otro Titular.'),
+      data: undefined,
+      refetch: vi.fn(),
+    })
+    const { container } = render(<FileList endpoint="/users/1/files" canUpload canDelete />)
+
+    expect(container).toBeEmptyDOMElement()
+    expect(screen.queryByRole('region', { name: t.dropZone })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: es.common.retry })).not.toBeInTheDocument()
+  })
+
   it('si falla el listado ofrece reintentar', () => {
     filesState.mockReturnValue({
       isPending: false,

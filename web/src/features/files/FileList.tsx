@@ -110,6 +110,10 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
     }
   }
 
+  // Un 403 en el listado significa que quien consulta no tiene acceso a estos documentos (p. ej. un gestor que abre la
+  // ficha del Titular): la sección no se pinta, ni error con «Reintentar» ni zona de subida.
+  if (files.isError && toApiError(files.error).status === 403) return null
+
   return (
     <Card>
       <CardContent>
