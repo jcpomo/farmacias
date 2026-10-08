@@ -2,20 +2,15 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { toListQuery, type ListParams } from '@/lib/api/list'
 import type { BillingStatus, Paginated, Tenant, TenantStatus } from '@/lib/api/types'
 import { useApi } from '@/lib/api/useApi'
 
 import { BILLING_ENDPOINTS, type BillingAction } from './billingActions'
 import type { TenantCreateInput, TenantUpdateInput } from './schemas'
 
-export type TenantListParams = {
-  page: number
-  perPage: number
-  search: string
-  status: TenantStatus | ''
-  billingStatus: BillingStatus | ''
-  sort: string | undefined
-}
+export type TenantFilters = { status: TenantStatus | ''; billing_status: BillingStatus | '' }
+export type TenantListParams = ListParams<TenantFilters>
 export type TenantAction = 'suspend' | 'reactivate' | 'cancel'
 
 export const tenantKeys = {
@@ -33,26 +28,21 @@ export function useTenants(params: TenantListParams) {
     queryFn: async () =>
       (
         await api.get<Paginated<Tenant>>('/platform/tenants', {
-          params: {
-            page: params.page,
-            per_page: params.perPage,
-            search: params.search || undefined,
-            'filter[status]': params.status || undefined,
-            'filter[billing_status]': params.billingStatus || undefined,
-            sort: params.sort,
-          },
+          params: toListQuery(params),
         })
       ).data,
     placeholderData: keepPreviousData,
   })
 }
 
-export function useTenant(id: number) {
+/** `enabled` se desactiva al purgar el cliente para que no se vuelva a pedir uno que ya no existe. */
+export function useTenant(id: number, enabled = true) {
   const api = useApi()
 
   return useQuery({
     queryKey: tenantKeys.detail(id),
     queryFn: async () => (await api.get<{ data: Tenant }>(`/platform/tenants/${id}`)).data.data,
+    enabled,
   })
 }
 
@@ -114,8 +104,8 @@ export function useTenantBillingAction(id: number) {
         return
       }
 
-      // Purgado: la ficha ya no existe; volver a pedirla daría un 404 visible antes de navegar al listado.
-      queryClient.removeQueries({ queryKey: tenantKeys.detail(id) })
+      // Purgado: no se elimina la query de la ficha (seguiría montada y volvería a pedir un cliente que ya no
+      // existe, con un 404 visible antes de navegar); TenantDetail la desactiva y solo se invalidan los listados.
       void queryClient.invalidateQueries({ queryKey: tenantKeys.lists })
     },
   })

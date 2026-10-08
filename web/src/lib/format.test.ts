@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatMoney } from './format'
+import { formatBytes, formatDate, formatDateTime, formatMoney, fullName } from './format'
 
 describe('format', () => {
   it('formatea en horario de Madrid', () => {
@@ -16,5 +16,18 @@ describe('formatMoney', () => {
   it('formatea céntimos en euros es-ES', () => {
     expect(formatMoney(23668, 'eur')).toBe('236,68\u00a0€')
     expect(formatMoney(0, 'eur')).toBe('0,00\u00a0€')
+  })
+})
+
+describe('formatBytes', () => {
+  it('muestra bytes, KB y MB con coma decimal', () => {
+    expect(formatBytes(500)).toBe('500 B')
+    expect(formatBytes(1536)).toBe('1,5 KB')
+    expect(formatBytes(10 * 1024 * 1024)).toBe('10 MB')
+  })
+
+  it('fullName une nombre y apellidos sin huecos', () => {
+    expect(fullName({ name: 'Ana', last_name: 'López' })).toBe('Ana López')
+    expect(fullName({ name: 'Ana', last_name: null })).toBe('Ana')
   })
 })

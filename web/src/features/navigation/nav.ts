@@ -1,6 +1,9 @@
+import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined'
 import CreditCardOutlined from '@mui/icons-material/CreditCardOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
+import LocalPharmacyOutlined from '@mui/icons-material/LocalPharmacyOutlined'
 import MarkEmailUnreadOutlined from '@mui/icons-material/MarkEmailUnreadOutlined'
+import PeopleOutlined from '@mui/icons-material/PeopleOutlined'
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined'
 import type { SvgIconComponent } from '@mui/icons-material'
 
@@ -16,6 +19,9 @@ export type NavItem = {
 
 export const tenantNav: NavItem[] = [
   { label: es.nav.home, href: '/', icon: HomeOutlined },
+  { label: es.nav.pharmacies, href: '/farmacias', icon: LocalPharmacyOutlined, permission: 'pharmacies.view' },
+  { label: es.nav.users, href: '/usuarios', icon: PeopleOutlined, permission: 'users.view' },
+  { label: es.nav.roles, href: '/roles', icon: AdminPanelSettingsOutlined, permission: 'roles.manage' },
   { label: es.nav.subscription, href: '/suscripcion', icon: CreditCardOutlined, permission: 'billing.manage' },
 ]
 

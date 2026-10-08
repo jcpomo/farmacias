@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Jobs\Middleware\SetTenantContext;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,6 +26,16 @@ class SetPasswordNotification extends Notification implements ShouldQueue
     public function via(User $notifiable): array
     {
         return ['mail'];
+    }
+
+    /**
+     * La invitación de un usuario de cliente se ejecuta en la cola dentro de su cliente.
+     *
+     * @return list<object>
+     */
+    public function middleware(User $notifiable, string $channel): array
+    {
+        return $notifiable->tenant_id !== null ? [new SetTenantContext($notifiable->tenant_id)] : [];
     }
 
     public function toMail(User $notifiable): MailMessage

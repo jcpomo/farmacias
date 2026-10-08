@@ -2,18 +2,14 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { toListQuery, type ListParams } from '@/lib/api/list'
 import type { DemoRequest, DemoRequestStatus, Paginated } from '@/lib/api/types'
 import { useApi } from '@/lib/api/useApi'
 
 import type { DemoRequestUpdateInput } from './schemas'
 
-export type DemoRequestListParams = {
-  page: number
-  perPage: number
-  search: string
-  status: DemoRequestStatus | ''
-  sort: string | undefined
-}
+export type DemoRequestFilters = { status: DemoRequestStatus | '' }
+export type DemoRequestListParams = ListParams<DemoRequestFilters>
 
 export const demoRequestKeys = {
   all: ['platform', 'demo-requests'] as const,
@@ -29,13 +25,7 @@ export function useDemoRequests(params: DemoRequestListParams) {
     queryFn: async () =>
       (
         await api.get<Paginated<DemoRequest>>('/platform/demo-requests', {
-          params: {
-            page: params.page,
-            per_page: params.perPage,
-            search: params.search || undefined,
-            'filter[status]': params.status || undefined,
-            sort: params.sort,
-          },
+          params: toListQuery(params),
         })
       ).data,
     placeholderData: keepPreviousData,

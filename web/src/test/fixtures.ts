@@ -1,0 +1,90 @@
+import type { Pharmacy, SessionData, TenantUser } from '@/lib/api/types'
+
+export function makeAccount(overrides: Partial<SessionData> = {}): SessionData {
+  return {
+    user: { id: 1, name: 'Ana', last_name: 'López', email: 'ana@farmacia.com', is_superadmin: false },
+    tenant: { id: 1, name: 'Farmacia Demo', status: 'active' },
+    roles: ['Titular'],
+    permissions: [],
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    billing: {
+      status: 'active',
+      trial_ends_at: null,
+      purge_scheduled_at: null,
+      limits: { pharmacies: 2, centers: 0, users: 5 },
+    },
+    ...overrides,
+  }
+}
+
+export function makePharmacy(overrides: Partial<Pharmacy> = {}): Pharmacy {
+  return {
+    id: 10,
+    name: 'Farmacia Centro',
+    nif: 'B12345678',
+    pharmacy_number: null,
+    address: 'Calle Mayor 1',
+    city: 'Valencia',
+    province: 'Valencia',
+    zip_code: '46001',
+    country: 'España',
+    phone: '960000000',
+    website: null,
+    iban: null,
+    owner_name: 'Ana',
+    owner_last_name: 'López',
+    professional_college: null,
+    collegiate_number: null,
+    owner_phone: null,
+    owner_email: null,
+    order_manager: null,
+    order_manager_phone: null,
+    order_manager_email: null,
+    order_manager_2: null,
+    order_manager_2_phone: null,
+    order_manager_2_email: null,
+    robot_manager: null,
+    robot_manager_phone: null,
+    robot_manager_email: null,
+    robot_manager_2: null,
+    robot_manager_2_phone: null,
+    robot_manager_2_email: null,
+    has_robot: true,
+    has_robot_space: false,
+    robot_space_area: 12.5,
+    num_technicians: 2,
+    num_pharmacists: null,
+    has_spd_experience: false,
+    num_spd_patients: null,
+    current_system: null,
+    pharmacy_systems: ['Nixfarma'],
+    has_center_management_experience: false,
+    users_count: 3,
+    created_at: '2026-10-01T10:00:00Z',
+    updated_at: '2026-10-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function makeUser(overrides: Partial<TenantUser> = {}): TenantUser {
+  return {
+    id: 2,
+    name: 'Luis',
+    last_name: 'Pérez',
+    email: 'luis@farmacia.com',
+    dni: null,
+    phone: null,
+    address: null,
+    city: null,
+    province: null,
+    zip_code: null,
+    role: 'Farmacéutico',
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    active: true,
+    last_login_at: null,
+    avatar_url: null,
+    has_password: true,
+    created_at: '2026-10-01T10:00:00Z',
+    ...overrides,
+  }
+}

@@ -1,12 +1,8 @@
 import type { Path } from 'react-hook-form'
 import { z } from 'zod'
 
-import { es } from '@/i18n/es'
 import type { DemoRequest } from '@/lib/api/types'
-
-const required = (max = 255) => z.string().trim().min(1, es.validation.required).max(max, es.validation.max(max))
-const optional = (max = 255) => z.string().trim().max(max, es.validation.max(max))
-const email = z.string().trim().min(1, es.validation.required).email(es.validation.email)
+import { optionalString as optional, requiredEmail as email, requiredString as required } from '@/lib/forms/fields'
 
 export const tenantUpdateSchema = z.object({
   name: required(),

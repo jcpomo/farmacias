@@ -93,3 +93,14 @@ it('responde 422 si el email llega como array', function () {
     $this->postJson('/api/auth/forgot-password', ['email' => ['x']])
         ->assertStatus(422)->assertJsonValidationErrors('email');
 });
+
+it('crear la contraseña desde la invitación marca que el usuario ya la tiene', function () {
+    $user = makeTenantUser(makeTenant(), role: BaseRole::OWNER, attributes: ['email' => 'invitado@farmacia.com', 'password_set_at' => null]);
+    app(PasswordLinks::class)->sendSetPasswordLink($user);
+    $token = captureToken($user, SetPasswordNotification::class);
+
+    $this->postJson('/api/auth/reset-password', ['token' => $token, 'email' => 'invitado@farmacia.com', 'password' => 'Clave12345', 'password_confirmation' => 'Clave12345', 'type' => 'set'])
+        ->assertOk();
+
+    expect($user->fresh()->hasPassword())->toBeTrue();
+});

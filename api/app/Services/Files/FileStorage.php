@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Files;
+
+use App\Models\File;
+use App\Models\Pharmacy;
+use App\Models\User;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\HeaderUtils;
+use Throwable;
+
+final class FileStorage
+{
+    public const DISK = 'files';
+
+    /**
+     * Los formatos ofimáticos son contenedores zip y finfo puede detectarlos como `application/zip`:
+     * en ese caso se confía en la extensión del cliente, pero solo para estas cuatro.
+     */
+    public const OFFICE_MIMES = [
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'odt' => 'application/vnd.oasis.opendocument.text',
+        'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
+    ];
+
+    public function __construct(private readonly TenantContext $context) {}
+
+    /**
+     * MIME efectivo del archivo subido: el detectado por contenido, o el ofimático si es un zip con extensión ofimática.
+     */
+    public static function detectMime(UploadedFile $upload): string
+    {
+        $mime = (string) $upload->getMimeType();
+
+        return $mime === 'application/zip'
+            ? (self::OFFICE_MIMES[self::clientExtension($upload)] ?? $mime)
+            : $mime;
+    }
+
+    private static function clientExtension(UploadedFile $upload): string
+    {
+        return strtolower(pathinfo($upload->getClientOriginalName(), PATHINFO_EXTENSION));
+    }
+
+    /**
+     * Ruta: tenants/{tenant_id}/{tabla del dueño}/{id del dueño}/{uuid}.{ext}. La extensión sale del contenido, no del nombre.
+     */
+    public function store(Pharmacy|User $owner, UploadedFile $upload, string $category, ?User $uploader): File
+    {
+        $directory = sprintf('tenants/%d/%s/%d', $this->context->id(), $owner->getTable(), $owner->id);
+        $mime = self::detectMime($upload);
+        $extension = array_search($mime, self::OFFICE_MIMES, true) ?: ($upload->guessExtension() ?? 'bin');
+        $name = Str::uuid()->toString().'.'.$extension;
+        $path = $directory.'/'.$name;
+
+        $this->disk()->putFileAs($directory, $upload, $name);
+
+        try {
+            return $owner->files()->create([
+                'category' => $category,
+                'disk' => self::DISK,
+                'path' => $path,
+                'original_name' => self::cleanName($upload->getClientOriginalName()),
+                'mime' => $mime,
+                'size' => (int) $upload->getSize(),
+                'uploaded_by' => $uploader?->id,
+            ]);
+        } catch (Throwable $e) {
+            $this->disk()->delete($path);
+
+            throw $e;
+        }
+    }
+
+    public function delete(File $file): void
+    {
+        $file->delete();
+        $this->disk($file->disk)->delete($file->path);
+    }
+
+    /**
+     * Un único avatar por usuario: guarda el nuevo y después borra los anteriores (filas y ficheros).
+     */
+    public function replaceAvatar(User $user, UploadedFile $upload): File
+    {
+        $previous = $user->files()->where('category', File::CATEGORY_AVATAR)->get();
+        $avatar = $this->store($user, $upload, File::CATEGORY_AVATAR, $user);
+
+        foreach ($previous as $file) {
+            $this->delete($file);
+        }
+
+        return $avatar;
+    }
+
+    public function deleteAvatar(User $user): void
+    {
+        foreach ($user->files()->where('category', File::CATEGORY_AVATAR)->get() as $file) {
+            $this->delete($file);
+        }
+    }
+
+    /**
+     * URL firmada de corta duración: `temporaryUrl` en S3 y ruta firmada de Laravel en local.
+     *
+     * @return array{url: string, expires_at: string}
+     */
+    public function temporaryUrl(File $file): array
+    {
+        $expiresAt = now()->addMinutes((int) config('gesfar.files.url_ttl_minutes'));
+        $url = $this->disk($file->disk)->temporaryUrl($file->path, $expiresAt, [
+            'ResponseContentDisposition' => HeaderUtils::makeDisposition(
+                HeaderUtils::DISPOSITION_INLINE,
+                $file->original_name,
+                self::asciiName($file->original_name),
+            ),
+        ]);
+
+        return ['url' => $url, 'expires_at' => $expiresAt->toIso8601String()];
+    }
+
+    private function disk(string $name = self::DISK): FilesystemAdapter
+    {
+        return Storage::disk($name);
+    }
+
+    private static function cleanName(string $name): string
+    {
+        $name = trim(str_replace(['/', '\\'], '-', $name));
+
+        return Str::limit($name === '' ? 'archivo' : $name, 255, '');
+    }
+
+    private static function asciiName(string $name): string
+    {
+        $ascii = trim(str_replace(['/', '\\', '%'], '-', Str::ascii($name)));
+
+        return $ascii === '' ? 'archivo' : $ascii;
+    }
+}

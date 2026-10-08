@@ -8,6 +8,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
 use App\Services\Purge\CoreTenantPurger;
+use App\Services\Purge\FilesPurger;
 use App\Services\Purge\TenantPurger;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
@@ -16,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password as PasswordRule;
 use Laravel\Cashier\Cashier;
 
 class AppServiceProvider extends ServiceProvider
@@ -30,7 +32,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
-        $this->app->tag([CoreTenantPurger::class], 'gesfar.purgers');
+        $this->app->tag([FilesPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')
             ->giveTagged('gesfar.purgers');
@@ -44,6 +46,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Política única de contraseña: alta, recuperación y cambio desde el perfil.
+        PasswordRule::defaults(fn () => PasswordRule::min(8)->letters()->numbers());
+
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
             ->by(self::loginKey($request->input('email')).'|'.$request->ip()));
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
@@ -54,7 +59,8 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
-        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->count());
+        // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
+        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
     }
 
     private static function loginKey(mixed $email): string

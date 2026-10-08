@@ -2,9 +2,8 @@ import type { Path } from 'react-hook-form'
 import { z } from 'zod'
 
 import { es } from '@/i18n/es'
+import { optionalString as optional, requiredEmail, requiredString as required } from '@/lib/forms/fields'
 
-const required = (max = 255) => z.string().trim().min(1, es.validation.required).max(max, es.validation.max(max))
-const optional = (max = 255) => z.string().trim().max(max, es.validation.max(max))
 const mustAccept = z.boolean().refine(v => v, { message: es.validation.required })
 
 export const signupSchema = z.object({
@@ -14,7 +13,7 @@ export const signupSchema = z.object({
   owner: z.object({
     name: required(),
     last_name: optional(),
-    email: z.string().trim().min(1, es.validation.required).email(es.validation.email),
+    email: requiredEmail,
   }),
   accept_terms: mustAccept,
   accept_privacy: mustAccept,

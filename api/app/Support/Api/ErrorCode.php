@@ -16,6 +16,9 @@ enum ErrorCode: string
     case InvalidCredentials = 'INVALID_CREDENTIALS';
     case LastOwner = 'LAST_OWNER';
     case ResourceInUse = 'RESOURCE_IN_USE';
+    case LastPharmacy = 'LAST_PHARMACY';
+    case UserExistsInactive = 'USER_EXISTS_INACTIVE';
+    case RoleProtected = 'ROLE_PROTECTED';
     case TooManyRequests = 'TOO_MANY_REQUESTS';
     case SubscriptionRequired = 'SUBSCRIPTION_REQUIRED';
     case PlanLimitReached = 'PLAN_LIMIT_REACHED';

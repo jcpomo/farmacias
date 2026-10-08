@@ -90,4 +90,13 @@ describe('TenantsTable', () => {
 
     expect(sortable).toEqual(['name', 'status', 'trial_ends_at', 'created_at'])
   })
+
+  it('filtra por estado de cobro en el servidor y vuelve a la página 1', async () => {
+    render(<TenantsTable />)
+
+    await userEvent.click(screen.getByRole('combobox', { name: new RegExp(`^${es.platform.tenants.billingStatus}`) }))
+    await userEvent.click(screen.getByRole('option', { name: es.billing.status.past_due }))
+
+    expect(lastParams()).toMatchObject({ page: 1, filters: { status: '', billing_status: 'past_due' } })
+  })
 })

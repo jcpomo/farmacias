@@ -1,6 +1,7 @@
 import MockAdapter from 'axios-mock-adapter'
 
 import { createApiClient } from './client'
+import { handleUnauthorized, resetUnauthorized } from './unauthorized'
 
 describe('createApiClient', () => {
   it('llama a onSubscriptionRequired con un 402 SUBSCRIPTION_REQUIRED y token', async () => {
@@ -25,5 +26,37 @@ describe('createApiClient', () => {
     new MockAdapter(anonymous).onGet('/me').reply(401, {})
     await expect(anonymous.get('/me')).rejects.toMatchObject({ status: 401 })
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin token no envía la cabecera Authorization', async () => {
+    const client = createApiClient()
+    new MockAdapter(client).onGet('/x').reply(config => [200, { auth: config.headers?.Authorization ?? null }])
+
+    await expect(client.get('/x')).resolves.toMatchObject({ data: { auth: null } })
+  })
+
+  it('varios 401 a la vez cierran la sesión una sola vez', async () => {
+    resetUnauthorized()
+    const signOut = vi.fn().mockResolvedValue(undefined)
+    const client = createApiClient({ token: 't', onUnauthorized: () => handleUnauthorized(signOut) })
+    new MockAdapter(client).onGet('/me').reply(401, {})
+
+    await Promise.allSettled([client.get('/me'), client.get('/me'), client.get('/me')])
+
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('una petición cancelada no es un error de red ni cierra la sesión', async () => {
+    const onUnauthorized = vi.fn()
+    const client = createApiClient({ token: 't', onUnauthorized })
+    new MockAdapter(client).onGet('/lenta').reply(200, {})
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(client.get('/lenta', { signal: controller.signal })).rejects.toMatchObject({
+      status: 0,
+      code: 'CANCELED',
+    })
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 })

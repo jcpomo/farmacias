@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 beforeEach(function () {
     Route::middleware('api')->prefix('api/_test')->group(function () {
         Route::get('/api-exception', fn () => throw new ApiException(ErrorCode::LastOwner, 'Debe quedar al menos un Titular.', 409));
+        Route::get('/api-exception-errors', fn () => throw new ApiException(ErrorCode::ResourceInUse, 'En uso.', 409, ['user_id' => 5, 'name' => 'Ana']));
         Route::post('/validation', fn (Request $request) => $request->validate(['name' => 'required']));
         Route::get('/model', fn () => User::query()->findOrFail(999999));
         Route::get('/forbidden', fn () => throw new AuthorizationException);
@@ -29,6 +30,14 @@ beforeEach(function () {
         Route::get('/deny-as-not-found', function () {
             Gate::define('test-hidden', fn (?User $user = null) => AuthResponse::denyAsNotFound());
             Gate::authorize('test-hidden');
+        });
+        Route::get('/deny-with-message', function () {
+            Gate::define('test-explained', fn (?User $user = null) => AuthResponse::deny('Solo un Titular puede hacerlo.', ErrorCode::Forbidden->value));
+            Gate::authorize('test-explained');
+        });
+        Route::get('/deny-english', function () {
+            Gate::define('test-english', fn (?User $user = null) => AuthResponse::deny('Internal reason'));
+            Gate::authorize('test-english');
         });
         Route::get('/get-only', fn () => response()->json(['data' => true]));
         Route::get('/throttled', fn () => response()->json(['data' => true]))->middleware('throttle:1,1');
@@ -121,4 +130,16 @@ it('el renderer devuelve la respuesta de una HttpResponseException lanzada fuera
     $response = ApiErrorRenderer::render(new HttpResponseException(response()->json(['data' => 'personalizada'], 202)));
 
     expect($response?->getStatusCode())->toBe(202)->and($response?->getContent())->toBe('{"data":"personalizada"}');
+});
+
+it('devuelve los datos extra de una ApiException en errors', function () {
+    $this->getJson('/api/_test/api-exception-errors')->assertStatus(409)
+        ->assertExactJson(['message' => 'En uso.', 'code' => 'RESOURCE_IN_USE', 'errors' => ['user_id' => 5, 'name' => 'Ana']]);
+});
+
+it('muestra el mensaje de una política que niega con el código FORBIDDEN, y oculta el resto', function () {
+    $this->getJson('/api/_test/deny-with-message')->assertStatus(403)
+        ->assertExactJson(['message' => 'Solo un Titular puede hacerlo.', 'code' => 'FORBIDDEN']);
+    $this->getJson('/api/_test/deny-english')->assertStatus(403)
+        ->assertExactJson(['message' => 'No tienes permiso para realizar esta acción.', 'code' => 'FORBIDDEN']);
 });

@@ -1,12 +1,13 @@
 import 'server-only'
 
 import { getServerSession, type Session } from 'next-auth'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 
 import type { SessionData } from '@/lib/api/types'
 
 import { authOptions } from './options'
+import { hasAny } from './permissions'
 
 /** Sesión válida: con token y cuenta (una sesión revocada llega sin ellos). */
 export type AuthenticatedSession = Session & { accessToken: string; account: SessionData }
@@ -44,4 +45,13 @@ export async function redirectIfAuthenticated(): Promise<void> {
   const session = await getSession()
 
   if (session) redirect(session.account.user.is_superadmin ? '/platform' : '/')
+}
+
+/** Página de cliente que exige un permiso (o cualquiera de una lista). Sin él responde 404, como la API. */
+export async function requireTenantPermission(required: string | readonly string[]): Promise<AuthenticatedSession> {
+  const session = await requireTenantSession()
+
+  if (!hasAny(session.account.permissions, required)) notFound()
+
+  return session
 }

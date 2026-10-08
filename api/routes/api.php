@@ -7,12 +7,23 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\Files\FileController;
+use App\Http\Controllers\Files\PharmacyFileController;
+use App\Http\Controllers\Files\UserFileController;
+use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantBillingController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\SignupController;
+use App\Http\Controllers\RoleController;
+use App\Http\Controllers\UserController;
+use App\Models\Pharmacy;
+use App\Models\Role;
+use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -30,6 +41,39 @@ Route::prefix('auth')->group(function (): void {
 
 Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
+    Route::get('/me', [ProfileController::class, 'show']);
+    Route::put('/me', [ProfileController::class, 'update']);
+    Route::put('/me/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:password');
+    Route::post('/me/avatar', [ProfileController::class, 'storeAvatar']);
+    Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar']);
+
+    Route::get('/pharmacies', [PharmacyController::class, 'index'])->can('viewAny', Pharmacy::class);
+    Route::post('/pharmacies', [PharmacyController::class, 'store'])->can('create', Pharmacy::class);
+    Route::get('/pharmacies/{pharmacy}', [PharmacyController::class, 'show'])->can('view', 'pharmacy');
+    Route::put('/pharmacies/{pharmacy}', [PharmacyController::class, 'update'])->can('update', 'pharmacy');
+    Route::delete('/pharmacies/{pharmacy}', [PharmacyController::class, 'destroy'])->can('delete', 'pharmacy');
+
+    Route::get('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'index'])->can('view', 'pharmacy');
+    Route::post('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'store'])->can('update', 'pharmacy');
+    Route::get('/files/{file}/url', [FileController::class, 'url'])->can('view', 'file');
+    Route::delete('/files/{file}', [FileController::class, 'destroy'])->can('delete', 'file');
+
+    Route::get('/users', [UserController::class, 'index'])->can('viewAny', User::class);
+    Route::post('/users', [UserController::class, 'store'])->can('create', User::class);
+    Route::get('/users/{user}', [UserController::class, 'show'])->can('view', 'user');
+    Route::put('/users/{user}', [UserController::class, 'update'])->can('update', 'user');
+    Route::delete('/users/{user}', [UserController::class, 'destroy'])->can('delete', 'user');
+    Route::post('/users/{user}/activate', [UserController::class, 'activate'])->can('update', 'user');
+    Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->can('update', 'user');
+    Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])->can('update', 'user');
+    Route::get('/users/{user}/files', [UserFileController::class, 'index'])->can('viewFiles', 'user');
+    Route::post('/users/{user}/files', [UserFileController::class, 'store'])->can('update', 'user');
+    Route::get('/roles', [RoleController::class, 'index'])->can('viewAny', Role::class);
+    Route::post('/roles', [RoleController::class, 'store'])->can('create', Role::class);
+    Route::get('/roles/{role}', [RoleController::class, 'show'])->can('view', 'role');
+    Route::put('/roles/{role}', [RoleController::class, 'update'])->can('update', 'role');
+    Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->can('delete', 'role');
+    Route::get('/permissions', PermissionController::class)->can('roles.manage');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
