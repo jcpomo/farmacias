@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\HasFiles;
 use App\Notifications\ResetPasswordNotification;
 use App\Support\Tenancy\TenantContext;
 use Database\Factories\UserFactory;
@@ -26,6 +27,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory;
 
+    use HasFiles;
     use HasRoles;
     use Notifiable;
     use SoftDeletes;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\HasFiles;
 use App\Support\Tenancy\BelongsToTenant;
 use Database\Factories\PharmacyFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +19,7 @@ class Pharmacy extends Model
     /** @use HasFactory<PharmacyFactory> */
     use HasFactory;
 
+    use HasFiles;
     use SoftDeletes;
 
     protected $fillable = [

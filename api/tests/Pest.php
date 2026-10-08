@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Permissions\TenantRoleProvisioner;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\Support\FakeBillingGateway;
 use Tests\TestCase;
 
@@ -59,4 +60,20 @@ function billing(): FakeBillingGateway
 {
     /** @var FakeBillingGateway */
     return app(BillingGateway::class);
+}
+
+/**
+ * Fichero real (no `UploadedFile::fake()`): su MIME se detecta por el contenido, como en producción.
+ */
+function uploadWithContent(string $name, string $content): UploadedFile
+{
+    $path = (string) tempnam(sys_get_temp_dir(), 'gesfar-upload-');
+    file_put_contents($path, $content);
+
+    return new UploadedFile($path, $name, null, null, true);
+}
+
+function pdfUpload(string $name = 'documento.pdf'): UploadedFile
+{
+    return uploadWithContent($name, "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
 }
