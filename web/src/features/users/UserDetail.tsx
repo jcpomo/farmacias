@@ -31,7 +31,8 @@ export function UserDetail({ id }: { id: number }) {
   const { enqueueSnackbar } = useSnackbar()
   const { data: session } = useSession()
   const { can } = usePermissions()
-  const { data: user, isPending, error, refetch } = useUser(id)
+  const [deleted, setDeleted] = useState(false)
+  const { data: user, isPending, error, refetch } = useUser(id, !deleted)
   const action = useUserAction()
   const remove = useDeleteUser(id)
   const [confirming, setConfirming] = useState<Confirming>(null)
@@ -54,7 +55,8 @@ export function UserDetail({ id }: { id: number }) {
       const apiError = toApiError(e)
 
       if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitMessage(apiError.message)
-      else if (apiError.status === 429) enqueueSnackbar(t.resendThrottled, { variant: 'error' })
+      else if (kind === 'resend-invite' && apiError.status === 429)
+        enqueueSnackbar(t.resendThrottled, { variant: 'error' })
       else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(null)
@@ -64,8 +66,9 @@ export function UserDetail({ id }: { id: number }) {
   const onDelete = async () => {
     try {
       await remove.mutateAsync()
-      enqueueSnackbar(t.deleted, { variant: 'success' })
+      setDeleted(true)
       router.push('/usuarios')
+      enqueueSnackbar(t.deleted, { variant: 'success' })
     } catch (e) {
       enqueueSnackbar(toApiError(e).message, { variant: 'error' })
     } finally {

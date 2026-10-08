@@ -28,12 +28,14 @@ export function useUsers(params: UserListParams) {
   })
 }
 
-export function useUser(id: number) {
+/** `enabled` se desactiva al borrar la ficha para que no se vuelva a pedir un usuario que ya no existe. */
+export function useUser(id: number, enabled = true) {
   const api = useApi()
 
   return useQuery({
     queryKey: userKeys.detail(id),
     queryFn: async () => (await api.get<{ data: TenantUser }>(`/users/${id}`)).data.data,
+    enabled,
   })
 }
 
@@ -80,6 +82,8 @@ export function useUserAction() {
     onSuccess: (user, { id }) => {
       if (user) queryClient.setQueryData(userKeys.detail(id), user)
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
+      // El listado de farmacias muestra cuántos usuarios activos tiene cada una.
+      if (user) void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
     },
   })
 }
@@ -93,7 +97,7 @@ export function useDeleteUser(id: number) {
       await api.delete(`/users/${id}`)
     },
     onSuccess: () => {
-      queryClient.removeQueries({ queryKey: userKeys.detail(id) })
+      // No se elimina la query de la ficha: seguiría montada y volvería a pedir un usuario que ya no existe.
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
     },
