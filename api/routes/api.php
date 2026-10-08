@@ -10,6 +10,7 @@ use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
+use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantBillingController;
@@ -17,8 +18,10 @@ use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\SignupController;
+use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use App\Models\Pharmacy;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -59,6 +62,12 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])->can('update', 'user');
     Route::get('/users/{user}/files', [UserFileController::class, 'index'])->can('viewFiles', 'user');
     Route::post('/users/{user}/files', [UserFileController::class, 'store'])->can('update', 'user');
+    Route::get('/roles', [RoleController::class, 'index'])->can('viewAny', Role::class);
+    Route::post('/roles', [RoleController::class, 'store'])->can('create', Role::class);
+    Route::get('/roles/{role}', [RoleController::class, 'show'])->can('view', 'role');
+    Route::put('/roles/{role}', [RoleController::class, 'update'])->can('update', 'role');
+    Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->can('delete', 'role');
+    Route::get('/permissions', PermissionController::class)->can('roles.manage');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
