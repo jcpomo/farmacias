@@ -66,3 +66,5 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 - Web: en el Autocomplete de sistemas de la farmacia se pierde lo escrito si no se pulsa Enter antes de guardar (`autoSelect` o confirmar en `onBlur`).
 - Web: `PermissionMatrix` deduce las restricciones por el nombre en vez de usar `permission.restriction` de la API.
 - Web: `num_*` de la farmacia hasta 65535 también en el navegador (hoy lo valida la API).
+- Web: en «Mi perfil», el aviso «Para cambiar tu email, pide al titular» no tiene sentido para el propio Titular (ofrecerle cambiarlo o otro texto).
+- Web: el título de la pestaña de la ficha de rol es genérico («Roles»); usar el nombre del rol.
