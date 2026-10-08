@@ -16,7 +16,9 @@ use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\SignupController;
+use App\Http\Controllers\UserController;
 use App\Models\Pharmacy;
+use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -45,6 +47,10 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'store'])->can('update', 'pharmacy');
     Route::get('/files/{file}/url', [FileController::class, 'url'])->can('view', 'file');
     Route::delete('/files/{file}', [FileController::class, 'destroy'])->can('delete', 'file');
+
+    Route::get('/users', [UserController::class, 'index'])->can('viewAny', User::class);
+    Route::post('/users', [UserController::class, 'store'])->can('create', User::class);
+    Route::get('/users/{user}', [UserController::class, 'show'])->can('view', 'user');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources;
+
+use App\Models\Pharmacy;
+use App\Models\User;
+use App\Services\Files\FileStorage;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * @mixin User
+ */
+class UserResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $avatar = $this->avatar;
+
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'last_name' => $this->last_name,
+            'email' => $this->email,
+            'dni' => $this->dni,
+            'phone' => $this->phone,
+            'address' => $this->address,
+            'city' => $this->city,
+            'province' => $this->province,
+            'zip_code' => $this->zip_code,
+            'active' => (bool) $this->active,
+            'role' => $this->getRoleNames()->first(),
+            'pharmacies' => $this->pharmacies->map(fn (Pharmacy $p): array => ['id' => $p->id, 'name' => $p->name])->values()->all(),
+            'last_login_at' => $this->last_login_at?->toIso8601String(),
+            'avatar_url' => $avatar === null ? null : app(FileStorage::class)->temporaryUrl($avatar)['url'],
+            'has_password' => $this->hasPassword(),
+            'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+}

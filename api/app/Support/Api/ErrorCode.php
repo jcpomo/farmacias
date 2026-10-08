@@ -17,6 +17,7 @@ enum ErrorCode: string
     case LastOwner = 'LAST_OWNER';
     case ResourceInUse = 'RESOURCE_IN_USE';
     case LastPharmacy = 'LAST_PHARMACY';
+    case UserExistsInactive = 'USER_EXISTS_INACTIVE';
     case TooManyRequests = 'TOO_MANY_REQUESTS';
     case SubscriptionRequired = 'SUBSCRIPTION_REQUIRED';
     case PlanLimitReached = 'PLAN_LIMIT_REACHED';

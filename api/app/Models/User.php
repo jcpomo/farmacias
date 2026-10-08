@@ -27,6 +27,7 @@ use Spatie\Permission\Traits\HasRoles;
 
 /**
  * @property Carbon|null $password_set_at
+ * @property Carbon|null $last_login_at
  */
 class User extends Authenticatable
 {
