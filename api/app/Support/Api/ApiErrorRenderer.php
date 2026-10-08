@@ -21,7 +21,7 @@ final class ApiErrorRenderer
     {
         return match (true) {
             $e instanceof HttpResponseException => $e->getResponse(),
-            $e instanceof ApiException => self::json($e->getMessage(), $e->errorCode, $e->status),
+            $e instanceof ApiException => self::json($e->getMessage(), $e->errorCode, $e->status, $e->errors),
             $e instanceof ValidationException => self::json('Los datos enviados no son válidos.', ErrorCode::ValidationFailed, 422, $e->errors()),
             $e instanceof AuthenticationException => self::forStatus(401),
             $e instanceof AuthorizationException => self::forStatus($e->hasStatus() ? (int) $e->status() : 403),
@@ -49,7 +49,7 @@ final class ApiErrorRenderer
     }
 
     /**
-     * @param  array<string, array<int, string>>|null  $errors
+     * @param  array<string, mixed>|null  $errors
      */
     private static function json(string $message, ErrorCode $code, int $status, ?array $errors = null): JsonResponse
     {

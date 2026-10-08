@@ -9,10 +9,14 @@ use RuntimeException;
 
 class ApiException extends RuntimeException
 {
+    /**
+     * @param  array<string, mixed>|null  $errors  datos extra que el renderer devuelve en `errors` (por ejemplo `{user_id, name}`)
+     */
     public function __construct(
         public readonly ErrorCode $errorCode,
         string $message,
         public readonly int $status = 400,
+        public readonly ?array $errors = null,
     ) {
         parent::__construct($message);
     }

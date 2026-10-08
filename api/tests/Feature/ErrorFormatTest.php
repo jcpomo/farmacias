@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 beforeEach(function () {
     Route::middleware('api')->prefix('api/_test')->group(function () {
         Route::get('/api-exception', fn () => throw new ApiException(ErrorCode::LastOwner, 'Debe quedar al menos un Titular.', 409));
+        Route::get('/api-exception-errors', fn () => throw new ApiException(ErrorCode::ResourceInUse, 'En uso.', 409, ['user_id' => 5, 'name' => 'Ana']));
         Route::post('/validation', fn (Request $request) => $request->validate(['name' => 'required']));
         Route::get('/model', fn () => User::query()->findOrFail(999999));
         Route::get('/forbidden', fn () => throw new AuthorizationException);
@@ -121,4 +122,9 @@ it('el renderer devuelve la respuesta de una HttpResponseException lanzada fuera
     $response = ApiErrorRenderer::render(new HttpResponseException(response()->json(['data' => 'personalizada'], 202)));
 
     expect($response?->getStatusCode())->toBe(202)->and($response?->getContent())->toBe('{"data":"personalizada"}');
+});
+
+it('devuelve los datos extra de una ApiException en errors', function () {
+    $this->getJson('/api/_test/api-exception-errors')->assertStatus(409)
+        ->assertExactJson(['message' => 'En uso.', 'code' => 'RESOURCE_IN_USE', 'errors' => ['user_id' => 5, 'name' => 'Ana']]);
 });
