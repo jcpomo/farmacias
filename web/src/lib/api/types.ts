@@ -197,3 +197,16 @@ export type PermissionModule = {
   /** `restriction` es `true` en los permisos `*_assigned_only` («Solo asignados»). */
   permissions: { name: string; label: string; restriction: boolean }[]
 }
+
+export type ProfilePayload = {
+  name: string
+  last_name: string | null
+  dni: string | null
+  phone: string | null
+  address: string | null
+  city: string | null
+  province: string | null
+  zip_code: string | null
+}
+
+export type PasswordChangePayload = { current_password: string; password: string; password_confirmation: string }
