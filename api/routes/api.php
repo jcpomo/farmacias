@@ -7,12 +7,14 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantBillingController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\SignupController;
+use App\Models\Pharmacy;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
@@ -30,6 +32,12 @@ Route::prefix('auth')->group(function (): void {
 
 Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);
+
+    Route::get('/pharmacies', [PharmacyController::class, 'index'])->can('viewAny', Pharmacy::class);
+    Route::post('/pharmacies', [PharmacyController::class, 'store'])->can('create', Pharmacy::class);
+    Route::get('/pharmacies/{pharmacy}', [PharmacyController::class, 'show'])->can('view', 'pharmacy');
+    Route::put('/pharmacies/{pharmacy}', [PharmacyController::class, 'update'])->can('update', 'pharmacy');
+    Route::delete('/pharmacies/{pharmacy}', [PharmacyController::class, 'destroy'])->can('delete', 'pharmacy');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

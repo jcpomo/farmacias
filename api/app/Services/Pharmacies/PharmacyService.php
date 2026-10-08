@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Pharmacies;
+
+use App\Exceptions\ApiException;
+use App\Models\Pharmacy;
+use App\Models\User;
+use App\Support\Api\ErrorCode;
+use App\Support\Billing\PlanLimits;
+use App\Support\Tenancy\TenantLock;
+use Illuminate\Support\Facades\DB;
+
+final class PharmacyService
+{
+    public function __construct(
+        private readonly TenantLock $lock,
+        private readonly PlanLimits $limits,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function create(array $data, User $actor): Pharmacy
+    {
+        return DB::transaction(function () use ($data, $actor): Pharmacy {
+            $this->limits->assertCanAdd($this->lock->acquire(), 'pharmacies');
+
+            $pharmacy = Pharmacy::query()->create($data);
+
+            // Si no, crearía una farmacia que luego no podría ver.
+            if (! $actor->hasAllPharmacies()) {
+                $pharmacy->users()->attach($actor->id);
+            }
+
+            return $pharmacy->refresh();
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Pharmacy $pharmacy, array $data): Pharmacy
+    {
+        $pharmacy->update($data);
+
+        return $pharmacy->refresh();
+    }
+
+    public function delete(Pharmacy $pharmacy): void
+    {
+        DB::transaction(function () use ($pharmacy): void {
+            $this->lock->acquire();
+
+            if (Pharmacy::query()->count() <= 1) {
+                throw new ApiException(ErrorCode::LastPharmacy, 'No se puede eliminar la única farmacia de la cuenta.', 422);
+            }
+
+            $pharmacy->users()->detach();
+            $pharmacy->delete();
+        });
+    }
+}

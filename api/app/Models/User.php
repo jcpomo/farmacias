@@ -73,6 +73,11 @@ class User extends Authenticatable
         return $this->belongsToMany(Pharmacy::class)->withTimestamps();
     }
 
+    public function hasAllPharmacies(): bool
+    {
+        return $this->checkPermissionTo('pharmacies.access_all');
+    }
+
     /**
      * @param  Builder<User>  $query
      */
