@@ -56,4 +56,23 @@ describe('esquema de farmacia', () => {
     })
     expect(pharmacySchema.safeParse(form).success).toBe(true)
   })
+
+  it('limita los sistemas a 20 y cada uno a 100 caracteres, con mensajes en español', () => {
+    const tooMany = pharmacySchema.safeParse({
+      ...emptyPharmacy,
+      name: 'Farmacia Norte',
+      pharmacy_systems: Array.from({ length: 21 }, (_, i) => `Sistema ${i}`),
+    })
+    const tooLong = pharmacySchema.safeParse({
+      ...emptyPharmacy,
+      name: 'Farmacia Norte',
+      pharmacy_systems: ['x'.repeat(101)],
+    })
+
+    expect(tooMany.error?.issues[0]).toMatchObject({ path: ['pharmacy_systems'], message: es.validation.maxItems(20) })
+    expect(tooLong.error?.issues[0]).toMatchObject({
+      path: ['pharmacy_systems', 0],
+      message: es.validation.itemMax(100),
+    })
+  })
 })

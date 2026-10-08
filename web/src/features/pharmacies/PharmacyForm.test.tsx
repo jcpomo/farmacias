@@ -76,6 +76,17 @@ describe('PharmacyForm', () => {
     expect(await screen.findByText('Este NIF ya existe en tu cuenta.')).toBeInTheDocument()
   })
 
+  it('un sistema demasiado largo muestra el error en el campo y no envía', async () => {
+    render(
+      <PharmacyForm defaultValues={{ ...emptyPharmacy, name: 'Farmacia Norte', pharmacy_systems: ['x'.repeat(101)] }} />
+    )
+
+    await submit()
+
+    expect(await screen.findByText(es.validation.itemMax(100))).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('si la API responde que se ha llegado al límite, enlaza a Mi suscripción', async () => {
     create.mockRejectedValue(
       new ApiError(

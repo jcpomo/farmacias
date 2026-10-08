@@ -111,6 +111,21 @@ describe('PharmacyDetail', () => {
     expect(screen.getByText('users:10')).toBeInTheDocument()
   })
 
+  it('cada pestaña controla su panel (aria-controls y tabpanel)', async () => {
+    render(<PharmacyDetail id={10} />)
+
+    const check = (name: string) => {
+      const tab = screen.getByRole('tab', { name })
+      const panel = screen.getByRole('tabpanel')
+      expect(tab).toHaveAttribute('aria-controls', panel.id)
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id)
+    }
+
+    check(t.tabs.summary)
+    await userEvent.click(screen.getByRole('tab', { name: t.tabs.documents }))
+    check(t.tabs.documents)
+  })
+
   it('sin users.view no hay pestaña Usuarios', () => {
     render(<PharmacyDetail id={10} />)
 

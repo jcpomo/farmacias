@@ -52,8 +52,8 @@ export const pharmacySchema = z.object({
   num_spd_patients: integerString,
   current_system: optionalString(),
   pharmacy_systems: z
-    .array(z.string().trim().min(1).max(100, es.validation.max(100)))
-    .max(20)
+    .array(z.string().trim().min(1, es.validation.required).max(100, es.validation.itemMax(100)))
+    .max(20, es.validation.maxItems(20))
     .transform(items => [...new Set(items)]),
   has_center_management_experience: z.boolean(),
 })

@@ -155,6 +155,20 @@ describe('UserForm', () => {
     expect(update).toHaveBeenCalled()
   })
 
+  it('si el email ya está en uso (422) lo muestra en el campo', async () => {
+    create.mockRejectedValue(
+      new ApiError(422, 'VALIDATION_FAILED', 'Datos no válidos.', { email: ['Este email ya está en uso.'] })
+    )
+    render(<UserForm />)
+
+    await fillRequired()
+    await submit()
+
+    expect(await screen.findByText('Este email ya está en uso.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: t.fields.email })).toHaveAttribute('aria-invalid', 'true')
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('sin plazas de trabajadores muestra el aviso con el enlace a Mi suscripción', async () => {
     create.mockRejectedValue(
       new ApiError(

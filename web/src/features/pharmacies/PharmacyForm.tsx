@@ -71,7 +71,12 @@ export function PharmacyForm({ defaultValues, pharmacyId }: Props) {
     }
   })
 
-  const systemsError = fieldError(formState.errors, 'pharmacy_systems')
+  // El error puede ser de la lista (`max(20)`) o de un elemento (`pharmacy_systems.N`): se muestra el primero.
+  const systemsError =
+    fieldError(formState.errors, 'pharmacy_systems') ??
+    Object.keys(formState.errors.pharmacy_systems ?? {})
+      .map(index => fieldError(formState.errors, `pharmacy_systems.${index}`))
+      .find(message => message !== undefined)
 
   return (
     <Stack component="form" spacing={3} onSubmit={onSubmit} noValidate>

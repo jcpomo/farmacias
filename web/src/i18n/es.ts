@@ -54,6 +54,8 @@ export const es = {
     required: 'Este campo es obligatorio.',
     email: 'Introduce un email válido.',
     max: (n: number) => `Máximo ${n} caracteres.`,
+    maxItems: (n: number) => `Máximo ${n} elementos.`,
+    itemMax: (n: number) => `Cada elemento admite como máximo ${n} caracteres.`,
     integer: 'Introduce un número entero.',
     decimal: 'Introduce un número con 2 decimales como máximo.',
     passwordRules: 'La contraseña debe tener al menos 8 caracteres, con letras y números.',
