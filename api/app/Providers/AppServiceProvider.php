@@ -8,6 +8,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
 use App\Services\Purge\CoreTenantPurger;
+use App\Services\Purge\FilesPurger;
 use App\Services\Purge\TenantPurger;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
@@ -30,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
-        $this->app->tag([CoreTenantPurger::class], 'gesfar.purgers');
+        $this->app->tag([FilesPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')
             ->giveTagged('gesfar.purgers');

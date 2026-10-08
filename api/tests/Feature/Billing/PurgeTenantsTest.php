@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
 use App\Exceptions\TenantHasLiveSubscription;
+use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\TenantConsent;
 use App\Models\User;
+use App\Services\Files\FileStorage;
 use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
 use App\Support\Permissions\BaseRole;
@@ -33,7 +35,8 @@ function fullTenant(array $attributes = []): Tenant
     $email = $owner->email;
     DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
     DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
-    Storage::disk('local')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
+    Storage::disk('files')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
+    inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
 
     return $tenant;
 }
@@ -47,7 +50,7 @@ function tablesWith(string $column): array
 }
 
 it('borra todos los datos del cliente vencido y deja intactos los demás', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $victim = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     $other = fullTenant();
     $victimId = $victim->id;
@@ -66,12 +69,13 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('subscriptions'))->toBe(1)
+        ->and($survivor('files'))->toBe(1)
         ->and(DB::table('pharmacy_user')->count())->toBe(1)
         ->and(DB::table('password_reset_tokens')->count())->toBe(1)
         ->and(DB::table('password_set_tokens')->count())->toBe(1);
     expect(DB::table('personal_access_tokens')->count())->toBe(1)
-        ->and(Storage::disk('local')->exists("tenants/{$victimId}"))->toBeFalse()
-        ->and(Storage::disk('local')->exists("tenants/{$other->id}/documentos/a.pdf"))->toBeTrue()
+        ->and(Storage::disk('files')->exists("tenants/{$victimId}"))->toBeFalse()
+        ->and(Storage::disk('files')->exists("tenants/{$other->id}/documentos/a.pdf"))->toBeTrue()
         ->and(User::query()->where('tenant_id', $other->id)->count())->toBe(1)
         ->and(Role::query()->where('team_id', $other->id)->count())->toBe(4)
         ->and(billing()->preparedTenants)->toBe([$victimId])
@@ -79,7 +83,7 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
 });
 
 it('no borra cuentas cuyo borrado aún no ha llegado ni cuentas no caducadas', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->addDay()]);
     fullTenant(['billing_status' => 'active', 'purge_scheduled_at' => now()->subDay()]);
 
@@ -89,7 +93,7 @@ it('no borra cuentas cuyo borrado aún no ha llegado ni cuentas no caducadas', f
 });
 
 it('si Stripe falla no borra nada para no seguir cobrando a una cuenta sin datos', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     app()->instance(BillingGateway::class, new class extends FakeBillingGateway
     {
@@ -105,7 +109,7 @@ it('si Stripe falla no borra nada para no seguir cobrando a una cuenta sin datos
 });
 
 it('no borra si el cliente se reactivó tras cargarlo el comando', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     $stale = Tenant::query()->findOrFail($tenant->id);
     DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'active', 'purge_scheduled_at' => null]);
@@ -113,12 +117,12 @@ it('no borra si el cliente se reactivó tras cargarlo el comando', function () {
     expect(app(TenantPurger::class)->purge($stale))->toBe(PurgeResult::StateChanged)
         ->and(Tenant::query()->find($tenant->id))->not->toBeNull()
         ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
-        ->and(Storage::disk('local')->exists("tenants/{$tenant->id}/documentos/a.pdf"))->toBeTrue()
+        ->and(Storage::disk('files')->exists("tenants/{$tenant->id}/documentos/a.pdf"))->toBeTrue()
         ->and(PlatformEvent::query()->count())->toBe(0);
 });
 
 it('no borra ni cancela si Stripe tiene una suscripción viva', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     Exceptions::fake();
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     billing()->liveSubscriptionsInStripe = 1;
@@ -131,7 +135,7 @@ it('no borra ni cancela si Stripe tiene una suscripción viva', function () {
 });
 
 it('borra un cliente sin stripe_id sin llamar a la pasarela', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     DB::table('tenants')->where('id', $tenant->id)->update(['stripe_id' => null]);
 
@@ -141,7 +145,7 @@ it('borra un cliente sin stripe_id sin llamar a la pasarela', function () {
 });
 
 it('no borra si se pospuso el borrado tras cargar el cliente', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     $stale = Tenant::query()->findOrFail($tenant->id);
     DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'expired', 'purge_scheduled_at' => now()->addDays(30)]);
@@ -152,7 +156,7 @@ it('no borra si se pospuso el borrado tras cargar el cliente', function () {
 });
 
 it('no borra un cliente activo aunque tenga fecha de borrado pasada', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
     $stale = Tenant::query()->findOrFail($tenant->id);
     DB::table('tenants')->where('id', $tenant->id)->update(['billing_status' => 'active', 'purge_scheduled_at' => now()->subDay()]);
@@ -162,7 +166,7 @@ it('no borra un cliente activo aunque tenga fecha de borrado pasada', function (
 });
 
 it('force omite solo la fecha: borra un caducado con fecha futura', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->addDays(10)]);
 
     expect(app(TenantPurger::class)->purge($tenant, force: true))->toBe(PurgeResult::Purged)
@@ -170,7 +174,7 @@ it('force omite solo la fecha: borra un caducado con fecha futura', function () 
 });
 
 it('force no borra un cliente activo', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'active']);
 
     expect(app(TenantPurger::class)->purge($tenant, force: true))->toBe(PurgeResult::StateChanged)
@@ -178,7 +182,7 @@ it('force no borra un cliente activo', function () {
 });
 
 it('al borrar caduca en Stripe los Checkouts abiertos del cliente a través de la pasarela', function () {
-    Storage::fake('local');
+    Storage::fake('files');
     $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
 
     expect(app(TenantPurger::class)->purge($tenant))->toBe(PurgeResult::Purged)
