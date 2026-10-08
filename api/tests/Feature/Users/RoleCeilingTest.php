@@ -116,3 +116,22 @@ it('un Titular asigna cualquier rol y gestiona a cualquier usuario', function ()
     $this->putJson("/api/users/{$s['admin']->id}", ceilingPayload($s['admin'], 'Administración', $s['pharmacy'], ['email' => 'admin@farmacia.es']))->assertOk();
     $this->postJson("/api/users/{$s['admin']->id}/deactivate")->assertOk();
 });
+
+it('GET /roles marca como asignables solo los roles que quien pide puede asignar', function () {
+    $s = ceilingScenario();
+    $assignable = function (): array {
+        return collect($this->getJson('/api/roles')->assertOk()->json('data'))->pluck('assignable', 'name')->all();
+    };
+
+    Sanctum::actingAs($s['manager']);
+    expect($assignable())->toMatchArray([
+        BaseRole::OWNER => false,
+        'Administración' => false,
+        BaseRole::PHARMACIST => false,
+        'Encargado' => true,
+        'Ayudante' => true,
+    ]);
+
+    Sanctum::actingAs($s['owner']);
+    expect(array_unique(array_values($assignable())))->toBe([true]);
+});

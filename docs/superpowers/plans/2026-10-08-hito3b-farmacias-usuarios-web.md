@@ -57,7 +57,7 @@ Sale de la spec §3 y está contrastado con la sección «Contrato de la API par
 | | `POST /users/{id}/activate`, `POST /users/{id}/deactivate` | 200 `{data: TenantUser}`; activar: 422 `PLAN_LIMIT_REACHED`; desactivar: 422 si es uno mismo y 422 `LAST_OWNER` |
 | | `POST /users/{id}/resend-invite` | 200 `{data: {message}}` (la web ignora el cuerpo); 422 si ya tiene contraseña o está desactivado; 429 `TOO_MANY_REQUESTS` (más de 3 por hora) |
 | | `DELETE /users/{id}` | 204; 422 si es uno mismo; 422 `LAST_OWNER` |
-| Roles | `GET /roles` | `{data: Role[]}` con el Titular primero y el resto por nombre, **sin paginar**; sin la clave `permissions` si quien pide no tiene `roles.manage` |
+| Roles | `GET /roles` | `{data: Role[]}` con el Titular primero y el resto por nombre, **sin paginar**; sin la clave `permissions` si quien pide no tiene `roles.manage`; `assignable` dice si quien pide puede dar ese rol a un usuario (rol Titular y techo de privilegios) |
 | | `GET /roles/{id}` | `{data: Role}` con `permissions` (el Titular, con todas) |
 | | `POST /roles`, `PUT /roles/{id}` con `{name, permissions: string[]}` | `{data: Role}`; 403 `ROLE_PROTECTED` |
 | | `DELETE /roles/{id}` | 204; 409 `RESOURCE_IN_USE` |
@@ -77,7 +77,7 @@ Tipos (se crean en `src/lib/api/types.ts` en las tareas indicadas):
 type StoredFile = { id: number; category: 'document' | 'avatar'; original_name: string; mime: string; size: number; uploaded_by: { id: number; name: string } | null; created_at: string }
 type Pharmacy = { id; name; nif; pharmacy_number; address; city; province; zip_code; country; phone; website; iban; owner_name; owner_last_name; professional_college; collegiate_number; owner_phone; owner_email; order_manager(_2)(_phone|_email); robot_manager(_2)(_phone|_email); has_robot; has_robot_space; robot_space_area: number | null; num_technicians; num_pharmacists; has_spd_experience; num_spd_patients; current_system; pharmacy_systems: string[]; has_center_management_experience; users_count: number; created_at; updated_at }
 type TenantUser = { id; name; last_name; email; dni; phone; address; city; province; zip_code; role: string | null; pharmacies: { id: number; name: string }[]; active: boolean; last_login_at: string | null; avatar_url: string | null; has_password: boolean; created_at: string }
-type Role = { id: number; name: string; protected: boolean; users_count: number; permissions?: string[] }
+type Role = { id: number; name: string; protected: boolean; users_count: number; assignable: boolean; permissions?: string[] }
 type PermissionModule = { module: string; label: string; permissions: { name: string; label: string; restriction: boolean }[] }
 ```
 
@@ -3582,7 +3582,7 @@ let account: SessionData = makeAccount()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account }, update: vi.fn() }) }))
 vi.mock('@/features/roles/api', () => ({
-  useRoles: () => ({ data: [{ id: 2, name: 'Farmacéutico', protected: false, users_count: 1 }] }),
+  useRoles: () => ({ data: [{ id: 2, name: 'Farmacéutico', protected: false, users_count: 1, assignable: true }] }),
 }))
 vi.mock('./api', () => ({ useUsers: (params: UserListParams) => useUsers(params) }))
 
@@ -3674,8 +3674,9 @@ vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar }) }))
 vi.mock('@/features/roles/api', () => ({
   useRoles: () => ({
     data: [
-      { id: 1, name: 'Titular', protected: true, users_count: 1 },
-      { id: 2, name: 'Farmacéutico', protected: false, users_count: 0 },
+      { id: 1, name: 'Titular', protected: true, users_count: 1, assignable: false },
+      { id: 2, name: 'Farmacéutico', protected: false, users_count: 0, assignable: true },
+      { id: 3, name: 'Administración', protected: false, users_count: 1, assignable: false },
     ],
   }),
 }))
@@ -3757,7 +3758,7 @@ describe('UserForm', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('solo el Titular puede asignar el rol Titular', async () => {
+  it('solo ofrece los roles que la API marca como asignables', async () => {
     account = makeAccount({ roles: ['Farmacéutico'], permissions: ['users.create', 'pharmacies.access_all'] })
     render(<UserForm />)
 
@@ -3765,6 +3766,7 @@ describe('UserForm', () => {
 
     expect(screen.getByRole('option', { name: 'Farmacéutico' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Titular' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Administración' })).not.toBeInTheDocument()
   })
 
   it('nadie cambia su propio rol', () => {
@@ -3972,6 +3974,8 @@ export type Role = {
   name: string
   protected: boolean
   users_count: number
+  /** Si quien pide puede dar este rol a un usuario (rol Titular y techo de privilegios de la API). */
+  assignable: boolean
   /** Ausente si quien pide no tiene `roles.manage`. */
   permissions?: string[]
 }
@@ -4403,7 +4407,6 @@ import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
 import { applyFieldErrors } from '@/lib/api/fieldErrors'
 import type { TenantUser } from '@/lib/api/types'
-import { OWNER_ROLE } from '@/lib/auth/roles'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { useCreateUser, useUpdateUser } from './api'
@@ -4449,15 +4452,15 @@ export function UserForm({ user }: { user?: TenantUser }) {
   const requirePharmacy = !can('pharmacies.access_all')
   const schema = useMemo(() => buildUserSchema({ requirePharmacy }), [requirePharmacy])
   const isSelf = user !== undefined && user.id === account?.user.id
-  const isOwner = account?.roles.includes(OWNER_ROLE) ?? false
 
   const { register, control, handleSubmit, formState, setError } = useForm<UserInput>({
     resolver: zodResolver(schema),
     defaultValues: user ? userToForm(user) : emptyUser,
   })
 
-  // El rol Titular solo lo asigna un Titular (spec §3.2); se deja visible si ya es el rol del usuario editado.
-  const roleOptions = (roles.data ?? []).filter(role => role.name !== OWNER_ROLE || isOwner || role.name === user?.role)
+  // Solo los roles que la API deja asignar (rol Titular y techo de privilegios, spec §3.2); el rol actual del usuario
+  // editado se deja visible aunque no sea asignable, para que el campo muestre su valor.
+  const roleOptions = (roles.data ?? []).filter(role => role.assignable || role.name === user?.role)
   // Las farmacias asignables son las de la sesión (todas con access_all; si no, las propias). La API solo devuelve
   // las del usuario que ve quien consulta y conserva las demás al guardar; si la sesión está desfasada y llega una
   // que no está en ella, se muestra desactivada y se reenvía (la API acepta las que el usuario ya tenía).
@@ -5541,8 +5544,8 @@ describe('RolesTable', () => {
   it('lista los roles con su número de usuarios y un candado en el protegido', () => {
     useRoles.mockReturnValue({
       data: [
-        { id: 1, name: 'Titular', protected: true, users_count: 1 },
-        { id: 2, name: 'Técnico', protected: false, users_count: 4 },
+        { id: 1, name: 'Titular', protected: true, users_count: 1, assignable: true },
+        { id: 2, name: 'Técnico', protected: false, users_count: 4, assignable: true },
       ],
       isPending: false,
       isError: false,
@@ -5621,6 +5624,7 @@ const pharmacist: Role = {
   name: 'Farmacéutico',
   protected: false,
   users_count: 3,
+  assignable: true,
   permissions: ['pharmacies.view'],
 }
 const submit = () => userEvent.click(screen.getByRole('button', { name: es.common.save }))
@@ -5639,6 +5643,7 @@ describe('RoleForm', () => {
           name: 'Titular',
           protected: true,
           users_count: 1,
+          assignable: true,
           permissions: ['pharmacies.view', 'pharmacies.create'],
         }}
       />

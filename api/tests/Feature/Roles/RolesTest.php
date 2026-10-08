@@ -50,6 +50,7 @@ it('lista los roles con el Titular primero, sus usuarios y sus permisos', functi
             'name' => 'Repartidor',
             'protected' => false,
             'users_count' => 0,
+            'assignable' => true,
             'permissions' => ['shipments.view'],
         ]);
 });
@@ -60,7 +61,7 @@ it('con users.create o users.update se listan los roles sin la matriz de permiso
 
     $first = $this->getJson('/api/roles')->assertOk()->json('data.0');
 
-    expect($first)->toHaveKeys(['id', 'name', 'protected', 'users_count'])
+    expect($first)->toHaveKeys(['id', 'name', 'protected', 'users_count', 'assignable'])
         ->and($first)->not->toHaveKey('permissions');
     $this->getJson("/api/roles/{$s['custom']->id}")->assertForbidden();
 });

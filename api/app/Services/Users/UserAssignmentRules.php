@@ -31,7 +31,7 @@ final class UserAssignmentRules
             throw ApiException::forbidden('Solo un Titular puede asignar o quitar el rol Titular.');
         }
 
-        if (! RoleCeiling::allows($actor, $role)) {
+        if (! RoleCeiling::canAssign($actor, $role)) {
             throw ApiException::forbidden('No puedes asignar un rol con permisos que tú no tienes.');
         }
     }

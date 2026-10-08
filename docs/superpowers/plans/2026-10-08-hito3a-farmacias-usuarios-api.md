@@ -107,7 +107,7 @@ Todas las rutas cuelgan de `/api`, exigen `Authorization: Bearer {token}` y usan
 | `POST /users/{id}/files` | `users.update` y visible | multipart, campo `file` | 201 `{data: File}` | 403, 404, 422 |
 | `GET /files/{id}/url` | Policy de la ficha dueña | — | 200 `{data: {url, expires_at}}` | 403, 404 |
 | `DELETE /files/{id}` | Policy de la ficha dueña (los avatares solo se borran desde el perfil) | — | 204 | 403, 404 |
-| `GET /roles` | `roles.manage`, `users.create` o `users.update` | — | 200 `{data: Role[]}` (sin paginar; Titular primero y el resto por nombre). Sin `roles.manage` no viene la clave `permissions` | 403 |
+| `GET /roles` | `roles.manage`, `users.create` o `users.update` | — | 200 `{data: Role[]}` (sin paginar; Titular primero y el resto por nombre). Sin `roles.manage` no viene la clave `permissions`. Cada rol trae `assignable` (techo de privilegios, revisión final F5) | 403 |
 | `POST /roles` | `roles.manage` | `{name, permissions: string[]}` | 201 `{data: Role}` | 403, 422 |
 | `GET /roles/{id}` | `roles.manage` | — | 200 `{data: Role}` | 403, 404 |
 | `PUT /roles/{id}` | `roles.manage` | `{name, permissions}` | 200 `{data: Role}` | 403, 403 `ROLE_PROTECTED`, 404, 422 |
@@ -161,7 +161,8 @@ type UserInput = {
 };
 type ProfileInput = { name: string; last_name?: string | null; dni?: string | null; phone?: string | null; address?: string | null; city?: string | null; province?: string | null; zip_code?: string | null };
 
-type Role = { id: number; name: string; protected: boolean; users_count: number; permissions?: string[] };
+type Role = { id: number; name: string; protected: boolean; users_count: number; assignable: boolean; permissions?: string[] };
+// assignable = quien pide puede dar este rol a un usuario (el rol Titular solo un Titular; el resto, con el techo de privilegios).
 type PermissionModule = { module: string; label: string; permissions: { name: string; label: string; restriction: boolean }[] };
 // restriction = true en los permisos `*_assigned_only`, que la web muestra como «Solo asignados».
 
