@@ -13,13 +13,6 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 - `assertTenantIsolation`;
 - auditoría de `can:` en `RouteAuditTest`.
 
-### Web
-- Extraer un hook `useServerList` y un componente `DataTable` compartidos: paginación, ordenación en servidor, búsqueda con debounce de verdad, `Alert` de error con reintentar, filas accesibles con teclado y `sortingOrder={['asc','desc']}`.
-- Pruebas de `createApiClient`: cabecera Bearer, un solo 401 y que un 401 sin token no cierre la sesión.
-- Pasar los esquemas de Zod a `z.email()`.
-- `aria-label` del avatar: "Cuenta de {nombre}".
-- Tratar `ERR_CANCELED` aparte de `NETWORK_ERROR`.
-
 ## Hito 4 (centros y albaranes)
 
 ### API
@@ -56,7 +49,7 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 - Web: pruebas del bloqueo en el layout `(app)/(main)`, de `TenantBillingCard` y de `PlanSelector` (resta, valores fuera de rango).
 - Web: en las acciones de facturación de plataforma, mantener abierto el diálogo si la API responde 422.
 - Web: `SessionGuard` cierra sesión sin `callbackUrl` (volver a la página tras entrar).
-- Web: helpers de formulario duplicados entre features; segundo botón en la pantalla de bloqueo.
+- Web: segundo botón en la pantalla de bloqueo.
 - API: reintentar el email de «cuenta bloqueada» si falló al encolarse; acciones de ciclo de vida y webhook ya usan bloqueo, revisar eventos de Stripe fuera de orden.
 - Verificar con Stripe en modo test (runbook): expiración de Checkouts abiertos, importe/fecha de la próxima factura y tarjeta tras Checkout.
 
