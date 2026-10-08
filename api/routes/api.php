@@ -9,6 +9,7 @@ use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
+use App\Http\Controllers\Files\UserFileController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
 use App\Http\Controllers\Platform\TenantBillingController;
@@ -56,6 +57,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/users/{user}/activate', [UserController::class, 'activate'])->can('update', 'user');
     Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->can('update', 'user');
     Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])->can('update', 'user');
+    Route::get('/users/{user}/files', [UserFileController::class, 'index'])->can('viewFiles', 'user');
+    Route::post('/users/{user}/files', [UserFileController::class, 'store'])->can('update', 'user');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

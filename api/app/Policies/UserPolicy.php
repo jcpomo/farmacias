@@ -35,6 +35,18 @@ final class UserPolicy
     }
 
     /**
+     * Documentos privados: el propio usuario los ve; el resto necesita users.update sobre él.
+     */
+    public function viewFiles(User $actor, User $target): Response
+    {
+        if ($actor->is($target)) {
+            return Response::allow();
+        }
+
+        return $this->authorizeOn($actor, $target, 'users.update');
+    }
+
+    /**
      * Un usuario no visible responde 404; visible pero sin permiso, 403.
      */
     private function authorizeOn(User $actor, User $target, string $permission): Response
