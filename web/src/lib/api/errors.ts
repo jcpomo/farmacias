@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios'
+import { isAxiosError, isCancel } from 'axios'
 
 import { es } from '@/i18n/es'
 
@@ -34,6 +34,10 @@ function isFieldErrors(value: unknown): value is FieldErrors {
 
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error
+
+  // Una petición abortada (navegación, AbortController) no es un fallo de red: no se avisa ni se reintenta.
+  if (isCancel(error) || (isAxiosError(error) && error.code === 'ERR_CANCELED'))
+    return new ApiError(0, 'CANCELED', es.errors.canceled)
 
   if (isAxiosError(error)) {
     if (!error.response) return new ApiError(0, 'NETWORK_ERROR', es.errors.network)

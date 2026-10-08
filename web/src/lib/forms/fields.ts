@@ -7,7 +7,7 @@ export const requiredString = (max = 255) =>
 
 export const optionalString = (max = 255) => z.string().trim().max(max, es.validation.max(max))
 
-/** Email obligatorio con `z.email()` de Zod 4 (no el `z.string().email()` obsoleto), tras recortar espacios. */
+/** Email obligatorio con `z.email()` de Zod 4 (no el método `.email()` de string, obsoleto), tras recortar espacios. */
 export const requiredEmail = requiredString().pipe(z.email(es.validation.email))
 
 const emailFormat = z.email()

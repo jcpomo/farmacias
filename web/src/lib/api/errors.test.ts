@@ -1,4 +1,4 @@
-import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios'
+import { AxiosError, AxiosHeaders, CanceledError, type InternalAxiosRequestConfig } from 'axios'
 
 import { es } from '@/i18n/es'
 
@@ -60,5 +60,11 @@ describe('toApiError', () => {
 
     expect(error.fieldErrors).toEqual({})
     expect(error.details).toEqual({ user_id: 5, name: 'Ana López' })
+  })
+
+  it('distingue una petición cancelada (ERR_CANCELED) de un fallo de red', () => {
+    const error = toApiError(new CanceledError())
+
+    expect(error).toMatchObject({ status: 0, code: 'CANCELED', message: es.errors.canceled })
   })
 })

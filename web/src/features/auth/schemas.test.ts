@@ -25,4 +25,9 @@ describe('auth schemas', () => {
       message: es.validation.passwordMismatch,
     })
   })
+
+  it('valida el email con el mensaje en español', () => {
+    expect(loginSchema.safeParse({ email: 'ana@', password: 'x' }).error?.issues[0]?.message).toBe(es.validation.email)
+    expect(forgotSchema.safeParse({ email: '' }).error?.issues[0]?.message).toBe(es.validation.required)
+  })
 })

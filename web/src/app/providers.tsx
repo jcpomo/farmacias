@@ -8,7 +8,7 @@ import { SessionProvider } from 'next-auth/react'
 import { SnackbarProvider } from 'notistack'
 import { useState, type ReactNode } from 'react'
 
-import { ApiError } from '@/lib/api/errors'
+import { shouldRetry } from '@/lib/api/retry'
 import { REFRESH_INTERVAL_MS } from '@/lib/auth/refreshAccount'
 import { SessionGuard } from '@/lib/auth/SessionGuard'
 import { theme } from '@/theme/theme'
@@ -20,8 +20,7 @@ export function Providers({ session, children }: { session: Session | null; chil
         defaultOptions: {
           queries: {
             staleTime: 30_000,
-            retry: (count, error) =>
-              count < 2 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500),
+            retry: shouldRetry,
           },
         },
       })

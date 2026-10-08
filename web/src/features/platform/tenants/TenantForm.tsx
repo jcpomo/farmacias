@@ -12,6 +12,7 @@ import { PlanSelector } from '@/features/billing/PlanSelector'
 import { es } from '@/i18n/es'
 import { applyFieldErrors } from '@/lib/api/fieldErrors'
 import { toApiError } from '@/lib/api/errors'
+import { fieldError } from '@/lib/forms/fields'
 
 import { useCreateTenant } from './api'
 import { TENANT_CREATE_FIELDS, tenantCreateSchema, type TenantCreateInput } from './schemas'
@@ -61,19 +62,6 @@ const sections: { title: string; fields: FieldDef[] }[] = [
   },
 ]
 
-function errorAt(errors: object, path: string): string | undefined {
-  const value = path
-    .split('.')
-    .reduce<unknown>(
-      (acc, key) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[key] : undefined),
-      errors
-    )
-
-  return value && typeof value === 'object' && 'message' in value && typeof value.message === 'string'
-    ? value.message
-    : undefined
-}
-
 export function TenantForm({ defaultValues, demoLabel }: { defaultValues: TenantCreateInput; demoLabel?: string }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
@@ -107,7 +95,7 @@ export function TenantForm({ defaultValues, demoLabel }: { defaultValues: Tenant
             </Typography>
             <Grid container spacing={2}>
               {section.fields.map(field => {
-                const message = errorAt(formState.errors, field.name)
+                const message = fieldError(formState.errors, field.name)
 
                 return (
                   <Grid key={field.name} size={{ xs: 12, md: field.md ?? 6 }}>
