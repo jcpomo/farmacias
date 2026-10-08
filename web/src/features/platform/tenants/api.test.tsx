@@ -12,12 +12,11 @@ describe('useTenantBillingAction', () => {
     post.mockResolvedValue({ data: '' })
     const queryClient = new QueryClient()
     const listKey = tenantKeys.list({
-      page: 0,
+      page: 1,
       perPage: 25,
       search: '',
-      status: '',
-      billingStatus: '',
       sort: undefined,
+      filters: { status: '', billing_status: '' },
     })
     queryClient.setQueryData(tenantKeys.detail(7), { id: 7 })
     queryClient.setQueryData(listKey, { data: [] })
