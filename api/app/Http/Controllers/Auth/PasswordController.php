@@ -30,7 +30,11 @@ class PasswordController extends Controller
         $status = Password::broker($broker)->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user, string $password): void {
-                $user->forceFill(['password' => Hash::make($password), 'remember_token' => Str::random(60)])->save();
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'password_set_at' => now(),
+                    'remember_token' => Str::random(60),
+                ])->save();
                 $user->tokens()->delete();
             },
         );

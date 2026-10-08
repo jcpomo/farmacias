@@ -6,20 +6,28 @@ namespace App\Models;
 
 use App\Models\Concerns\HasFiles;
 use App\Notifications\ResetPasswordNotification;
+use App\Support\Permissions\BaseRole;
 use App\Support\Tenancy\TenantContext;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
+/**
+ * @property Carbon|null $password_set_at
+ */
 class User extends Authenticatable
 {
     use HasApiTokens;
@@ -34,7 +42,10 @@ class User extends Authenticatable
 
     protected string $guard_name = 'web';
 
-    protected $fillable = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code', 'active'];
+    /**
+     * `active`, `tenant_id`, `password` y `password_set_at` se asignan con forceFill desde los servicios, nunca en bloque.
+     */
+    protected $fillable = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -43,6 +54,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
+            'password_set_at' => 'datetime',
             'password' => 'hashed',
             'active' => 'boolean',
             'is_superadmin' => 'boolean',
@@ -73,9 +85,29 @@ class User extends Authenticatable
         return $this->belongsToMany(Pharmacy::class)->withTimestamps();
     }
 
+    /**
+     * Un único avatar por usuario (FileStorage::replaceAvatar borra el anterior).
+     *
+     * @return MorphOne<File, $this>
+     */
+    public function avatar(): MorphOne
+    {
+        return $this->morphOne(File::class, 'fileable')->where('category', File::CATEGORY_AVATAR);
+    }
+
     public function hasAllPharmacies(): bool
     {
         return $this->checkPermissionTo('pharmacies.access_all');
+    }
+
+    public function isOwner(): bool
+    {
+        return $this->hasRole(BaseRole::OWNER);
+    }
+
+    public function hasPassword(): bool
+    {
+        return $this->password_set_at !== null;
     }
 
     /**
@@ -84,6 +116,37 @@ class User extends Authenticatable
     public function scopeInCurrentTenant(Builder $query): void
     {
         $query->where($this->qualifyColumn('tenant_id'), app(TenantContext::class)->id());
+    }
+
+    /**
+     * Visibilidad de usuarios (§2 del hito 3): con pharmacies.access_all, todos los del cliente; si no, uno mismo
+     * y quienes comparten al menos una farmacia con él.
+     *
+     * @param  Builder<User>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $viewer): void
+    {
+        $this->scopeInCurrentTenant($query);
+
+        if ($viewer->hasAllPharmacies()) {
+            return;
+        }
+
+        $sharedPharmacies = DB::table('pharmacy_user')->where('user_id', $viewer->id)->select('pharmacy_id');
+        $colleagues = DB::table('pharmacy_user')->whereIn('pharmacy_id', $sharedPharmacies)->select('user_id');
+
+        $query->where(fn (Builder $q) => $q->whereKey($viewer->id)->orWhereIn($this->qualifyColumn('id'), $colleagues));
+    }
+
+    /**
+     * User no lleva el scope global de cliente (el login busca por email): el binding de rutas filtra aquí.
+     *
+     * @param  mixed  $value
+     * @param  string|null  $field
+     */
+    public function resolveRouteBinding($value, $field = null): ?Model
+    {
+        return $this->newQuery()->inCurrentTenant()->where($field ?? $this->getRouteKeyName(), $value)->first();
     }
 
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void

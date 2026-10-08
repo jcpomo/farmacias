@@ -30,6 +30,7 @@ class UserFactory extends Factory
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
+            'password_set_at' => now(),
             'remember_token' => Str::random(10),
             'active' => true,
         ];
@@ -48,6 +49,14 @@ class UserFactory extends Factory
     public function superadmin(): static
     {
         return $this->state(['is_superadmin' => true, 'tenant_id' => null]);
+    }
+
+    /**
+     * Usuario invitado que todavía no ha creado su contraseña.
+     */
+    public function invited(): static
+    {
+        return $this->state(['password_set_at' => null]);
     }
 
     public function inactive(): static

@@ -55,7 +55,8 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
-        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->count());
+        // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
+        PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
     }
 
     private static function loginKey(mixed $email): string

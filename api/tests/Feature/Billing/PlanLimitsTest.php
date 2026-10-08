@@ -10,10 +10,11 @@ use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PlanUsage;
 use App\Support\Permissions\BaseRole;
 
-it('cuenta farmacias y usuarios no eliminados del cliente, y 0 centros sin contador', function () {
+it('cuenta farmacias y usuarios activos no eliminados del cliente, y 0 centros sin contador', function () {
     $tenant = makeTenant();
     makeTenantUser($tenant, role: BaseRole::OWNER);
     makeTenantUser($tenant)->delete();
+    makeTenantUser($tenant, attributes: ['active' => false]);
     inTenant($tenant, fn () => Pharmacy::factory()->count(2)->create());
     $other = makeTenant();
     makeTenantUser($other);
@@ -56,4 +57,14 @@ it('usa los contadores registrados', function () {
     } finally {
         PlanUsage::registerCounter('centers', fn (): int => 0);
     }
+});
+
+it('los usuarios desactivados no cuentan: rebajar el plan al número de activos es válido', function () {
+    $tenant = makeTenant(['max_users' => 2]);
+    makeTenantUser($tenant, role: BaseRole::OWNER);
+    makeTenantUser($tenant);
+    makeTenantUser($tenant, attributes: ['active' => false]);
+
+    expect(fn () => app(PlanLimits::class)->assertFits($tenant, new PlanQuantities(0, 0, 2)))->not->toThrow(ApiException::class)
+        ->and(app(PlanUsage::class)->for($tenant)->users)->toBe(2);
 });
