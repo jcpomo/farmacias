@@ -48,3 +48,7 @@ export function formatBytes(bytes: number): string {
 
   return `${bytesFormatter.format(bytes / (1024 * 1024))} MB`
 }
+
+export function fullName(user: { name: string; last_name: string | null }): string {
+  return [user.name, user.last_name].filter(Boolean).join(' ')
+}

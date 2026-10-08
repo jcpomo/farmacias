@@ -48,4 +48,17 @@ describe('toApiError', () => {
 
     expect(toApiError(original)).toBe(original)
   })
+
+  it('conserva en details los errores que no son de campo (USER_EXISTS_INACTIVE)', () => {
+    const error = toApiError(
+      axiosErrorWith(409, {
+        message: 'Ya existe un usuario desactivado con ese email.',
+        code: 'USER_EXISTS_INACTIVE',
+        errors: { user_id: 5, name: 'Ana López' },
+      })
+    )
+
+    expect(error.fieldErrors).toEqual({})
+    expect(error.details).toEqual({ user_id: 5, name: 'Ana López' })
+  })
 })

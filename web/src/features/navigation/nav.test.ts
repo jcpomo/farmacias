@@ -16,9 +16,10 @@ const items: NavItem[] = [
 describe('navegación', () => {
   it('el menú de cliente enseña cada módulo solo con su permiso', () => {
     expect(filterNav(tenantNav, []).map(i => i.href)).toEqual(['/'])
-    expect(filterNav(tenantNav, ['pharmacies.view', 'billing.manage']).map(i => i.href)).toEqual([
+    expect(filterNav(tenantNav, ['pharmacies.view', 'users.view', 'billing.manage']).map(i => i.href)).toEqual([
       '/',
       '/farmacias',
+      '/usuarios',
       '/suscripcion',
     ])
   })

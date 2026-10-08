@@ -6,6 +6,7 @@ import { signOut, useSession } from 'next-auth/react'
 import { useState } from 'react'
 
 import { es } from '@/i18n/es'
+import { fullName } from '@/lib/format'
 
 export function UserMenu() {
   const { data } = useSession()
@@ -21,7 +22,7 @@ export function UserMenu() {
       </IconButton>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
         <MenuItem disabled sx={{ opacity: '1 !important', flexDirection: 'column', alignItems: 'flex-start' }}>
-          <Typography fontWeight={600}>{[user.name, user.last_name].filter(Boolean).join(' ')}</Typography>
+          <Typography fontWeight={600}>{fullName(user)}</Typography>
           <Typography variant="body2" color="text.secondary">
             {user.email}
           </Typography>

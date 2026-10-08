@@ -1,4 +1,4 @@
-import type { Pharmacy, SessionData } from '@/lib/api/types'
+import type { Pharmacy, SessionData, TenantUser } from '@/lib/api/types'
 
 export function makeAccount(overrides: Partial<SessionData> = {}): SessionData {
   return {
@@ -62,6 +62,29 @@ export function makePharmacy(overrides: Partial<Pharmacy> = {}): Pharmacy {
     users_count: 3,
     created_at: '2026-10-01T10:00:00Z',
     updated_at: '2026-10-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function makeUser(overrides: Partial<TenantUser> = {}): TenantUser {
+  return {
+    id: 2,
+    name: 'Luis',
+    last_name: 'Pérez',
+    email: 'luis@farmacia.com',
+    dni: null,
+    phone: null,
+    address: null,
+    city: null,
+    province: null,
+    zip_code: null,
+    role: 'Farmacéutico',
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    active: true,
+    last_login_at: null,
+    avatar_url: null,
+    has_password: true,
+    created_at: '2026-10-01T10:00:00Z',
     ...overrides,
   }
 }

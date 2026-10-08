@@ -143,3 +143,50 @@ export type Pharmacy = {
 }
 
 export type PharmacyPayload = Omit<Pharmacy, 'id' | 'users_count' | 'created_at' | 'updated_at'>
+
+export type TenantUser = {
+  id: number
+  name: string
+  last_name: string | null
+  email: string
+  dni: string | null
+  phone: string | null
+  address: string | null
+  city: string | null
+  province: string | null
+  zip_code: string | null
+  /** Nombre del rol (uno por usuario). */
+  role: string | null
+  pharmacies: { id: number; name: string }[]
+  active: boolean
+  last_login_at: string | null
+  avatar_url: string | null
+  /** Si ya creó su contraseña (si no, se le puede reenviar la invitación). */
+  has_password: boolean
+  created_at: string
+}
+
+export type UserPayload = {
+  name: string
+  last_name: string | null
+  email: string
+  dni: string | null
+  phone: string | null
+  address: string | null
+  city: string | null
+  province: string | null
+  zip_code: string | null
+  role: string
+  pharmacy_ids: number[]
+}
+
+export type Role = {
+  id: number
+  name: string
+  protected: boolean
+  users_count: number
+  /** Si quien pide puede dar este rol a un usuario (rol Titular y techo de privilegios de la API). */
+  assignable: boolean
+  /** Ausente si quien pide no tiene `roles.manage`. */
+  permissions?: string[]
+}
