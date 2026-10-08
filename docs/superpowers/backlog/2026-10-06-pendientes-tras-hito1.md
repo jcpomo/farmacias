@@ -58,3 +58,11 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 - API: validación de formato de IBAN/NIF en farmacias.
 - API: throttle en `PUT /me/password`.
 - API: comprobar `Content-Disposition` en la URL firmada de archivos en S3 real (el disco local la ignora).
+- Web: la URL firmada del avatar caduca a los 5 minutos; si la página queda abierta, la foto deja de verse hasta que se vuelve a pedir `me` (lo mitiga el refetch al volver a la pestaña).
+- Web: invalidaciones entre features que faltan (datos desfasados durante el `staleTime` de 30 s). Editar o borrar una farmacia no invalida `userKeys.all`; editar o borrar un rol tampoco. Las mutaciones de usuarios no invalidan `roleKeys.list` (`users_count`), y las del perfil y el avatar no tocan `userKeys.detail(me.id)` ni `userKeys.lists`. Sacar las claves a un `queryKeys.ts` común para evitar ciclos de imports.
+- Web: confirmar antes de borrar el avatar.
+- Web: pruebas de cancelar la reactivación y del límite del plan al activar desde el diálogo.
+- Web: `UserForm` sin aviso si falla `GET /roles` (select vacío) y sin estado de carga; `ReactivateDialog` se ofrece a quien solo tiene `users.create` (activar exige `users.update`).
+- Web: en el Autocomplete de sistemas de la farmacia se pierde lo escrito si no se pulsa Enter antes de guardar (`autoSelect` o confirmar en `onBlur`).
+- Web: `PermissionMatrix` deduce las restricciones por el nombre en vez de usar `permission.restriction` de la API.
+- Web: `num_*` de la farmacia hasta 65535 también en el navegador (hoy lo valida la API).
