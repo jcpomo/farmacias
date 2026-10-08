@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password as PasswordRule;
 use Laravel\Cashier\Cashier;
 
 class AppServiceProvider extends ServiceProvider
@@ -45,6 +46,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Política única de contraseña: alta, recuperación y cambio desde el perfil.
+        PasswordRule::defaults(fn () => PasswordRule::min(8)->letters()->numbers());
+
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
             ->by(self::loginKey($request->input('email')).'|'.$request->ip()));
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
