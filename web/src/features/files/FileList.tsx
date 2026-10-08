@@ -45,6 +45,7 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
   const fileUrl = useFileUrl()
   const [dragging, setDragging] = useState(false)
   const [toDelete, setToDelete] = useState<StoredFile | null>(null)
+  const [downloadingId, setDownloadingId] = useState<number | null>(null)
 
   const uploadFiles = async (selected: File[]) => {
     for (const file of selected) {
@@ -72,10 +73,25 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
   }
 
   const download = async (file: StoredFile) => {
+    setDownloadingId(file.id)
+
     try {
-      openUrl(await fileUrl.mutateAsync(file.id))
+      const url = await fileUrl.mutateAsync(file.id)
+
+      // Tras un `await`, Safari o un bloqueador estricto pueden impedir la pestaña nueva: el aviso deja abrirla con un clic directo.
+      openUrl(url)
+      enqueueSnackbar(t.ready(file.original_name), {
+        variant: 'info',
+        action: () => (
+          <Button color="inherit" size="small" component="a" href={url} target="_blank" rel="noopener noreferrer">
+            {t.open}
+          </Button>
+        ),
+      })
     } catch (error) {
       enqueueSnackbar(toApiError(error).message, { variant: 'error' })
+    } finally {
+      setDownloadingId(null)
     }
   }
 
@@ -158,7 +174,7 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
                       <IconButton
                         aria-label={t.downloadAria(file.original_name)}
                         onClick={() => void download(file)}
-                        disabled={fileUrl.isPending}
+                        disabled={downloadingId === file.id}
                       >
                         <DownloadOutlined />
                       </IconButton>

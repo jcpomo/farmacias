@@ -259,6 +259,8 @@ export const es = {
     tooLarge: (name: string) => `«${name}» supera los 10 MB.`,
     empty: 'Todavía no hay documentos.',
     downloadAria: (name: string) => `Descargar ${name}`,
+    ready: (name: string) => `«${name}» está listo para descargar.`,
+    open: 'Abrir',
     deleteAria: (name: string) => `Eliminar ${name}`,
     deleteTitle: 'Eliminar documento',
     deleteConfirm: (name: string) => `Se eliminará «${name}» y no se podrá recuperar. ¿Continuar?`,

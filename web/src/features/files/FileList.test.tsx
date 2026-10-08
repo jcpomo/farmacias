@@ -61,6 +61,41 @@ describe('FileList', () => {
     expect(openUrl).toHaveBeenCalledWith('https://files.test/firmada')
   })
 
+  it('avisa con un enlace «Abrir» por si el navegador bloquea la pestaña', async () => {
+    getUrl.mockResolvedValue('https://files.test/firmada')
+    render(<FileList endpoint="/pharmacies/5/files" canUpload={false} canDelete={false} />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.downloadAria('contrato.pdf') }))
+
+    const [message, options] = enqueueSnackbar.mock.calls[0]
+    expect(message).toContain(t.ready('contrato.pdf'))
+    render(<>{options.action('key')}</>)
+    const link = screen.getByRole('link', { name: t.open })
+    expect(link).toHaveAttribute('href', 'https://files.test/firmada')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('muestra el error si falla la descarga', async () => {
+    getUrl.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'No existe'))
+    render(<FileList endpoint="/pharmacies/5/files" canUpload={false} canDelete={false} />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.downloadAria('contrato.pdf') }))
+
+    expect(openUrl).not.toHaveBeenCalled()
+    expect(enqueueSnackbar).toHaveBeenCalledWith('No existe', { variant: 'error' })
+  })
+
+  it('muestra el error si falla el borrado', async () => {
+    remove.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Sin permiso'))
+    render(<FileList endpoint="/pharmacies/5/files" canUpload canDelete />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.deleteAria('contrato.pdf') }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: es.common.delete }))
+
+    expect(enqueueSnackbar).toHaveBeenCalledWith('Sin permiso', { variant: 'error' })
+  })
+
   it('sube el archivo elegido y avisa del éxito', async () => {
     upload.mockResolvedValue({ ...stored, id: 5, original_name: 'receta.pdf' })
     render(<FileList endpoint="/pharmacies/5/files" canUpload canDelete />)
