@@ -23,12 +23,14 @@ export function usePharmacies(params: ListParams) {
   })
 }
 
-export function usePharmacy(id: number) {
+/** `enabled` se desactiva al borrar la ficha para que no se vuelva a pedir una farmacia que ya no existe. */
+export function usePharmacy(id: number, enabled = true) {
   const api = useApi()
 
   return useQuery({
     queryKey: pharmacyKeys.detail(id),
     queryFn: async () => (await api.get<{ data: Pharmacy }>(`/pharmacies/${id}`)).data.data,
+    enabled,
   })
 }
 
@@ -66,7 +68,7 @@ export function useDeletePharmacy(id: number) {
       await api.delete(`/pharmacies/${id}`)
     },
     onSuccess: () => {
-      queryClient.removeQueries({ queryKey: pharmacyKeys.detail(id) })
+      // No se elimina la query de la ficha: seguiría montada y volvería a pedir una farmacia que ya no existe.
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.lists })
     },
   })

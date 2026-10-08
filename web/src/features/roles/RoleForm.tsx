@@ -22,8 +22,11 @@ import { ROLE_FIELDS, roleSchema, type RoleInput } from './schemas'
 
 const t = es.roles
 
-/** Alta (`role` ausente) o edición de un rol. El rol protegido (Titular) se muestra en solo lectura. */
-export function RoleForm({ role }: { role?: Role }) {
+/**
+ * Alta (`role` ausente) o edición de un rol. El rol protegido (Titular) se muestra en solo lectura.
+ * `onDeleted` avisa a quien carga el rol para que deje de pedirlo antes de navegar.
+ */
+export function RoleForm({ role, onDeleted }: { role?: Role; onDeleted?: () => void }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
   const { data: session, update } = useSession()
@@ -58,8 +61,9 @@ export function RoleForm({ role }: { role?: Role }) {
   const onDelete = async () => {
     try {
       await remove.mutateAsync()
-      enqueueSnackbar(t.deleted, { variant: 'success' })
+      onDeleted?.()
       router.push('/roles')
+      enqueueSnackbar(t.deleted, { variant: 'success' })
     } catch (error) {
       enqueueSnackbar(toApiError(error).message, { variant: 'error' })
     } finally {

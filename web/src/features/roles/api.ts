@@ -25,12 +25,14 @@ export function useRoles({ enabled = true }: { enabled?: boolean } = {}) {
   })
 }
 
-export function useRole(id: number) {
+/** `enabled` se desactiva al borrar el rol para que no se vuelva a pedir uno que ya no existe. */
+export function useRole(id: number, enabled = true) {
   const api = useApi()
 
   return useQuery({
     queryKey: roleKeys.detail(id),
     queryFn: async () => (await api.get<{ data: Role }>(`/roles/${id}`)).data.data,
+    enabled,
   })
 }
 
@@ -76,7 +78,7 @@ export function useDeleteRole(id: number) {
       await api.delete(`/roles/${id}`)
     },
     onSuccess: () => {
-      queryClient.removeQueries({ queryKey: roleKeys.detail(id) })
+      // No se elimina la query del rol: RoleEditor seguiría montado y volvería a pedir un rol que ya no existe.
       void queryClient.invalidateQueries({ queryKey: roleKeys.list })
     },
   })

@@ -29,7 +29,8 @@ export function PharmacyDetail({ id }: { id: number }) {
   const { enqueueSnackbar } = useSnackbar()
   const { update } = useSession()
   const { can } = usePermissions()
-  const { data: pharmacy, isPending, error, refetch } = usePharmacy(id)
+  const [deleted, setDeleted] = useState(false)
+  const { data: pharmacy, isPending, error, refetch } = usePharmacy(id, !deleted)
   const remove = useDeletePharmacy(id)
   const [tab, setTab] = useState<PharmacyTab>('summary')
   const [confirming, setConfirming] = useState(false)
@@ -40,9 +41,10 @@ export function PharmacyDetail({ id }: { id: number }) {
   const onDelete = async () => {
     try {
       await remove.mutateAsync()
+      setDeleted(true)
+      router.push('/farmacias')
       void update()
       enqueueSnackbar(t.deleted, { variant: 'success' })
-      router.push('/farmacias')
     } catch (e) {
       enqueueSnackbar(toApiError(e).message, { variant: 'error' })
     } finally {

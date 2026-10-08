@@ -35,12 +35,14 @@ export function useTenants(params: TenantListParams) {
   })
 }
 
-export function useTenant(id: number) {
+/** `enabled` se desactiva al purgar el cliente para que no se vuelva a pedir uno que ya no existe. */
+export function useTenant(id: number, enabled = true) {
   const api = useApi()
 
   return useQuery({
     queryKey: tenantKeys.detail(id),
     queryFn: async () => (await api.get<{ data: Tenant }>(`/platform/tenants/${id}`)).data.data,
+    enabled,
   })
 }
 
@@ -102,8 +104,8 @@ export function useTenantBillingAction(id: number) {
         return
       }
 
-      // Purgado: la ficha ya no existe; volver a pedirla daría un 404 visible antes de navegar al listado.
-      queryClient.removeQueries({ queryKey: tenantKeys.detail(id) })
+      // Purgado: no se elimina la query de la ficha (seguiría montada y volvería a pedir un cliente que ya no
+      // existe, con un 404 visible antes de navegar); TenantDetail la desactiva y solo se invalidan los listados.
       void queryClient.invalidateQueries({ queryKey: tenantKeys.lists })
     },
   })

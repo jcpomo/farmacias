@@ -54,7 +54,8 @@ function toForm(tenant: Tenant): TenantUpdateInput {
 export function TenantDetail({ id }: { id: number }) {
   const { enqueueSnackbar } = useSnackbar()
   const queryClient = useQueryClient()
-  const { data: tenant, isPending, error } = useTenant(id)
+  const [purged, setPurged] = useState(false)
+  const { data: tenant, isPending, error } = useTenant(id, !purged)
   const update = useUpdateTenant(id)
   const action = useTenantAction(id)
   const [pending, setPending] = useState<TenantAction | null>(null)
@@ -152,7 +153,7 @@ export function TenantDetail({ id }: { id: number }) {
           </Stack>
         </CardContent>
       </Card>
-      <TenantBillingCard tenant={tenant} />
+      <TenantBillingCard tenant={tenant} onPurged={() => setPurged(true)} />
       <ConfirmDialog
         open={pending !== null}
         title={pending ? ACTIONS[pending].label : ''}

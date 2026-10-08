@@ -113,7 +113,8 @@ function PlanDialog({
   )
 }
 
-export function TenantBillingCard({ tenant }: { tenant: Tenant }) {
+/** `onPurged` avisa a la ficha para que deje de pedir el cliente antes de navegar al listado. */
+export function TenantBillingCard({ tenant, onPurged }: { tenant: Tenant; onPurged?: () => void }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
   const mutation = useTenantBillingAction(tenant.id)
@@ -124,8 +125,9 @@ export function TenantBillingCard({ tenant }: { tenant: Tenant }) {
       await mutation.mutateAsync({ action, body })
       setOpen(null)
       if (action === 'purge') {
-        enqueueSnackbar(b.purged, { variant: 'success' })
+        onPurged?.()
         router.push('/platform/tenants')
+        enqueueSnackbar(b.purged, { variant: 'success' })
       } else {
         enqueueSnackbar(b.done, { variant: 'success' })
       }
