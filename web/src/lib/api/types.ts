@@ -84,3 +84,13 @@ export type DemoRequest = {
   tenant_id: number | null
   created_at: string
 }
+
+export type StoredFile = {
+  id: number
+  category: 'document' | 'avatar'
+  original_name: string
+  mime: string
+  size: number
+  uploaded_by: { id: number; name: string } | null
+  created_at: string
+}
