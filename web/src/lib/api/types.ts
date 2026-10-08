@@ -94,3 +94,52 @@ export type StoredFile = {
   uploaded_by: { id: number; name: string } | null
   created_at: string
 }
+
+export type Pharmacy = {
+  id: number
+  name: string
+  nif: string | null
+  pharmacy_number: string | null
+  address: string | null
+  city: string | null
+  province: string | null
+  zip_code: string | null
+  country: string | null
+  phone: string | null
+  website: string | null
+  iban: string | null
+  owner_name: string | null
+  owner_last_name: string | null
+  professional_college: string | null
+  collegiate_number: string | null
+  owner_phone: string | null
+  owner_email: string | null
+  order_manager: string | null
+  order_manager_phone: string | null
+  order_manager_email: string | null
+  order_manager_2: string | null
+  order_manager_2_phone: string | null
+  order_manager_2_email: string | null
+  robot_manager: string | null
+  robot_manager_phone: string | null
+  robot_manager_email: string | null
+  robot_manager_2: string | null
+  robot_manager_2_phone: string | null
+  robot_manager_2_email: string | null
+  has_robot: boolean
+  has_robot_space: boolean
+  /** La API lo envía como número (`12.5`). */
+  robot_space_area: number | null
+  num_technicians: number | null
+  num_pharmacists: number | null
+  has_spd_experience: boolean
+  num_spd_patients: number | null
+  current_system: string | null
+  pharmacy_systems: string[]
+  has_center_management_experience: boolean
+  users_count: number
+  created_at: string
+  updated_at: string
+}
+
+export type PharmacyPayload = Omit<Pharmacy, 'id' | 'users_count' | 'created_at' | 'updated_at'>

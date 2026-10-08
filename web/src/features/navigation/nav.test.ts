@@ -1,6 +1,6 @@
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
 
-import { filterNav, isActive, platformNav, type NavItem } from './nav'
+import { filterNav, isActive, platformNav, tenantNav, type NavItem } from './nav'
 
 const items: NavItem[] = [
   { label: 'Inicio', href: '/', icon: HomeOutlined },
@@ -14,6 +14,15 @@ const items: NavItem[] = [
 ]
 
 describe('navegación', () => {
+  it('el menú de cliente enseña cada módulo solo con su permiso', () => {
+    expect(filterNav(tenantNav, []).map(i => i.href)).toEqual(['/'])
+    expect(filterNav(tenantNav, ['pharmacies.view', 'billing.manage']).map(i => i.href)).toEqual([
+      '/',
+      '/farmacias',
+      '/suscripcion',
+    ])
+  })
+
   it('filtra por permisos', () => {
     expect(filterNav(items, ['centers.view']).map(i => i.href)).toEqual(['/', '/centers'])
     expect(filterNav(items, []).map(i => i.href)).toEqual(['/'])
