@@ -55,7 +55,7 @@ export function ReactivateDialog({ user, onClose }: { user: InactiveUser | null;
           <DialogContentText>{user ? t.reactivateBody(user.name) : ''}</DialogContentText>
           {error &&
             (error.code === 'PLAN_LIMIT_REACHED' ? (
-              <PlanLimitNotice message={error.message} />
+              <PlanLimitNotice resource="users" />
             ) : (
               <Alert severity="error">{error.message}</Alert>
             ))}

@@ -54,7 +54,7 @@ export function UserForm({ user }: { user?: TenantUser }) {
   const create = useCreateUser()
   const save = useUpdateUser(user?.id ?? 0)
   const [inactive, setInactive] = useState<InactiveUser | null>(null)
-  const [limitMessage, setLimitMessage] = useState<string | null>(null)
+  const [limitReached, setLimitReached] = useState(false)
 
   const account = session?.account
   const requirePharmacy = !can('pharmacies.access_all')
@@ -83,7 +83,7 @@ export function UserForm({ user }: { user?: TenantUser }) {
   const pharmacyName = (id: number) => pharmacyOptions.find(pharmacy => pharmacy.id === id)?.name ?? es.common.idRef(id)
 
   const onSubmit = handleSubmit(async values => {
-    setLimitMessage(null)
+    setLimitReached(false)
 
     try {
       const payload = toUserPayload(values)
@@ -96,7 +96,7 @@ export function UserForm({ user }: { user?: TenantUser }) {
       const existing = inactiveUserFrom(apiError)
 
       if (existing) setInactive(existing)
-      else if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitMessage(apiError.message)
+      else if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitReached(true)
       else if (!applyFieldErrors(apiError, setError, USER_FIELDS))
         enqueueSnackbar(apiError.message, { variant: 'error' })
     }
@@ -104,7 +104,7 @@ export function UserForm({ user }: { user?: TenantUser }) {
 
   return (
     <Stack component="form" spacing={3} onSubmit={onSubmit} noValidate>
-      {limitMessage && <PlanLimitNotice message={limitMessage} />}
+      {limitReached && <PlanLimitNotice resource="users" />}
       <Card>
         <CardContent>
           <Typography variant="h3" mb={2}>

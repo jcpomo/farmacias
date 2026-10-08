@@ -6,8 +6,18 @@ import Link from 'next/link'
 import { es } from '@/i18n/es'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
-/** Aviso de límite del plan. Solo quien gestiona la suscripción recibe el enlace a «Mi suscripción». */
-export function PlanLimitNotice({ message }: { message: string }) {
+export type PlanLimitResource = 'pharmacies' | 'users'
+
+const REACHED: Record<PlanLimitResource, string> = {
+  pharmacies: es.plan.pharmaciesReached,
+  users: es.plan.usersReached,
+}
+
+/**
+ * Aviso de límite del plan con el texto propio de la web (nunca el mensaje de la API, que manda a «Mi suscripción»).
+ * Solo quien gestiona la suscripción recibe el enlace; al resto se le pide que avise al titular.
+ */
+export function PlanLimitNotice({ resource }: { resource: PlanLimitResource }) {
   const { can } = usePermissions()
   const owner = can('billing.manage')
 
@@ -22,7 +32,7 @@ export function PlanLimitNotice({ message }: { message: string }) {
         ) : undefined
       }
     >
-      {owner ? message : `${message} ${es.plan.askOwner}`}
+      {owner ? REACHED[resource] : `${REACHED[resource]} ${es.plan.askOwner}`}
     </Alert>
   )
 }

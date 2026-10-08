@@ -36,7 +36,7 @@ export function UserDetail({ id }: { id: number }) {
   const action = useUserAction()
   const remove = useDeleteUser(id)
   const [confirming, setConfirming] = useState<Confirming>(null)
-  const [limitMessage, setLimitMessage] = useState<string | null>(null)
+  const [limitReached, setLimitReached] = useState(false)
 
   if (isPending) return <CircularProgress />
   if (error || !user) return <LoadError error={error} onRetry={refetch} />
@@ -46,7 +46,7 @@ export function UserDetail({ id }: { id: number }) {
   const name = fullName(user)
 
   const run = async (kind: UserAction) => {
-    setLimitMessage(null)
+    setLimitReached(false)
 
     try {
       await action.mutateAsync({ id, action: kind })
@@ -54,7 +54,7 @@ export function UserDetail({ id }: { id: number }) {
     } catch (e) {
       const apiError = toApiError(e)
 
-      if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitMessage(apiError.message)
+      if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitReached(true)
       else if (kind === 'resend-invite' && apiError.status === 429)
         enqueueSnackbar(t.resendThrottled, { variant: 'error' })
       else enqueueSnackbar(apiError.message, { variant: 'error' })
@@ -139,7 +139,7 @@ export function UserDetail({ id }: { id: number }) {
           )}
         </Stack>
       </Stack>
-      {limitMessage && <PlanLimitNotice message={limitMessage} />}
+      {limitReached && <PlanLimitNotice resource="users" />}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 7 }}>
           <Card sx={{ height: '100%' }}>

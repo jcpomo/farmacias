@@ -78,14 +78,19 @@ describe('PharmacyForm', () => {
 
   it('si la API responde que se ha llegado al límite, enlaza a Mi suscripción', async () => {
     create.mockRejectedValue(
-      new ApiError(422, 'PLAN_LIMIT_REACHED', 'Has alcanzado el máximo de farmacias de tu plan.')
+      new ApiError(
+        422,
+        'PLAN_LIMIT_REACHED',
+        'Has alcanzado el máximo de farmacias de tu plan. Amplía tu plan en Mi suscripción.'
+      )
     )
     render(<PharmacyForm defaultValues={emptyPharmacy} />)
 
     await userEvent.type(screen.getByRole('textbox', { name: t.fields.name }), 'Farmacia Norte')
     await submit()
 
-    expect(await screen.findByText('Has alcanzado el máximo de farmacias de tu plan.')).toBeInTheDocument()
+    expect(await screen.findByText(es.plan.pharmaciesReached)).toBeInTheDocument()
+    expect(screen.queryByText(/Amplía tu plan/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: es.plan.goToSubscription })).toHaveAttribute('href', '/suscripcion')
   })
 

@@ -40,7 +40,7 @@ export function PharmacyForm({ defaultValues, pharmacyId }: Props) {
   const { update } = useSession()
   const create = useCreatePharmacy()
   const save = useUpdatePharmacy(pharmacyId ?? 0)
-  const [limitMessage, setLimitMessage] = useState<string | null>(null)
+  const [limitReached, setLimitReached] = useState(false)
   const { register, control, handleSubmit, formState, setError } = useForm<PharmacyInput>({
     resolver: zodResolver(pharmacySchema),
     defaultValues,
@@ -48,7 +48,7 @@ export function PharmacyForm({ defaultValues, pharmacyId }: Props) {
   const editing = pharmacyId !== undefined
 
   const onSubmit = handleSubmit(async values => {
-    setLimitMessage(null)
+    setLimitReached(false)
 
     try {
       const payload = toPharmacyPayload(values)
@@ -60,7 +60,7 @@ export function PharmacyForm({ defaultValues, pharmacyId }: Props) {
     } catch (error) {
       const apiError = toApiError(error)
 
-      if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitMessage(apiError.message)
+      if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitReached(true)
       else {
         const applied = applyFieldErrors(apiError, setError, PHARMACY_FIELDS)
         // Errores por elemento (`pharmacy_systems.0`) no tienen campo propio: se avisa con el mensaje general.
@@ -75,7 +75,7 @@ export function PharmacyForm({ defaultValues, pharmacyId }: Props) {
 
   return (
     <Stack component="form" spacing={3} onSubmit={onSubmit} noValidate>
-      {limitMessage && <PlanLimitNotice message={limitMessage} />}
+      {limitReached && <PlanLimitNotice resource="pharmacies" />}
       {PHARMACY_SECTIONS.map(section => (
         <Card key={section.title}>
           <CardContent>

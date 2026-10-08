@@ -66,7 +66,7 @@ export function PharmaciesTable() {
           </Button>
         )}
       </Stack>
-      {limitReached && <PlanLimitNotice message={es.plan.pharmaciesReached} />}
+      {limitReached && <PlanLimitNotice resource="pharmacies" />}
       <DataTable
         label={t.title}
         list={list}

@@ -121,13 +121,18 @@ describe('UserDetail', () => {
   it('reactivar sin plazas libres enlaza a Mi suscripción', async () => {
     present({ active: false })
     runAction.mockRejectedValue(
-      new ApiError(422, 'PLAN_LIMIT_REACHED', 'Has alcanzado el máximo de trabajadores de tu plan.')
+      new ApiError(
+        422,
+        'PLAN_LIMIT_REACHED',
+        'Has alcanzado el máximo de trabajadores de tu plan. Amplía tu plan en Mi suscripción.'
+      )
     )
     render(<UserDetail id={5} />)
 
     await userEvent.click(screen.getByRole('button', { name: t.actions.activate }))
 
-    expect(await screen.findByText('Has alcanzado el máximo de trabajadores de tu plan.')).toBeInTheDocument()
+    expect(await screen.findByText(es.plan.usersReached)).toBeInTheDocument()
+    expect(screen.queryByText(/Amplía tu plan/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: es.plan.goToSubscription })).toHaveAttribute('href', '/suscripcion')
   })
 

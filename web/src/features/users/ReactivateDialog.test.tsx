@@ -38,7 +38,8 @@ describe('ReactivateDialog', () => {
 
     await userEvent.click(screen.getByRole('button', { name: t.reactivate }))
 
-    expect(await screen.findByText('Sin plazas libres.')).toBeInTheDocument()
+    expect(await screen.findByText(es.plan.usersReached)).toBeInTheDocument()
+    expect(screen.queryByText('Sin plazas libres.')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: es.plan.goToSubscription })).toHaveAttribute('href', '/suscripcion')
     expect(push).not.toHaveBeenCalled()
   })

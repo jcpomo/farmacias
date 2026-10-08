@@ -156,13 +156,20 @@ describe('UserForm', () => {
   })
 
   it('sin plazas de trabajadores muestra el aviso con el enlace a Mi suscripción', async () => {
-    create.mockRejectedValue(new ApiError(422, 'PLAN_LIMIT_REACHED', es.plan.usersReached))
+    create.mockRejectedValue(
+      new ApiError(
+        422,
+        'PLAN_LIMIT_REACHED',
+        'Has alcanzado el máximo de trabajadores de tu plan. Amplía tu plan en Mi suscripción.'
+      )
+    )
     render(<UserForm />)
 
     await fillRequired()
     await submit()
 
     expect(await screen.findByText(es.plan.usersReached)).toBeInTheDocument()
+    expect(screen.queryByText(/Amplía tu plan/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: es.plan.goToSubscription })).toHaveAttribute('href', '/suscripcion')
   })
 })
