@@ -2,7 +2,7 @@
 
 import { Avatar, Button, Card, CardContent, Stack, Typography } from '@mui/material'
 import { useSnackbar } from 'notistack'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
@@ -23,6 +23,8 @@ export function AvatarCard({ user }: { user: TenantUser }) {
   const upload = useUploadAvatar()
   const remove = useDeleteAvatar()
   const [preview, setPreview] = useState<{ file: File; url: string } | null>(null)
+  // El selector se abre desde un botón normal (no un `label`) para que Enter y Espacio funcionen con el teclado.
+  const inputRef = useRef<HTMLInputElement>(null)
 
   // Libera la URL de la vista previa al cambiarla o al salir de la página.
   useEffect(() => {
@@ -96,18 +98,20 @@ export function AvatarCard({ user }: { user: TenantUser }) {
                 </>
               ) : (
                 <>
-                  <Button component="label" variant="outlined">
+                  <Button variant="outlined" onClick={() => inputRef.current?.click()}>
                     {t.changeAvatar}
-                    <input
-                      hidden
-                      type="file"
-                      accept={AVATAR_TYPES.join(',')}
-                      onChange={event => {
-                        choose(event.target.files?.[0])
-                        event.target.value = ''
-                      }}
-                    />
                   </Button>
+                  <input
+                    ref={inputRef}
+                    hidden
+                    type="file"
+                    accept={AVATAR_TYPES.join(',')}
+                    aria-label={t.changeAvatar}
+                    onChange={event => {
+                      choose(event.target.files?.[0])
+                      event.target.value = ''
+                    }}
+                  />
                   {user.avatar_url && (
                     <Button color="error" onClick={() => void clear()} disabled={remove.isPending}>
                       {t.removeAvatar}

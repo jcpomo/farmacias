@@ -20,7 +20,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useSnackbar } from 'notistack'
-import { useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
 import { LoadError } from '@/components/feedback/LoadError'
@@ -44,6 +44,8 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
   const remove = useDeleteFile(endpoint)
   const fileUrl = useFileUrl()
   const [dragging, setDragging] = useState(false)
+  // El selector se abre desde un botón normal (no un `label`) para que Enter y Espacio funcionen con el teclado.
+  const inputRef = useRef<HTMLInputElement>(null)
   const [toDelete, setToDelete] = useState<StoredFile | null>(null)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
 
@@ -136,20 +138,22 @@ export function FileList({ endpoint, canUpload, canDelete, title = t.title }: Pr
               <Stack spacing={1} alignItems="center">
                 <CloudUploadOutlined color="action" />
                 <Typography color="text.secondary">{t.dropHint}</Typography>
-                <Button component="label" variant="outlined" disabled={upload.isPending}>
+                <Button variant="outlined" disabled={upload.isPending} onClick={() => inputRef.current?.click()}>
                   {t.choose}
-                  <input
-                    hidden
-                    type="file"
-                    multiple
-                    accept={ACCEPT_ATTRIBUTE}
-                    onChange={event => {
-                      const selected = Array.from(event.target.files ?? [])
-                      event.target.value = ''
-                      void uploadFiles(selected)
-                    }}
-                  />
                 </Button>
+                <input
+                  ref={inputRef}
+                  hidden
+                  type="file"
+                  multiple
+                  accept={ACCEPT_ATTRIBUTE}
+                  aria-label={t.choose}
+                  onChange={event => {
+                    const selected = Array.from(event.target.files ?? [])
+                    event.target.value = ''
+                    void uploadFiles(selected)
+                  }}
+                />
                 <Typography variant="body2" color="text.secondary">
                   {t.rules}
                 </Typography>

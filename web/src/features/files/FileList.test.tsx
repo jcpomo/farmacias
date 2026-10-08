@@ -96,6 +96,17 @@ describe('FileList', () => {
     expect(enqueueSnackbar).toHaveBeenCalledWith('Sin permiso', { variant: 'error' })
   })
 
+  it.each(['{Enter}', ' '])('el botón «Elegir archivo» abre el selector con el teclado (%s)', async key => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    render(<FileList endpoint="/pharmacies/5/files" canUpload canDelete />)
+
+    screen.getByRole('button', { name: t.choose }).focus()
+    await userEvent.keyboard(key)
+
+    expect(click).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+  })
+
   it('sube el archivo elegido y avisa del éxito', async () => {
     upload.mockResolvedValue({ ...stored, id: 5, original_name: 'receta.pdf' })
     render(<FileList endpoint="/pharmacies/5/files" canUpload canDelete />)

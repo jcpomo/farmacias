@@ -27,6 +27,17 @@ describe('AvatarCard', () => {
 
   beforeEach(() => vi.clearAllMocks())
 
+  it.each(['{Enter}', ' '])('el botón «Cambiar foto» abre el selector con el teclado (%s)', async key => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    render(<AvatarCard user={makeUser()} />)
+
+    screen.getByRole('button', { name: t.changeAvatar }).focus()
+    await userEvent.keyboard(key)
+
+    expect(click).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+  })
+
   it('muestra la vista previa y la guarda', async () => {
     upload.mockResolvedValue(makeUser({ avatar_url: 'https://files.test/a.png' }))
     render(<AvatarCard user={makeUser()} />)
