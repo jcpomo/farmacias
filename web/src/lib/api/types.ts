@@ -413,3 +413,30 @@ export type CenterListItem = {
 export type CenterStepPayload = Partial<CenterFields> & { pharmacy_ids?: number[] }
 
 export type GeocodeResult = { label: string; latitude: number; longitude: number }
+
+export type CenterInvitationStatus = 'pending' | 'used' | 'expired' | 'revoked'
+
+export type CenterInvitation = {
+  id: number
+  status: CenterInvitationStatus
+  email: string | null
+  pharmacies: { id: number; name: string }[]
+  expires_at: string
+  used_at: string | null
+  revoked_at: string | null
+  created_at: string
+  created_by: { id: number; name: string } | null
+  center: { id: number; nombre_centro: string } | null
+}
+
+/** Solo al crear o reenviar: la URL con el token no se vuelve a mostrar. */
+export type CenterInvitationWithUrl = CenterInvitation & { url: string }
+
+export type CenterInvitationPayload = { pharmacy_ids: number[]; email: string | null }
+
+export type PublicCenterInvitation = {
+  tenant_name: string
+  pharmacies: { name: string; city: string | null }[]
+  expires_at: string
+  options: CenterOptions
+}

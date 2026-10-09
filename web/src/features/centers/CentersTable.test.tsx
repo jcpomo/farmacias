@@ -69,6 +69,17 @@ describe('CentersTable', () => {
     expect(screen.queryByRole('link', { name: t.new })).not.toBeInTheDocument()
   })
 
+  it('con centers.create ofrece invitar un centro y ver las invitaciones', () => {
+    account = makeAccount({ permissions: ['centers.view', 'centers.create'] })
+    render(<CentersTable />)
+
+    expect(screen.getByRole('button', { name: es.centerInvitations.invite })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: es.centerInvitations.manage })).toHaveAttribute(
+      'href',
+      '/centros/invitaciones'
+    )
+  })
+
   it('«Ver eliminados» pide la papelera y ofrece restaurar', async () => {
     restore.mockResolvedValue({})
     render(<CentersTable />)

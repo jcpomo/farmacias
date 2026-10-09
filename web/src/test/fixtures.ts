@@ -1,5 +1,6 @@
 import type {
   Center,
+  CenterInvitationWithUrl,
   CenterListItem,
   CenterOptions,
   OptionItem,
@@ -414,5 +415,22 @@ export function makeCenterOptions(): CenterOptions {
       ['distribucion', 'Distribución (hojas de elaboración de dosis unitarias, hojas de revisión)'],
       ['administracion', 'Administración (hojas de registro de la administración)']
     ),
+  }
+}
+
+export function makeCenterInvitation(overrides: Partial<CenterInvitationWithUrl> = {}): CenterInvitationWithUrl {
+  return {
+    id: 3,
+    status: 'pending',
+    email: 'direccion@resi.es',
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    expires_at: '2026-10-23T10:00:00+00:00',
+    used_at: null,
+    revoked_at: null,
+    created_at: '2026-10-09T10:00:00+00:00',
+    created_by: { id: 1, name: 'Ana López' },
+    center: null,
+    url: `http://localhost:3000/invitacion-centro/${'a'.repeat(64)}`,
+    ...overrides,
   }
 }

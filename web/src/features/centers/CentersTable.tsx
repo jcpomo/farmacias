@@ -12,6 +12,7 @@ import { DataTable } from '@/components/data/DataTable'
 import { FilterSelect } from '@/components/data/FilterSelect'
 import { useServerList } from '@/components/data/useServerList'
 import { PlanLimitNotice } from '@/features/billing/PlanLimitNotice'
+import { InviteCenterButton } from '@/features/centerInvitations/InviteCenterButton'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
 import type { CenterListItem } from '@/lib/api/types'
@@ -72,9 +73,15 @@ export function CentersTable() {
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2}>
         <Typography variant="h1">{t.title}</Typography>
         {can('centers.create') && (
-          <Button component={Link} href="/centros/nuevo" variant="contained" startIcon={<AddOutlined />}>
-            {t.new}
-          </Button>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <Button component={Link} href="/centros/invitaciones">
+              {es.centerInvitations.manage}
+            </Button>
+            <InviteCenterButton />
+            <Button component={Link} href="/centros/nuevo" variant="contained" startIcon={<AddOutlined />}>
+              {t.new}
+            </Button>
+          </Stack>
         )}
       </Stack>
       {limitReached && <PlanLimitNotice resource="centers" />}
