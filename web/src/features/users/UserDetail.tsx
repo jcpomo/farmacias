@@ -2,7 +2,18 @@
 
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import EditOutlined from '@mui/icons-material/EditOutlined'
-import { Avatar, Button, Card, CardContent, Chip, CircularProgress, Grid, Stack, Typography } from '@mui/material'
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Grid,
+  Stack,
+  Typography,
+} from '@mui/material'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -37,6 +48,7 @@ export function UserDetail({ id }: { id: number }) {
   const remove = useDeleteUser(id)
   const [confirming, setConfirming] = useState<Confirming>(null)
   const [limitReached, setLimitReached] = useState(false)
+  const [inUse, setInUse] = useState<string | null>(null)
 
   if (isPending) return <CircularProgress />
   if (error || !user) return <LoadError error={error} onRetry={refetch} />
@@ -47,6 +59,7 @@ export function UserDetail({ id }: { id: number }) {
 
   const run = async (kind: UserAction) => {
     setLimitReached(false)
+    setInUse(null)
 
     try {
       await action.mutateAsync({ id, action: kind })
@@ -57,6 +70,7 @@ export function UserDetail({ id }: { id: number }) {
       if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitReached(true)
       else if (kind === 'resend-invite' && apiError.status === 429)
         enqueueSnackbar(t.resendThrottled, { variant: 'error' })
+      else if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
       else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(null)
@@ -65,12 +79,17 @@ export function UserDetail({ id }: { id: number }) {
 
   const onDelete = async () => {
     try {
+      setInUse(null)
       await remove.mutateAsync()
       setDeleted(true)
       router.push('/usuarios')
       enqueueSnackbar(t.deleted, { variant: 'success' })
     } catch (e) {
-      enqueueSnackbar(toApiError(e).message, { variant: 'error' })
+      const apiError = toApiError(e)
+
+      // 409 RESOURCE_IN_USE: es el conductor de albaranes pendientes o en ruta.
+      if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
+      else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(null)
     }
@@ -140,6 +159,11 @@ export function UserDetail({ id }: { id: number }) {
         </Stack>
       </Stack>
       {limitReached && <PlanLimitNotice resource="users" />}
+      {inUse && (
+        <Alert severity="error" onClose={() => setInUse(null)}>
+          {inUse}
+        </Alert>
+      )}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 7 }}>
           <Card sx={{ height: '100%' }}>

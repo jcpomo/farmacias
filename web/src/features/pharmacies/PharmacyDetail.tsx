@@ -53,8 +53,8 @@ export function PharmacyDetail({ id }: { id: number }) {
     } catch (e) {
       const apiError = toApiError(e)
 
-      // 409 RESOURCE_IN_USE: atiende en exclusiva algún centro. El mensaje de la API dice cuántos y qué hacer.
-      if (apiError.status === 409) setInUse(apiError.message)
+      // 409 RESOURCE_IN_USE: atiende en exclusiva algún centro o tiene albaranes sin cerrar. El mensaje de la API dice qué hacer.
+      if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
       else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(false)

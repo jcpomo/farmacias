@@ -3,7 +3,7 @@
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import EditOutlined from '@mui/icons-material/EditOutlined'
 import PictureAsPdfOutlined from '@mui/icons-material/PictureAsPdfOutlined'
-import { Button, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/material'
+import { Alert, Button, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/material'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
@@ -44,6 +44,7 @@ export function CenterDetail({ id }: { id: number }) {
   const report = useDownloadCenterReport(id)
   const [tab, setTab] = useState<CenterTab>('summary')
   const [confirming, setConfirming] = useState(false)
+  const [inUse, setInUse] = useState<string | null>(null)
   const { can } = usePermissions()
 
   if (isPending) return <CircularProgress aria-label={es.common.loading} />
@@ -51,12 +52,17 @@ export function CenterDetail({ id }: { id: number }) {
 
   const onDelete = async () => {
     try {
+      setInUse(null)
       await remove.mutateAsync()
       setDeleted(true)
       router.push('/centros')
       enqueueSnackbar(t.deleted, { variant: 'success' })
     } catch (e) {
-      enqueueSnackbar(toApiError(e).message, { variant: 'error' })
+      const apiError = toApiError(e)
+
+      // 409 RESOURCE_IN_USE: tiene albaranes sin cerrar. El mensaje de la API dice cuántos.
+      if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
+      else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(false)
     }
@@ -118,6 +124,11 @@ export function CenterDetail({ id }: { id: number }) {
           )}
         </Stack>
       </Stack>
+      {inUse && (
+        <Alert severity="error" onClose={() => setInUse(null)}>
+          {inUse}
+        </Alert>
+      )}
       <Tabs value={tab} onChange={(_, value: CenterTab) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
         <Tab value="summary" label={t.tabs.summary} {...tabProps('center', 'summary')} />
         <Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('center', 'pharmacies')} />

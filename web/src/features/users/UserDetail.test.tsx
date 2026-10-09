@@ -153,4 +153,28 @@ describe('UserDetail', () => {
     expect(screen.queryByRole('link', { name: es.common.edit })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t.actions.deactivate })).not.toBeInTheDocument()
   })
+
+  it('desactivar a un conductor con albaranes en curso muestra el mensaje de la API', async () => {
+    const message = 'Es el conductor de 3 albaranes pendientes o en ruta. Reasígnalos antes.'
+    runAction.mockRejectedValue(new ApiError(409, 'RESOURCE_IN_USE', message))
+    render(<UserDetail id={5} />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.actions.deactivate }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t.actions.deactivate }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(enqueueSnackbar).not.toHaveBeenCalled()
+  })
+
+  it('borrar a un conductor con albaranes en curso muestra el mensaje y no sale de la ficha', async () => {
+    const message = 'Es el conductor de 2 albaranes pendientes o en ruta. Reasígnalos antes.'
+    removeUser.mockRejectedValue(new ApiError(409, 'RESOURCE_IN_USE', message))
+    render(<UserDetail id={5} />)
+
+    await userEvent.click(screen.getByRole('button', { name: es.common.delete }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: es.common.delete }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(push).not.toHaveBeenCalled()
+  })
 })

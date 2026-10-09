@@ -158,4 +158,17 @@ describe('CenterDetail', () => {
 
     expect(screen.getByText('shipments:5')).toBeInTheDocument()
   })
+
+  it('si tiene albaranes sin cerrar, el borrado muestra el mensaje de la API y se queda', async () => {
+    const message = 'Este centro tiene 2 albaranes sin cerrar.'
+    remove.mockRejectedValue(new ApiError(409, 'RESOURCE_IN_USE', message))
+    render(<CenterDetail id={5} />)
+
+    await userEvent.click(screen.getByRole('button', { name: es.common.delete }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: es.common.delete }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(enqueueSnackbar).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+  })
 })

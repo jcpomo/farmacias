@@ -19,6 +19,9 @@ export const userKeys = {
   detail: (id: number) => ['users', 'detail', id] as const,
 }
 
+/** Raíz de `shipmentKeys` (`features/shipments/api.ts`): literal para no importar `shipments/api`, que importa `userKeys`. */
+const SHIPMENTS_KEY = ['shipments'] as const
+
 export function useUsers(params: UserListParams) {
   const api = useApi()
 
@@ -86,7 +89,11 @@ export function useUserAction() {
       if (user) queryClient.setQueryData(userKeys.detail(id), user)
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
       // El listado de farmacias muestra cuántos usuarios activos tiene cada una.
-      if (user) void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
+      if (user) {
+        void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
+        // Los candidatos a conductor cambian.
+        void queryClient.invalidateQueries({ queryKey: SHIPMENTS_KEY })
+      }
     },
   })
 }
@@ -103,6 +110,8 @@ export function useDeleteUser(id: number) {
       // No se elimina la query de la ficha: seguiría montada y volvería a pedir un usuario que ya no existe.
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
+      // Sus borradores de albarán quedan sin conductor.
+      void queryClient.invalidateQueries({ queryKey: SHIPMENTS_KEY })
     },
   })
 }
