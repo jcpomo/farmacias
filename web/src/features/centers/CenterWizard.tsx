@@ -48,6 +48,12 @@ export function CenterWizard() {
   return <WizardForm options={options.data} />
 }
 
+function initialForm(pharmacies: readonly { id: number }[], pending: boolean): CenterForm {
+  const initial = newCenterForm(pharmacies)
+
+  return pending ? { ...initial, status: 'pending' } : initial
+}
+
 function WizardForm({ options }: { options: CenterOptions }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
@@ -60,13 +66,15 @@ function WizardForm({ options }: { options: CenterOptions }) {
   const [step, setStep] = useState<CenterStep>(1)
   const [planLimitError, setPlanLimitError] = useState(false)
   const [created, setCreated] = useState(false)
-  const form = useForm<CenterForm>({ defaultValues: newCenterForm(pharmacies) })
+  // Uso del plan de la sesión (`billing.usage.centers`: activos de todo el cliente).
+  const limitReached = centerLimitReached(account)
+  const form = useForm<CenterForm>({
+    // Sin plazas (y sin borrador), «Pendiente» es el valor inicial, no una edición: el formulario no nace «sucio».
+    defaultValues: initialForm(pharmacies, limitReached && !foundDraft),
+  })
   const { getValues, setValue, reset, setError, clearErrors, subscribe, formState } = form
   const create = useCreateCenter()
   const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
-
-  // Uso del plan de la sesión (`billing.usage.centers`: activos de todo el cliente).
-  const limitReached = centerLimitReached(account)
 
   useUnsavedChangesGuard(formState.isDirty && !created, t.unsavedConfirm)
 
@@ -74,10 +82,12 @@ function WizardForm({ options }: { options: CenterOptions }) {
   useEffect(() => {
     if (created || !limitReached || getValues('status') !== 'active') return
 
-    setValue('status', 'pending')
+    // Si el usuario aún no ha editado nada, «Pendiente» pasa a ser el valor por defecto (el aviso de salida solo refleja ediciones).
+    if (formState.isDirty) setValue('status', 'pending')
+    else reset({ ...getValues(), status: 'pending' })
     // El error de «sin plazas» (422 anterior) ya no aplica: el centro pasa a «Pendiente», que no ocupa plaza.
     clearErrors('status')
-  }, [created, limitReached, getValues, setValue, clearErrors])
+  }, [created, limitReached, formState.isDirty, getValues, setValue, reset, clearErrors])
 
   // El borrador se guarda en cada cambio, pero no antes de decidir qué hacer con uno anterior (no se pisa).
   useEffect(() => {

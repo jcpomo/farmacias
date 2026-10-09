@@ -172,6 +172,27 @@ describe('CenterWizard', () => {
     expect(screen.getByText(t.limitStartsPending)).toBeInTheDocument()
   })
 
+  it('sin plazas y sin tocar nada, salir por «Cancelar» no pregunta', async () => {
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 2, users: 5 },
+        usage: { pharmacies: 1, centers: 2, users: 1 },
+      },
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<CenterWizard />)
+
+    expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Pendiente')
+    await userEvent.click(screen.getByRole('link', { name: es.common.cancel }))
+
+    expect(confirm).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
   it('con cambios sin guardar pregunta antes de salir por «Cancelar»', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<CenterWizard />)
