@@ -6,6 +6,7 @@ use App\Contracts\BillingGateway;
 use App\Contracts\Geocoder;
 use App\Models\Center;
 use App\Models\Pharmacy;
+use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Permissions\TenantRoleProvisioner;
@@ -115,4 +116,58 @@ function makeCenter(Tenant $tenant, array $pharmacies = [], array $attributes = 
 function centerPayload(array $pharmacyIds, array $overrides = []): array
 {
     return array_replace(CenterFactory::payload(), ['pharmacy_ids' => $pharmacyIds], $overrides);
+}
+/** PNG de 1×1 válido (firma de ejemplo). */
+const SIGNATURE_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+function signatureDataUri(): string
+{
+    return 'data:image/png;base64,'.SIGNATURE_PNG_BASE64;
+}
+
+/**
+ * Albarán de la factoría (borrador sin conductor salvo que $attributes diga otra cosa).
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeShipment(Tenant $tenant, Pharmacy $pharmacy, Center $center, array $attributes = []): Shipment
+{
+    return inTenant($tenant, fn (): Shipment => Shipment::factory()->create([
+        'pharmacy_id' => $pharmacy->id,
+        'center_id' => $center->id,
+        ...$attributes,
+    ]));
+}
+
+/**
+ * Cuerpo válido de POST/PUT /shipments (contrato del hito 5): nevera de ambiente marcada y una línea.
+ *
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function shipmentPayload(int $pharmacyId, int $centerId, array $overrides = []): array
+{
+    return array_replace([
+        'type' => 'residencia',
+        'pharmacy_id' => $pharmacyId,
+        'center_id' => $centerId,
+        'driver_id' => null,
+        'scheduled_at' => '2026-10-20T08:00:00+00:00',
+        'num_packages' => 2,
+        'num_containers' => 1,
+        'container_serials' => 'C-1',
+        'has_food_box' => false,
+        'has_diapers' => true,
+        'other_products' => null,
+        'documentation_included' => true,
+        'has_room_cooler' => true,
+        'room_cooler_serial' => 'R-9',
+        'has_cold_chain_cooler' => false,
+        'cold_chain_cooler_serial' => null,
+        'notes' => null,
+        'items' => [[
+            'name' => 'Omeprazol 20mg', 'national_code' => '123456', 'quantity' => 2, 'batch' => 'L1',
+            'expiry_date' => '2027-01-31', 'requires_cold_chain' => false, 'notes' => null,
+        ]],
+    ], $overrides);
 }

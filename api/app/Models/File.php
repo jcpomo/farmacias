@@ -30,6 +30,12 @@ class File extends Model
 
     public const CATEGORY_AVATAR = 'avatar';
 
+    /** Firma de entrega de un albarán (PNG). */
+    public const CATEGORY_SIGNATURE = 'signature';
+
+    /** Foto de un albarán. */
+    public const CATEGORY_PHOTO = 'photo';
+
     protected $fillable = ['category', 'disk', 'path', 'original_name', 'mime', 'size', 'uploaded_by'];
 
     protected function casts(): array
@@ -38,7 +44,7 @@ class File extends Model
     }
 
     /**
-     * Ficha dueña (Pharmacy o User). Es null si la ficha está borrada: sus archivos ya no se sirven.
+     * Ficha dueña (Pharmacy, User, Center o Shipment). Es null si la ficha está borrada: sus archivos ya no se sirven.
      *
      * @return MorphTo<Model, $this>
      */
