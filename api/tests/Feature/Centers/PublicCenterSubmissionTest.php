@@ -107,11 +107,19 @@ it('ignora el estado y las farmacias que envíe el centro: los fija la invitaci�
     $s = submissionScenario();
     inTenant($s['tenant'], fn () => $s['invitation']->forceFill(['pharmacy_ids' => [$s['a']->id]])->save());
 
-    $this->postJson($s['url'], publicCenterBody(['status' => 'active', 'pharmacy_ids' => [$s['b']->id]]))->assertCreated();
+    $this->postJson($s['url'], publicCenterBody([
+        'status' => 'active', 'pharmacy_ids' => [$s['b']->id], 'created_by' => 999999, 'center_invitation_id' => 999999,
+        'consent_at' => '2001-01-01 00:00:00', 'tenant_id' => 999999,
+    ]))->assertCreated();
 
     inTenant($s['tenant'], function () use ($s): void {
         $center = Center::query()->sole();
-        expect(DB::table('centers')->where('id', $center->id)->value('status'))->toBe('pending')
+        $row = DB::table('centers')->where('id', $center->id)->first();
+        expect($row->created_by)->toBeNull()
+            ->and((int) $row->center_invitation_id)->toBe($s['invitation']->id)
+            ->and((int) $row->tenant_id)->toBe($s['tenant']->id)
+            ->and($row->consent_at)->not->toStartWith('2001')
+            ->and($row->status)->toBe('pending')
             ->and(submittedPharmacyIds($center))->toBe([$s['a']->id]);
     });
 });
@@ -187,7 +195,7 @@ it('no se puede reutilizar: el segundo envío responde 410', function () {
     inTenant($s['tenant'], fn () => expect(Center::query()->count())->toBe(1));
 });
 
-it('de dos envíos simultáneos solo uno crea el centro: el segundo ve la invitación usada al bloquearla', function () {
+it('con una invitación obsoleta en memoria, complete la relee tras el bloqueo y solo un envío crea el centro (el bloqueo de fila no se ejercita en Pest)', function () {
     $s = submissionScenario();
     // La segunda petición ya resolvió el token (invitación pendiente en memoria) cuando la primera termina.
     $stale = CenterInvitation::findByPlainToken($s['token']);
@@ -239,3 +247,17 @@ it('no avisa al creador si está desactivado o borrado', function (string $how) 
 
     Notification::assertNothingSent();
 })->with(['desactivado', 'borrado']);
+
+it('si un reenvío cambió el token tras resolver el enlace, complete responde 404 y no crea nada', function () {
+    $s = submissionScenario();
+    $stale = CenterInvitation::findByPlainToken($s['token']);
+    assert($stale !== null);
+    inTenant($s['tenant'], fn () => app(CenterInvitationService::class)->resend($s['invitation']->fresh()));
+    $attributes = [...CenterRules::normalizeAll(publicCenterBody()), 'status' => Center::STATUS_PENDING];
+
+    expect(fn () => inTenant($s['tenant'], fn () => app(CenterInvitationService::class)->complete($stale, $attributes)))
+        ->toThrow(function (ApiException $e): void {
+            expect($e->status)->toBe(404);
+        });
+    inTenant($s['tenant'], fn () => expect(Center::query()->count())->toBe(0));
+});

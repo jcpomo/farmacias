@@ -126,6 +126,12 @@ final class CenterInvitationService
     {
         $center = DB::transaction(function () use ($invitation, $attributes): Center {
             $locked = $this->lockFresh($invitation);
+
+            // Un reenvío entre la resolución del token y el bloqueo lo sustituye: el enlace usado ya no vale.
+            if (! hash_equals($locked->token_hash, $invitation->token_hash)) {
+                throw self::notFound();
+            }
+
             $this->assertUsable($locked);
 
             $pharmacyIds = $locked->livePharmacyIds();
