@@ -11,7 +11,7 @@ const v = es.shipments.validation
 
 export const MAX_ITEMS = 200
 
-/** Longitudes de texto. Las que el contrato no fija son supuestos del plan: la API vuelve a validar. */
+/** Longitudes de texto. Reflejan `SaveShipmentRequest` de la API, que vuelve a validar. */
 export const LIMITS = {
   serials: 255,
   otherProducts: 500,

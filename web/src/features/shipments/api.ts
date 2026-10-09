@@ -197,7 +197,10 @@ export function useUploadShipmentPhoto(id: number) {
   })
 }
 
-/** Papelera (204). No se elimina la query de la ficha: seguiría montada y volvería a pedir un albarán que ya no se ve. */
+/**
+ * Papelera (204). La ficha se invalida, no se elimina: la API sirve el detalle de un albarán en la papelera
+ * (`deleted_at` y sin acciones), así que volver a ella muestra el estado real y no el de antes del borrado.
+ */
 export function useDeleteShipment(id: number) {
   const api = useApi()
   const queryClient = useQueryClient()
@@ -206,7 +209,10 @@ export function useDeleteShipment(id: number) {
     mutationFn: async () => {
       await api.delete(`/shipments/${id}`)
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: shipmentKeys.lists }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: shipmentKeys.lists })
+      void queryClient.invalidateQueries({ queryKey: shipmentKeys.detail(id) })
+    },
   })
 }
 

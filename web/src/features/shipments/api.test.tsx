@@ -185,6 +185,8 @@ describe('API de albaranes', () => {
     await act(() => remove.current.mutateAsync())
     expect(del).toHaveBeenLastCalledWith('/shipments/12')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: shipmentKeys.lists })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: shipmentKeys.detail(12) })
+    expect(client.getQueryState(shipmentKeys.detail(12))?.isInvalidated).toBe(true)
 
     const { result: purge } = renderHook(() => useForceDeleteShipment(), { wrapper })
     await act(() => purge.current.mutateAsync({ id: 12 }))
