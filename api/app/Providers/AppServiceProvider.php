@@ -18,6 +18,7 @@ use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -51,6 +52,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Los textos de usuario interpolados en emails (nombres, mensajes) no pueden formar enlaces markdown.
+        Markdown::withSecuredEncoding();
+
         // Política única de contraseña: alta, recuperación y cambio desde el perfil.
         PasswordRule::defaults(fn () => PasswordRule::min(8)->letters()->numbers());
 

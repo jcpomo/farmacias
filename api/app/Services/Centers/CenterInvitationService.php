@@ -104,6 +104,10 @@ final class CenterInvitationService
                 throw ApiException::invalidTransition('Solo se pueden reenviar las invitaciones pendientes o caducadas.');
             }
 
+            if ($locked->livePharmacyIds() === []) {
+                throw ApiException::invalidTransition('Las farmacias de esta invitación ya no existen: crea una invitación nueva.');
+            }
+
             $token = $locked->issueToken();
             $locked->save();
 

@@ -89,3 +89,5 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Enlace, en la ficha del centro, a la invitación de la que viene (`center_invitation_id`).
 - `trustProxies` (hito 7) es requisito antes de producción también para `throttle:center-invitation`: sin él, todas las peticiones públicas comparten la IP del proxy y el cupo de 30/min. (El CAPTCHA del envío ya está apuntado en el hito 7.)
 - `SessionGuard` (providers) expulsa al login a quien abre una página pública (`/invitacion-centro`, `/registro`) con una sesión ya revocada; omitirlo en las rutas de `(public)`.
+- Retención: borrar o anonimizar el email de las invitaciones cerradas (usadas, caducadas o revocadas) pasado un plazo.
+- El email de alta de centro enlaza a la ficha aunque quien invitó ya no la vea (acabará en 404).

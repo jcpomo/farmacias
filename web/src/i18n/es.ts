@@ -725,7 +725,7 @@ export const es = {
     copied: 'Enlace copiado.',
     copyFailed: 'No se ha podido copiar. Selecciona el enlace y cópialo a mano.',
     close: 'Cerrar',
-    tooMany: 'Has creado demasiadas invitaciones en la última hora. Espera un poco e inténtalo de nuevo.',
+    tooMany: 'Has enviado demasiadas invitaciones en la última hora. Inténtalo más tarde.',
     status: { pending: 'Pendiente', used: 'Usada', expired: 'Caducada', revoked: 'Revocada' },
     fields: {
       status: 'Estado',
@@ -744,7 +744,7 @@ export const es = {
     public: {
       title: 'Ficha del centro',
       intro: (tenant: string) =>
-        `${tenant} te pide que completes la ficha de tu centro. Solo la verán las farmacias que te atienden.`,
+        `${tenant} te pide que completes la ficha de tu centro. La ficha la recibirá ${tenant} y la usarán las farmacias que te atienden.`,
       pharmacies: 'Farmacias que atienden el centro',
       expiresAt: (date: string) => `El enlace caduca el ${date}.`,
       // La navegación entre pasos usa los textos del asistente de 4B (`es.centers.stepCaption`, `next`, `back`).

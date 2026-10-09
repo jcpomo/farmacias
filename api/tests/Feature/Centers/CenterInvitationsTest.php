@@ -206,7 +206,7 @@ it('reenviar una caducada genera token y caducidad nuevos, anula el enlace anter
 it('solo se reenvían invitaciones pendientes o caducadas', function () {
     $s = invitationsScenario();
     [$pending, $used, $revoked] = inTenant($s['tenant'], fn (): array => [
-        CenterInvitation::factory()->create(['created_by' => $s['owner']->id]),
+        CenterInvitation::factory()->create(['pharmacy_ids' => [$s['a']->id], 'created_by' => $s['owner']->id]),
         CenterInvitation::factory()->used()->create(['created_by' => $s['owner']->id]),
         CenterInvitation::factory()->revoked()->create(['created_by' => $s['owner']->id]),
     ]);
@@ -268,5 +268,21 @@ it('aísla las invitaciones entre clientes', function () {
     ]);
 
     expect(inTenant($s['tenant'], fn () => $victim->fresh()?->status()))->toBe(CenterInvitationStatus::Pending);
+    Notification::assertNothingSent();
+});
+
+it('no reenvía una invitación sin farmacias vivas (422) ni emite enlace', function () {
+    $s = invitationsScenario();
+    $invitation = inTenant($s['tenant'], fn () => CenterInvitation::factory()->create(['pharmacy_ids' => [$s['b']->id], 'created_by' => $s['owner']->id]));
+    inTenant($s['tenant'], fn () => $s['b']->delete());
+    $hash = $invitation->token_hash;
+    Notification::fake();
+    Sanctum::actingAs($s['owner']);
+
+    $this->postJson("/api/center-invitations/{$invitation->id}/resend")
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'INVALID_TRANSITION');
+
+    expect(inTenant($s['tenant'], fn () => CenterInvitation::query()->find($invitation->id)->token_hash))->toBe($hash);
     Notification::assertNothingSent();
 });

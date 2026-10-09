@@ -6,6 +6,7 @@ namespace App\Notifications\Centers;
 
 use App\Jobs\Middleware\SetTenantContext;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -14,7 +15,7 @@ use Illuminate\Support\Carbon;
 /**
  * Enlace de la invitación pública, a la dirección del centro (ruta bajo demanda: el centro no es usuario).
  */
-class CenterInvitationMail extends Notification implements ShouldQueue
+class CenterInvitationMail extends Notification implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable;
 
