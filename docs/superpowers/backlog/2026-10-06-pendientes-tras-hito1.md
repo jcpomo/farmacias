@@ -22,7 +22,7 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 
 ### API
 - `trustProxies` para Dokploy/Traefik (los limitadores de rate dependen de la IP del cliente).
-- CAPTCHA (Turnstile) en registro y solicitud de demostración.
+- CAPTCHA (Turnstile) en registro, solicitud de demostración y envío de la invitación pública de centros (`POST /public/center-invitations/{token}`, hito 4).
 - `afterCommit` en las notificaciones de facturación encoladas dentro de transacciones.
 - Eventos Stripe fuera de orden.
 - Mapping de errores de Stripe a 502/503.
