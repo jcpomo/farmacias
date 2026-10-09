@@ -30,6 +30,7 @@ use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\Shipments\ShipmentController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
@@ -113,6 +114,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         ->can('delete', 'centerInvitation');
     Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
         ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
+    Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

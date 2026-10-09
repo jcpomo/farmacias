@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Models\Concerns\HasFiles;
 use App\Support\Tenancy\BelongsToTenant;
 use Database\Factories\ShipmentFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -242,5 +243,32 @@ class Shipment extends Model
             ->where('category', File::CATEGORY_PHOTO)
             ->orderBy('created_at')
             ->orderBy('id');
+    }
+
+    /**
+     * Visibilidad (hito 5, §3.4): sin pharmacies.access_all, los albaranes de las farmacias visibles; con
+     * shipments.view_assigned_only (salvo el Titular, que tiene todos los permisos y lo ve todo), además, solo aquellos
+     * de los que es conductor y que no son borradores.
+     *
+     * @param  Builder<Shipment>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->hasAllPharmacies()) {
+            $query->whereIn($this->qualifyColumn('pharmacy_id'), Pharmacy::query()->visibleTo($user)->select('pharmacies.id'));
+        }
+
+        if (! $user->isOwner() && $user->checkPermissionTo('shipments.view_assigned_only')) {
+            $query->where($this->qualifyColumn('driver_id'), $user->id)
+                ->where($this->qualifyColumn('status'), '!=', self::STATUS_DRAFT);
+        }
+    }
+
+    /**
+     * El mismo scope sobre esta fila, también si está en la papelera (lo usan la Policy, restaurar y el PDF).
+     */
+    public function isVisibleTo(User $user): bool
+    {
+        return self::withTrashed()->visibleTo($user)->whereKey($this->id)->exists();
     }
 }
