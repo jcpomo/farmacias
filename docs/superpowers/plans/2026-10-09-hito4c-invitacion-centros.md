@@ -56,7 +56,7 @@ Este plan se escribió en paralelo con 4A y 4B. Los nombres siguientes se han **
 | A5 | `App\Support\Centers\CenterOptions::forApi(): array` (la forma de `GET /centers/options`). | Tarea 4 |
 | A6 | `App\Services\Purge\CentersPurger` (borra `center_user`, `center_pharmacy` y `centers` con `DB::table`; ya importa `DB`), registrado en el `tag([FilesPurger::class, CentersPurger::class, CoreTenantPurger::class], 'gesfar.purgers')`; `fullTenant()` de `PurgeTenantsTest` ya crea centros. | Tarea 2 |
 | A7 | `Database\Factories\CenterFactory::payload(): array` (ficha completa y válida de los 7 pasos con `status` y `consentimiento: false`, sin `pharmacy_ids`) y los helpers de `tests/Pest.php` `makeCenter(Tenant $tenant, array $pharmacies = [], array $attributes = [])` y `centerPayload(array $pharmacyIds, array $overrides = [])`. 4A define en sus pruebas los helpers globales `centersScenario`, `stepBody`, `centerPharmacyIds`, `techniciansScenario`…: este plan no los repite. | Tarea 5 |
-| A8 | `ErrorCode::GeocoderUnavailable` justo después de `PlanBelowUsage`; este plan añade `InvitationExpired` tras él. Rutas de centros de 4A en el grupo `tenant`, la última `Route::get('/centers/{center}/report', …)`; `RouteAuditTest::PUBLIC_API_ROUTES` sin cambios en 4A. | Tareas 1, 3 y 4 |
+| A8 | `ErrorCode::GeocoderUnavailable` justo después de `PlanBelowUsage`; este plan añade `InvitationExpired` tras él. Rutas de centros de 4A en el grupo `tenant`; la última del grupo es `Route::post('/centers/{center}/restore', …)->withTrashed()->can('restore', 'center');` (tras `/geocode`); los controladores de centros viven en `App\Http\Controllers\Centers\`; `RouteAuditTest::PUBLIC_API_ROUTES` sin cambios en 4A. | Tareas 1, 3 y 4 |
 
 **De 4B (web):**
 
@@ -109,7 +109,7 @@ type CenterInvitation = {
   revoked_at: string | null
   created_at: string
   created_by: { id: number; name: string } | null
-  center: { id: number; nombre_centro: string } | null // null si no hay centro o está en la papelera
+  center: { id: number; nombre_centro: string } | null // null si no hay centro, está en la papelera o quien consulta no lo ve
 }
 type PublicCenterInvitation = {
   tenant_name: string
@@ -122,7 +122,7 @@ type PublicCenterInvitation = {
 ## Puntos de atención en la revisión
 
 1. **Dos envíos simultáneos del mismo enlace.** Solo uno crea el centro: el otro bloquea la fila de la invitación, la encuentra usada y recibe 410. El índice único en `centers.center_invitation_id` es la segunda barrera. Lo prueba la tarea 5.
-2. **El token no aparece en claro en ningún sitio guardado** salvo el email: ni en `center_invitations` ni en `GET /center-invitations`. Reenviar anula el enlace anterior. Lo prueba la tarea 3.
+2. **El token no aparece en claro en ningún sitio guardado** salvo el email: ni en `center_invitations` ni en `GET /center-invitations`. Reenviar anula el enlace anterior. Lo prueba la tarea 3. (Residuo aceptado, igual que `SetPasswordNotification`: la URL viaja en el job de la cola hasta que se envía el email y en los logs de acceso del proxy; no se registra en logs de la aplicación.)
 3. **Cliente suspendido o sin suscripción.** La página pública responde 404 (no 402 ni 410): no revela que la invitación existe. Lo prueba la tarea 4.
 4. **Contexto de cliente.** Tras una petición pública, `TenantContext` queda vacío; la sesión de otro cliente en el navegador no influye en dónde se crea el centro. Lo prueban las tareas 4 y 5.
 5. **El centro no elige su estado ni sus farmacias.** `status` y `pharmacy_ids` del cuerpo se ignoran; el centro queda `pending` (no consume plaza del plan) con las farmacias vivas de la invitación. Lo prueba la tarea 5.
@@ -138,13 +138,13 @@ type PublicCenterInvitation = {
 | `api/app/Support/Api/ErrorCode.php` | `INVITATION_EXPIRED` | 1 |
 | `api/app/Services/Purge/CentersPurger.php` (de 4A) | Purga de `center_invitations` | 2 |
 | `api/app/Services/Centers/CenterInvitationService.php` | Crear, revocar, reenviar, comprobar y completar | 3, 4, 5 |
-| `api/app/Policies/CenterInvitationPolicy.php`, `api/app/Http/Requests/Centers/StoreCenterInvitationRequest.php`, `api/app/Http/Resources/CenterInvitationResource.php`, `api/app/Http/Controllers/CenterInvitationController.php` | Rutas de cliente | 3 |
+| `api/app/Policies/CenterInvitationPolicy.php`, `api/app/Http/Requests/Centers/StoreCenterInvitationRequest.php`, `api/app/Http/Resources/CenterInvitationResource.php`, `api/app/Http/Controllers/Centers/CenterInvitationController.php` | Rutas de cliente | 3 |
 | `api/app/Notifications/Centers/CenterInvitationMail.php`, `api/app/Notifications/Centers/CenterInvitationCompletedMail.php` | Emails en cola | 3, 5 |
 | `api/app/Http/Middleware/ResolveCenterInvitation.php`, `api/app/Http/Controllers/Public/PublicCenterInvitationController.php`, `api/app/Http/Requests/Centers/SubmitCenterInvitationRequest.php` | Rutas públicas | 4, 5 |
 | `api/app/Providers/AppServiceProvider.php`, `api/routes/api.php`, `api/tests/Feature/Security/RouteAuditTest.php` | Limitadores, rutas y auditoría | 3, 4, 5 |
 | `web/src/features/centerInvitations/{api.ts,schemas.ts,InvitationLink.tsx,InviteCenterDialog.tsx,InviteCenterButton.tsx}` | Invitar y mostrar el enlace | 6 |
 | `web/src/features/centerInvitations/CenterInvitationsTable.tsx`, `web/src/app/(app)/(main)/centros/invitaciones/page.tsx` | Listado con revocar y reenviar | 7 |
-| `web/src/features/centerInvitations/{publicApi.ts,PublicCenterWizard.tsx,PublicCenterInvitation.tsx}`, `web/src/app/(public)/invitacion-centro/[token]/page.tsx` | Página pública | 8 |
+| `web/src/features/centerInvitations/{publicApi.ts,PublicCenterWizard.tsx,PublicCenterInvitation.tsx}`, `web/src/app/(public)/invitacion-centro/[token]/page.tsx`, `web/next.config.ts` | Página pública (y cabeceras `Referrer-Policy: no-referrer` y `X-Robots-Tag` de su ruta) | 8 |
 | `web/src/lib/api/types.ts`, `web/src/i18n/es.ts`, `web/src/test/fixtures.ts`, `web/src/features/centers/CentersTable.tsx` (de 4B) | Tipos, textos, datos de prueba y botones en el listado de centros | 6 |
 | `CLAUDE.md`, `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md` | Reglas y pendientes | 9 |
 
@@ -661,10 +661,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 En `api/tests/Feature/Billing/PurgeTenantsTest.php`:
 
 1. Añadir `use App\Models\CenterInvitation;` a los `use`.
-2. En `fullTenant()`, justo después de `$owner->pharmacies()->attach($pharmacy->id);`, añadir:
+2. En `fullTenant()`, justo después de `$center->technicians()->attach($owner->id);`, añadir (la invitación usada y su centro se apuntan entre sí, para cubrir las dos FK `nullOnDelete` al purgar):
 
 ```php
-    inTenant($tenant, fn () => CenterInvitation::factory()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id]));
+    inTenant($tenant, function () use ($pharmacy, $owner, $center): void {
+        $invitation = CenterInvitation::factory()->used()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id, 'center_id' => $center->id]);
+        $center->forceFill(['center_invitation_id' => $invitation->id])->save();
+    });
 ```
 
 3. En la prueba «borra todos los datos del cliente vencido y deja intactos los demás», añadir a la cadena de `expect($survivor('pharmacies'))…`:
@@ -714,7 +717,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `api/app/Policies/CenterInvitationPolicy.php`
   - `api/app/Http/Requests/Centers/StoreCenterInvitationRequest.php`
   - `api/app/Http/Resources/CenterInvitationResource.php`
-  - `api/app/Http/Controllers/CenterInvitationController.php`
+  - `api/app/Http/Controllers/Centers/CenterInvitationController.php` (los controladores de centros de 4A viven en `App\Http\Controllers\Centers`)
   - `api/app/Notifications/Centers/CenterInvitationMail.php`
 - Modificar: `api/routes/api.php`, `api/app/Providers/AppServiceProvider.php`
 - Test: `api/tests/Feature/Centers/CenterInvitationsTest.php`
@@ -724,7 +727,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produce:
   - `CenterInvitationService::create(list<int> $pharmacyIds, ?string $email, User $actor): array{0: CenterInvitation, 1: string}` (invitación y token en claro), `revoke(CenterInvitation): void`, `resend(CenterInvitation): array{0: CenterInvitation, 1: string}`, `url(string $token): string`.
   - `CenterInvitationPolicy`: `viewAny`, `create`, `delete`, `resend`.
-  - `CenterInvitationResource` con `withUrl(string)`; JSON `CenterInvitation` del contrato.
+  - `CenterInvitationResource` con `withUrl(string)`; JSON `CenterInvitation` del contrato (`center` solo si quien consulta lo ve: `Center::visibleTo`).
   - `CenterInvitationMail(int $tenantId, string $tenantName, string $url, Carbon $expiresAt)`, notificación en cola con `SetTenantContext`.
   - Limitador `center-invitations-create`: 20 por hora y cliente, compartido por crear y reenviar.
   - Rutas `GET|POST /center-invitations`, `DELETE /center-invitations/{centerInvitation}`, `POST /center-invitations/{centerInvitation}/resend`.
@@ -879,12 +882,16 @@ it('sin acceso a todas las farmacias solo ve las invitaciones de usuarios que ve
         CenterInvitation::factory()->create(['pharmacy_ids' => [$s['a']->id, $s['b']->id], 'created_by' => $s['colleague']->id]),
         CenterInvitation::factory()->create(['pharmacy_ids' => [$s['b']->id], 'created_by' => $s['owner']->id]),
     ]);
+    // Centro atendido solo por B (que el farmacéutico no ve): la invitación se lista, pero sin su centro.
+    $hidden = makeCenter($s['tenant'], [$s['b']], ['nombre_centro' => 'Residencia oculta']);
+    inTenant($s['tenant'], fn () => $mine->forceFill(['center_id' => $hidden->id])->save());
     Sanctum::actingAs($s['pharmacist']);
 
     $response = $this->getJson('/api/center-invitations')->assertOk();
     expect($response->json('data.*.id'))->toEqualCanonicalizing([$mine->id, $colleagues->id]);
     $row = collect($response->json('data'))->firstWhere('id', $colleagues->id);
-    expect($row['pharmacies'])->toBe([['id' => $s['a']->id, 'name' => 'Farmacia A']]);
+    expect($row['pharmacies'])->toBe([['id' => $s['a']->id, 'name' => 'Farmacia A']])
+        ->and(collect($response->json('data'))->firstWhere('id', $mine->id)['center'])->toBeNull();
 
     $this->deleteJson("/api/center-invitations/{$owners->id}")->assertNotFound();
     $this->postJson("/api/center-invitations/{$owners->id}/resend")->assertNotFound();
@@ -1348,16 +1355,17 @@ class CenterInvitationResource extends JsonResource
 
 - [ ] **Paso 6: Controlador**
 
-`api/app/Http/Controllers/CenterInvitationController.php`:
+`api/app/Http/Controllers/Centers/CenterInvitationController.php`:
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Centers;
 
 use App\Enums\CenterInvitationStatus;
+use App\Http\Controllers\Controller;
 use App\Http\Requests\Centers\StoreCenterInvitationRequest;
 use App\Http\Resources\CenterInvitationResource;
 use App\Models\CenterInvitation;
@@ -1377,7 +1385,7 @@ class CenterInvitationController extends Controller
     {
         $actor = $this->actor($request);
         $status = CenterInvitationStatus::tryFrom(ListQuery::filter($request, 'status') ?? '');
-        $query = CenterInvitation::query()->visibleTo($actor)->with(['creator', 'center']);
+        $query = CenterInvitation::query()->visibleTo($actor)->with(['creator', 'center' => fn ($center) => $center->visibleTo($actor)]);
 
         if ($status !== null) {
             $query->withStatus($status);
@@ -1414,7 +1422,8 @@ class CenterInvitationController extends Controller
 
     private function withUrl(CenterInvitation $invitation, string $token, User $actor): CenterInvitationResource
     {
-        $invitation->load(['creator', 'center']);
+        // El centro creado solo se enseña a quien lo ve (Center::visibleTo); si no, `center` es null.
+        $invitation->load(['creator', 'center' => fn ($center) => $center->visibleTo($actor)]);
         CenterInvitation::hydratePharmacies([$invitation], $actor);
 
         return (new CenterInvitationResource($invitation))->withUrl($this->invitations->url($token));
@@ -1437,11 +1446,11 @@ En `api/routes/api.php`:
 1. Añadir los `use`:
 
 ```php
-use App\Http\Controllers\CenterInvitationController;
+use App\Http\Controllers\Centers\CenterInvitationController;
 use App\Models\CenterInvitation;
 ```
 
-2. Dentro del grupo `Route::middleware(['auth:sanctum', 'tenant'])`, tras la última ruta de centros de 4A (`Route::get('/centers/{center}/report', …)`), añadir:
+2. Dentro del grupo `Route::middleware(['auth:sanctum', 'tenant'])`, al final del grupo, tras la última ruta de 4A (`Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');`), añadir:
 
 ```php
     Route::get('/center-invitations', [CenterInvitationController::class, 'index'])->can('viewAny', CenterInvitation::class);
@@ -1481,7 +1490,7 @@ Expected: PASS (las rutas nuevas llevan `can:` y el grupo `tenant`).
 
 ```bash
 composer lint && composer analyse && composer test
-cd .. && git add api/app/Services/Centers/CenterInvitationService.php api/app/Policies/CenterInvitationPolicy.php api/app/Http/Requests/Centers/StoreCenterInvitationRequest.php api/app/Http/Resources/CenterInvitationResource.php api/app/Http/Controllers/CenterInvitationController.php api/app/Notifications/Centers/CenterInvitationMail.php api/routes/api.php api/app/Providers/AppServiceProvider.php api/tests/Feature/Centers/CenterInvitationsTest.php
+cd .. && git add api/app/Services/Centers/CenterInvitationService.php api/app/Policies/CenterInvitationPolicy.php api/app/Http/Requests/Centers/StoreCenterInvitationRequest.php api/app/Http/Resources/CenterInvitationResource.php api/app/Http/Controllers/Centers/CenterInvitationController.php api/app/Notifications/Centers/CenterInvitationMail.php api/routes/api.php api/app/Providers/AppServiceProvider.php api/tests/Feature/Centers/CenterInvitationsTest.php
 git commit -m "feat(api): gestión de invitaciones a centros
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -1846,7 +1855,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consume: `CenterRules::forCreate()` y `CenterRules::normalizeAll()` (A3), `CenterService::create(array $attributes, array $pharmacyIds, ?User $actor)` (A4), `CenterFactory::payload()` (A7), `ResolveCenterInvitation` y `assertUsable()` (tarea 4).
 - Produce:
-  - `SubmitCenterInvitationRequest`: `Arr::except(CenterRules::forCreate($this->all()), ['status'])` (sin `pharmacy_ids`: `forCreate` no las incluye) con `consentimiento` `required|accepted`; `centerAttributes(): array` = `CenterRules::normalizeAll($this->validated())` con `status = Center::STATUS_PENDING` (y `consentimiento = true`).
+  - `SubmitCenterInvitationRequest`: `Arr::except(CenterRules::forCreate($this->all()), ['status'])` (sin `pharmacy_ids`: `forCreate` no las incluye) con `consentimiento` `required|accepted`; `centerAttributes(): array` = `CenterRules::normalizeAll($this->validated())` con `status = Center::STATUS_PENDING` y `consentimiento = true` fijado aquí (`accepted` admite `yes`/`on`/`true`, que `normalize()` convertiría en `false`).
   - `CenterInvitationService::complete(CenterInvitation $invitation, array $attributes): Center`: transacción con `lockForUpdate` sobre la invitación; crea el centro con `CenterService::create($attributes, farmacias vivas, null)` (pendiente, sin autor), le pone `consent_at = now` y `center_invitation_id` con `forceFill`; marca `used_at` y `center_id`; avisa al creador si sigue activo.
   - `CenterInvitationCompletedMail(int $centerId, string $centerName)`, notificación en cola al `User` creador con `SetTenantContext`.
   - `POST /public/center-invitations/{token}` → 201 `{data: {nombre_centro}}`.
@@ -1876,6 +1885,8 @@ use Database\Factories\CenterFactory;
 use Database\Factories\CenterInvitationFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use App\Jobs\Middleware\SetTenantContext;
+use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -1950,12 +1961,12 @@ it('crea el centro pendiente con las farmacias de la invitación, guarda el cons
             ->and($invitation?->status())->toBe(CenterInvitationStatus::Used)
             ->and($invitation?->center_id)->toBe($center->id);
     });
-    expect(app(App\Support\Tenancy\TenantContext::class)->has())->toBeFalse();
+    expect(app(TenantContext::class)->has())->toBeFalse();
     Notification::assertSentTo(
         $s['owner'],
         CenterInvitationCompletedMail::class,
         fn (CenterInvitationCompletedMail $mail): bool => $mail->centerName === 'Residencia Los Olivos'
-            && $mail->middleware($s['owner'], 'mail')[0] instanceof App\Jobs\Middleware\SetTenantContext,
+            && $mail->middleware($s['owner'], 'mail')[0] instanceof SetTenantContext,
     );
 });
 
@@ -2016,6 +2027,14 @@ it('exige el consentimiento y no gasta la invitación', function (array $body) {
     'sin consentimiento' => fn () => Arr::except(publicCenterBody(), ['consentimiento']),
     'rechazado' => fn () => publicCenterBody(['consentimiento' => false]),
 ]);
+
+it('guarda el consentimiento como true con cualquier valor que admite accepted', function (mixed $value) {
+    $s = submissionScenario();
+
+    $this->postJson($s['url'], publicCenterBody(['consentimiento' => $value]))->assertCreated();
+
+    expect((bool) DB::table('centers')->where('tenant_id', $s['tenant']->id)->value('consentimiento'))->toBeTrue();
+})->with(['yes', 'on', 'true', 1]);
 
 it('valida los campos de la ficha con las reglas del asistente y no gasta la invitación', function () {
     $s = submissionScenario();
@@ -2281,13 +2300,14 @@ final class SubmitCenterInvitationRequest extends FormRequest
 
     /**
      * Columnas listas para CenterService::create(): sin `status` validado, normalizeAll() lo deja en null y aquí se
-     * fija en pendiente. `consentimiento` sale true (`accepted`).
+     * fija en pendiente. `consentimiento` se fija en true: `accepted` admite también `yes`, `on` o `true`, que
+     * normalize() (solo true, 1 y '1') guardaría como false.
      *
      * @return array<string, mixed>
      */
     public function centerAttributes(): array
     {
-        return [...CenterRules::normalizeAll($this->validated()), 'status' => Center::STATUS_PENDING];
+        return [...CenterRules::normalizeAll($this->validated()), 'status' => Center::STATUS_PENDING, 'consentimiento' => true];
     }
 }
 ```
@@ -2439,9 +2459,7 @@ En `web/src/i18n/es.ts`, al final del objeto (antes de `} as const`), añadir:
         `${tenant} te pide que completes la ficha de tu centro. Solo la verán las farmacias que te atienden.`,
       pharmacies: 'Farmacias que atienden el centro',
       expiresAt: (date: string) => `El enlace caduca el ${date}.`,
-      stepOf: (step: number, total: number) => `Paso ${step} de ${total}`,
-      next: 'Continuar',
-      back: 'Atrás',
+      // La navegación entre pasos usa los textos del asistente de 4B (`es.centers.stepCaption`, `next`, `back`).
       submit: 'Enviar ficha',
       consentText: (tenant: string) =>
         `${tenant} tratará los datos de esta ficha para prestar al centro el servicio de atención farmacéutica. Puedes ejercer tus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad dirigiéndote a la farmacia.`,
@@ -3507,15 +3525,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `web/src/features/centerInvitations/PublicCenterWizard.tsx`
   - `web/src/features/centerInvitations/PublicCenterInvitation.tsx`
   - `web/src/app/(public)/invitacion-centro/[token]/page.tsx`
+- Modificar: `web/next.config.ts` (cabeceras de `/invitacion-centro/:path*`)
 - Test: `web/src/features/centerInvitations/PublicCenterInvitation.test.tsx`
 
 **Interfaces:**
-- Consume: `publicApi`; de 4B: `CenterStepFields` (B1), `emptyCenterForm`, `CenterForm`, `CenterStep`, `stepIssues`, `firstInvalidStep`, `showIssues`, `toCenterPayload`, `StepContext` y `applyCenterErrors` (B2), `es.centers.steps`/`stepTitles` (B5); `PublicCenterInvitation` (tarea 6), `LoadError`, `formatDate`.
+- Consume: `publicApi`; de 4B: `CenterStepFields` (B1), `emptyCenterForm`, `CenterForm`, `CenterStep`, `stepIssues`, `firstInvalidStep`, `showIssues`, `toCenterPayload`, `StepContext` y `applyCenterErrors` (B2), `useStepFocus` (`fieldsRef`, `headingRef`, `focusFirstError`, `focusStep`; `web/src/features/centers/useStepFocus.ts`) y `useUnsavedChangesGuard`, `es.centers.steps`/`stepTitles`/`stepCaption`/`next`/`back`/`unsavedConfirm` (B5); `PublicCenterInvitation` (tarea 6), `LoadError`, `formatDate`.
 - Produce:
   - `isInvitationToken(token)`, `usePublicCenterInvitation(token)` (sin reintentos; desactivada si el token no tiene formato), `useSubmitPublicCenter(token)`.
-  - `<PublicCenterWizard token invitation onDone onGone />`: los 7 pasos de 4B con `mode="public"` (sin estado ni farmacias; el paso 7 pinta la casilla de consentimiento de 4B, que forma parte del formulario), «Continuar» valida el paso con `stepIssues`, «Atrás» conserva lo escrito, el cuerpo sale de `toCenterPayload(values, 'public')` (sin `status` ni `pharmacy_ids`, con `consentimiento: true`), 422 → primer paso con error (`applyCenterErrors`), 404/410 → `onGone`.
+  - `<PublicCenterWizard token invitation onDone onGone />`: los 7 pasos de 4B con `mode="public"` (sin estado ni farmacias; el paso 7 pinta la casilla de consentimiento de 4B, que forma parte del formulario) y la misma navegación que `CenterWizard`: `stepCaption` en móvil y `Stepper` desde `md`, título del paso en un `h2` con `tabIndex={-1}` (`headingRef`), campos dentro de `fieldsRef`, `focusStep()` al cambiar de paso y `focusFirstError()` tras pintar errores; «Continuar» valida el paso con `stepIssues`, «Atrás» (solo desde el paso 2) conserva lo escrito, aviso de cambios sin guardar (`useUnsavedChangesGuard`), el cuerpo sale de `toCenterPayload(values, 'public')` (sin `status` ni `pharmacy_ids`, con `consentimiento: true`), 422 → primer paso con error (`applyCenterErrors`), 404/410 → `onGone`.
   - `<PublicCenterInvitation token />`: cabecera (cliente, farmacias, caducidad), asistente, agradecimiento y estados de error (404, 410, otros con «Reintentar»).
-  - Página pública con `robots: noindex` y `referrer: 'no-referrer'`.
+  - Página pública con `robots: noindex` y `referrer: 'no-referrer'` en `metadata`, y las mismas reglas como cabeceras HTTP (`Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`) para `/invitacion-centro/:path*` en `next.config.ts`.
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
 
@@ -3624,6 +3643,7 @@ vi.mock('@/features/centers/schemas/errors', () => ({
 }))
 
 const t = es.centerInvitations.public
+const c = es.centers
 const TOKEN = 'a'.repeat(64)
 const URL = `/public/center-invitations/${TOKEN}`
 const invitation: Invitation = {
@@ -3644,7 +3664,7 @@ function renderPage(token = TOKEN) {
 async function fillUntilLastStep() {
   for (let n = 1; n <= 7; n++) {
     await userEvent.type(await screen.findByLabelText(`Campo ${n} (public)`), `valor ${n}`)
-    if (n < 7) await userEvent.click(screen.getByRole('button', { name: t.next }))
+    if (n < 7) await userEvent.click(screen.getByRole('button', { name: c.next }))
   }
 }
 
@@ -3669,15 +3689,18 @@ describe('PublicCenterInvitation', () => {
     renderPage()
     await screen.findByLabelText('Campo 1 (public)')
 
-    await userEvent.click(screen.getByRole('button', { name: t.next }))
+    await userEvent.click(screen.getByRole('button', { name: c.next }))
     expect(screen.getByText('Campo obligatorio')).toBeInTheDocument()
     expect(screen.queryByLabelText('Campo 2 (public)')).not.toBeInTheDocument()
 
-    await userEvent.type(screen.getByLabelText('Campo 1 (public)'), 'Residencia')
-    await userEvent.click(screen.getByRole('button', { name: t.next }))
-    expect(screen.getByLabelText('Campo 2 (public)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: c.back })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: t.back }))
+    await userEvent.type(screen.getByLabelText('Campo 1 (public)'), 'Residencia')
+    await userEvent.click(screen.getByRole('button', { name: c.next }))
+    expect(screen.getByLabelText('Campo 2 (public)')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: c.stepTitles[1] })).toHaveFocus()
+
+    await userEvent.click(screen.getByRole('button', { name: c.back }))
     expect(screen.getByLabelText('Campo 1 (public)')).toHaveValue('Residencia')
   })
 
@@ -3832,6 +3855,8 @@ import {
 import { applyCenterErrors } from '@/features/centers/schemas/errors'
 import { emptyCenterForm, type CenterForm, type CenterStep } from '@/features/centers/schemas/form'
 import { CenterStepFields } from '@/features/centers/steps/CenterStepFields'
+import { useStepFocus } from '@/features/centers/useStepFocus'
+import { useUnsavedChangesGuard } from '@/features/centers/useUnsavedChangesGuard'
 import { es } from '@/i18n/es'
 import { toApiError, type ApiError } from '@/lib/api/errors'
 import type { PublicCenterInvitation } from '@/lib/api/types'
@@ -3853,25 +3878,36 @@ type Props = {
 
 /**
  * Los 7 pasos del asistente de 4B en modo público: sin estado ni farmacias (los fija la invitación) y con el
- * consentimiento RGPD en el paso 7. Solo se monta el paso actual; React Hook Form conserva los valores de los demás.
+ * consentimiento RGPD en el paso 7. Misma navegación, validación y foco que `CenterWizard` (`useStepFocus`). Solo se
+ * monta el paso actual; React Hook Form conserva los valores de los demás.
  */
 export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props) {
   const form = useForm<CenterForm>({ defaultValues: emptyCenterForm() })
-  const { getValues, setError, clearErrors } = form
+  const { getValues, setError, clearErrors, formState } = form
   const submit = useSubmitPublicCenter(token)
   const [step, setStep] = useState<CenterStep>(1)
   const [formError, setFormError] = useState<string | null>(null)
+  const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
+
+  // Al terminar (o si el enlace deja de servir) el asistente se desmonta y el aviso desaparece con él.
+  useUnsavedChangesGuard(formState.isDirty, c.unsavedConfirm)
+
+  const goTo = (next: CenterStep) => {
+    setStep(next)
+    focusStep()
+  }
 
   const validate = (target: CenterStep): boolean => {
     clearErrors()
     const issues = stepIssues(target, getValues(), CTX)
     showIssues(issues, setError)
+    if (issues.length > 0) focusFirstError()
 
     return issues.length === 0
   }
 
   const next = () => {
-    if (validate(step)) setStep((step + 1) as CenterStep)
+    if (validate(step)) goTo((step + 1) as CenterStep)
   }
 
   const send = async () => {
@@ -3879,7 +3915,7 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
     const invalid = firstInvalidStep(getValues(), CTX)
 
     if (invalid !== null) {
-      setStep(invalid)
+      goTo(invalid)
       validate(invalid)
 
       return
@@ -3900,7 +3936,8 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
       // Un único POST con los 7 pasos: se vuelve al primer paso con errores (el consentimiento es del 7).
       const first = applyCenterErrors(apiError, setError)
       if (first !== null) {
-        setStep(first)
+        goTo(first)
+        focusFirstError()
 
         return
       }
@@ -3921,6 +3958,9 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
           else next()
         }}
       >
+        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', md: 'none' } }}>
+          {c.stepCaption(step, c.steps.length, c.steps[step - 1])}
+        </Typography>
         <Stepper activeStep={step - 1} alternativeLabel sx={{ display: { xs: 'none', md: 'flex' } }}>
           {c.steps.map(label => (
             <Step key={label}>
@@ -3928,15 +3968,14 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
             </Step>
           ))}
         </Stepper>
-        <Stack spacing={0.5}>
-          <Typography variant="overline" color="text.secondary">
-            {t.stepOf(step, LAST)}
-          </Typography>
-          <Typography variant="h2">{c.stepTitles[step - 1]}</Typography>
-        </Stack>
+        <Typography variant="h2" component="h2" tabIndex={-1} ref={headingRef} sx={{ outline: 'none' }}>
+          {c.stepTitles[step - 1]}
+        </Typography>
         {formError && <Alert severity="error">{formError}</Alert>}
 
-        <CenterStepFields step={step} mode="public" options={invitation.options} />
+        <div ref={fieldsRef}>
+          <CenterStepFields step={step} mode="public" options={invitation.options} />
+        </div>
 
         {step === LAST && (
           <Typography variant="body2" color="text.secondary">
@@ -3944,12 +3983,10 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
           </Typography>
         )}
 
-        <Stack direction="row" justifyContent="space-between">
-          <Button onClick={() => setStep((step - 1) as CenterStep)} disabled={step === 1}>
-            {t.back}
-          </Button>
+        <Stack direction="row" justifyContent="flex-end" spacing={1}>
+          {step > 1 && <Button onClick={() => goTo((step - 1) as CenterStep)}>{c.back}</Button>}
           <Button type="submit" variant="contained" disabled={submit.isPending}>
-            {step === LAST ? t.submit : t.next}
+            {step === LAST ? t.submit : c.next}
           </Button>
         </Stack>
       </Stack>
@@ -4088,6 +4125,28 @@ export default async function CenterInvitationPage({ params }: { params: Promise
 }
 ```
 
+En `web/next.config.ts`, sustituir:
+
+```ts
+    return [{ source: '/:path*', headers: securityHeaders }]
+```
+
+por (la regla posterior gana para la misma cabecera; la `metadata` cubre el HTML y esto, además, cualquier respuesta de la ruta):
+
+```ts
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // El token va en la URL de la invitación pública: ni Referer ni indexación.
+      {
+        source: '/invitacion-centro/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ]
+```
+
 - [ ] **Paso 7: Ejecutar las pruebas y ver que pasan**
 
 Run: `pnpm test src/features/centerInvitations`
@@ -4097,7 +4156,7 @@ Expected: PASS.
 
 ```bash
 pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build
-cd .. && git add web/src/features/centerInvitations "web/src/app/(public)/invitacion-centro"
+cd .. && git add web/src/features/centerInvitations "web/src/app/(public)/invitacion-centro" web/next.config.ts
 git commit -m "feat(web): página pública de invitación a centros
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -4125,7 +4184,7 @@ Al final de «Reglas de arquitectura (no negociables)», añadir:
 Al final de «Reglas de la web», añadir:
 
 ```markdown
-- Páginas públicas en `src/app/(public)`: sin sesión ni redirección; llaman a la API con `publicApi`. Si llevan un token en la URL, declaran en `metadata` `referrer: 'no-referrer'` y `robots: { index: false, follow: false }`. La invitación de centros (`/invitacion-centro/[token]`) reutiliza el asistente de centros en modo `public` (`CenterStepFields`, `stepIssues`, `toCenterPayload(values, 'public')` y `applyCenterErrors`; el consentimiento es el campo `consentimiento` del paso 7): un cambio en los pasos se prueba también allí.
+- Páginas públicas en `src/app/(public)`: sin sesión ni redirección; llaman a la API con `publicApi`. Si llevan un token en la URL, declaran en `metadata` `referrer: 'no-referrer'` y `robots: { index: false, follow: false }`, y su ruta añade en `next.config.ts` `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`. La invitación de centros (`/invitacion-centro/[token]`) reutiliza el asistente de centros en modo `public` (`CenterStepFields`, `stepIssues`, `toCenterPayload(values, 'public')`, `applyCenterErrors`, `useStepFocus` y `useUnsavedChangesGuard`; el consentimiento es el campo `consentimiento` del paso 7): un cambio en los pasos o en su navegación se prueba también allí.
 - Un enlace que solo se muestra una vez (invitaciones) se enseña con `InvitationLink` (aviso, campo de solo lectura y «Copiar»).
 ```
 
@@ -4136,9 +4195,9 @@ Al final de `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`, aña
 ```markdown
 ## Tras el hito 4 (invitación pública de centros)
 
-- Borrador en `sessionStorage` y aviso de cambios sin guardar en `/invitacion-centro/[token]` (el asistente interno ya los tiene).
+- Borrador en `sessionStorage` en `/invitacion-centro/[token]` (el asistente interno ya lo tiene; el aviso de cambios sin guardar ya está).
 - Enlace, en la ficha del centro, a la invitación de la que viene (`center_invitation_id`).
-- CAPTCHA (Turnstile) en el envío: ya apuntado en el hito 7.
+- `trustProxies` (hito 7) es requisito antes de producción también para `throttle:center-invitation`: sin él, todas las peticiones públicas comparten la IP del proxy y el cupo de 30/min. (El CAPTCHA del envío ya está apuntado en el hito 7.)
 ```
 
 - [ ] **Paso 3: Commit**
@@ -4199,6 +4258,7 @@ Comprobar, con el Titular del cliente de prueba:
 6. En la aplicación: `/centros/invitaciones` la muestra «Usada» con el enlace al centro; el centro está «Pendiente», con la farmacia de la invitación, y no ha gastado plaza del plan. El aviso al Titular está en el log.
 7. Crear otra invitación y «Revocar» → su enlace muestra «Enlace no válido». «Reenviar» una pendiente → enlace nuevo; el anterior muestra «Enlace no válido».
 8. Con un usuario Técnico (sin `centers.create`): no ve «Invitar centro» ni «Invitaciones», y `/centros/invitaciones` responde 404.
+9. En las herramientas del navegador, la página `/invitacion-centro/{token}` responde con `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`, y su HTML lleva `<meta name="referrer" content="no-referrer">` y `<meta name="robots" content="noindex, nofollow">`. En móvil se ve «Paso N de 7 · …» y, al pasar de paso, el foco va al título.
 
 - [ ] **Paso 4: Commit (solo si hubo arreglos)**
 
@@ -4242,7 +4302,7 @@ git status
 - **Revocar** es idempotente (204 también si ya estaba revocada) y se permite sobre una caducada; usada → 422 `INVALID_TRANSITION`. Reenviar una usada o revocada → 422 `INVALID_TRANSITION`.
 - **Limitador de creación** (20/hora y cliente) compartido por crear y reenviar, porque los dos generan un enlace y pueden enviar un email.
 - **Autor del centro.** El centro creado por invitación queda con `created_by = null`; su origen se ve en `center_invitation_id`.
-- **Columna `consentimiento`** del anexo: llega `true` desde `CenterRules::normalizeAll()` (regla `accepted`) y `consent_at` se pone con `forceFill`.
+- **Columna `consentimiento`** del anexo: la exige la regla `accepted` y `SubmitCenterInvitationRequest::centerAttributes()` la fija en `true` (normalize() convertiría `yes`/`on` en `false`); `consent_at` se pone con `forceFill`.
 - **Barrera en BD.** Índice único en `centers.center_invitation_id` además del bloqueo; FK `nullOnDelete` en los dos sentidos.
 - **`expires_at` como `dateTime`** por el `ON UPDATE CURRENT_TIMESTAMP` implícito de MariaDB.
 - **Cliente válido para la ruta pública:** `status = active` y `billing_status` que permite acceso (`trialing`, `active`, `past_due`, `complimentary`); `expired` → 404.
@@ -4269,4 +4329,17 @@ git status
 - **R3 Otros ajustes:** `StoreCenterInvitationRequest` reutiliza `CenterRules::pharmacyIds()`; el helper `centerPharmacyIds` pasa a `submittedPharmacyIds` (4A ya define uno con ese nombre en Pest); la migración sustituye el índice normal de 4A por el único / evitar duplicados y choques de nombres globales en Pest.
 - **R5 Consentimiento en el formulario:** la página pública usa la casilla del paso 7 de 4B en modo `public` (campo `consentimiento` del formulario, exigido por el esquema del paso 7 y enviado como `consentimiento: true`); desaparecen `publicPayload.ts`, su prueba y los textos `public.consent*`/`privacyLink` / una sola casilla y una sola validación, las de 4B.
 - **R6 Emails:** `CenterInvitationMail` y `CenterInvitationCompletedMail` siguen siendo notificaciones en cola (la spec dice «Mail») / permiten `SetTenantContext`, el envío bajo demanda y `afterCommit` como el resto del proyecto.
-- **R8 Archivos compartidos:** las ediciones sobre `CentersTable.tsx` (bloque exacto de 4B), `CentersTable.test.tsx`, `es.ts`, `fixtures.ts`, `CentersPurger`, `ErrorCode` (tras `GeocoderUnavailable`), `routes/api.php` (tras `/centers/{center}/report`), `AppServiceProvider` (tras `signup`), `RouteAuditTest` (tras `api/public/signup`) y la migración `2026_10_09_300000` (posterior a la de 4A) se aplican encima del contenido final de 4A y 4B / se ejecuta después de ambos.
+- **R8 Archivos compartidos:** las ediciones sobre `CentersTable.tsx` (bloque exacto de 4B), `CentersTable.test.tsx`, `es.ts`, `fixtures.ts`, `CentersPurger`, `ErrorCode` (tras `GeocoderUnavailable`), `routes/api.php` (tras `/centers/{center}/restore`, la última ruta del grupo `tenant`), `AppServiceProvider` (tras `signup`), `RouteAuditTest` (tras `api/public/signup`) y la migración `2026_10_09_300000` (posterior a la de 4A) se aplican encima del contenido final de 4A y 4B / se ejecuta después de ambos.
+
+## Rulings de la revisión previa (2026-10-09)
+
+- **F1 (tarea 3):** `CenterInvitationController` vive en `App\Http\Controllers\Centers` (`api/app/Http/Controllers/Centers/CenterInvitationController.php`), como los controladores de centros de 4A.
+- **F2 (tarea 3, A8, R8):** las rutas de invitaciones van al final del grupo `tenant`, tras `Route::post('/centers/{center}/restore', …)`. La última ruta real ya no es `/centers/{center}/report`.
+- **F3 (tarea 3):** `center` del listado y de crear/reenviar se carga con `visibleTo($actor)`: es null si quien consulta no ve el centro. Lo prueba el test de visibilidad.
+- **F4 (tarea 5):** `SubmitCenterInvitationRequest::centerAttributes()` fija `consentimiento => true`: `accepted` admite `yes`/`on`/`true`, que `normalize()` guardaría como `false`. Lo prueba un test con dataset.
+- **F5 (tarea 5):** `PublicCenterSubmissionTest` importa `TenantContext` y `SetTenantContext` en vez de usar FQN en línea (Pint).
+- **F6 (tarea 2):** en `fullTenant()`, la invitación se crea tras `$center->technicians()->attach(...)`, usada y enlazada con el centro en los dos sentidos, para cubrir el ciclo de FK `nullOnDelete` al purgar.
+- **F7 (tareas 6 y 8):** `PublicCenterWizard` sigue el patrón de `CenterWizard`: `useStepFocus` (`h2` con `tabIndex={-1}`, `fieldsRef`, `focusStep`, `focusFirstError`), `es.centers.stepCaption` en móvil y `Stepper` desde `md`, `es.centers.next`/`back` (Atrás solo desde el paso 2) y `useUnsavedChangesGuard`. Se quitan `es.centerInvitations.public.stepOf/next/back`.
+- **F8 (tareas 8 y 10):** `next.config.ts` añade para `/invitacion-centro/:path*` las cabeceras `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`, además de la `metadata`. Se comprueban en el navegador.
+- **F9 (tarea 9):** en los pendientes queda solo el borrador de la página pública; el aviso de cambios sin guardar ya está hecho. El CAPTCHA duplicado se sustituye por la nota de que `trustProxies` es requisito del limitador por IP. La regla de CLAUDE.md menciona `useStepFocus`, el aviso y las cabeceras.
+- **F10 (punto de atención 2):** se acepta como residuo que el token esté en claro en el job de la cola hasta enviar el email y en los logs de acceso del proxy, igual que en `SetPasswordNotification`.
