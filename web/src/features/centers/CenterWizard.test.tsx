@@ -193,6 +193,25 @@ describe('CenterWizard', () => {
     confirm.mockRestore()
   })
 
+  it('sin plazas, si la primera edición es elegir «Activo», se respeta la elección', async () => {
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 2, users: 5 },
+        usage: { pharmacies: 1, centers: 2, users: 1 },
+      },
+    })
+    render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('combobox', { name: startsWith(f.status) }))
+    await userEvent.click(screen.getByRole('option', { name: 'Activo' }))
+
+    expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Activo')
+  })
+
   it('con cambios sin guardar pregunta antes de salir por «Cancelar»', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<CenterWizard />)

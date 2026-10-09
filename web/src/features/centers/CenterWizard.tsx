@@ -16,7 +16,7 @@ import { useSession } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 
 import { LoadError } from '@/components/feedback/LoadError'
@@ -76,6 +76,13 @@ function WizardForm({ options }: { options: CenterOptions }) {
   const create = useCreateCenter()
   const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
 
+  // Para leer la «suciedad» dentro del efecto sin que sus cambios lo vuelvan a lanzar (pisaría la elección del usuario).
+  const dirtyRef = useRef(false)
+  const { isDirty } = formState
+  useEffect(() => {
+    dirtyRef.current = isDirty
+  }, [isDirty])
+
   useUnsavedChangesGuard(formState.isDirty && !created, t.unsavedConfirm)
 
   // Sin plazas de centros activos, el alta empieza como «Pendiente», que no ocupa plaza (spec §4).
@@ -83,11 +90,11 @@ function WizardForm({ options }: { options: CenterOptions }) {
     if (created || !limitReached || getValues('status') !== 'active') return
 
     // Si el usuario aún no ha editado nada, «Pendiente» pasa a ser el valor por defecto (el aviso de salida solo refleja ediciones).
-    if (formState.isDirty) setValue('status', 'pending')
+    if (dirtyRef.current) setValue('status', 'pending')
     else reset({ ...getValues(), status: 'pending' })
     // El error de «sin plazas» (422 anterior) ya no aplica: el centro pasa a «Pendiente», que no ocupa plaza.
     clearErrors('status')
-  }, [created, limitReached, formState.isDirty, getValues, setValue, reset, clearErrors])
+  }, [created, limitReached, getValues, setValue, reset, clearErrors])
 
   // El borrador se guarda en cada cambio, pero no antes de decidir qué hacer con uno anterior (no se pisa).
   useEffect(() => {
