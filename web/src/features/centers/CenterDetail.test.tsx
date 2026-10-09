@@ -30,6 +30,7 @@ vi.mock('./api', () => ({
   useDeleteCenterAvatar: () => ({ mutateAsync: removeAvatar, isPending: false }),
 }))
 vi.mock('@/features/files/download', () => ({ saveBlob: (...args: unknown[]) => saveBlob(...args) }))
+vi.mock('./CenterLocationCard', () => ({ CenterLocationCard: () => <div>ubicación</div> }))
 vi.mock('@/features/files/FileList', () => ({
   FileList: ({ endpoint, canUpload }: { endpoint: string; canUpload: boolean }) => (
     <div>{`files:${endpoint}:${canUpload ? 'rw' : 'r'}`}</div>
@@ -57,6 +58,7 @@ describe('CenterDetail', () => {
       '/centros/5/editar?paso=2'
     )
     expect(screen.getByRole('link', { name: es.common.edit })).toHaveAttribute('href', '/centros/5/editar')
+    expect(screen.getByText('ubicación')).toBeInTheDocument()
   })
 
   it('sin permisos sobre el centro no ofrece editar, informe, eliminar ni cambiar la foto', async () => {

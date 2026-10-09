@@ -21,6 +21,7 @@ import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { useCenter, useCenterOptions, useDeleteCenter, useDownloadCenterReport } from './api'
 import { CenterPharmacies } from './CenterPharmacies'
+import { CenterLocationCard } from './CenterLocationCard'
 import { CenterPhoto } from './CenterPhoto'
 import { CenterSummary } from './CenterSummary'
 import { CenterTechnicians } from './CenterTechnicians'
@@ -126,7 +127,10 @@ export function CenterDetail({ id }: { id: number }) {
         <Tab value="documents" label={t.tabs.documents} {...tabProps('center', 'documents')} />
       </Tabs>
       <TabPanel idPrefix="center" value="summary" current={tab}>
-        <CenterSummary center={center} options={options.data} />
+        <Stack spacing={2}>
+          <CenterLocationCard center={center} />
+          <CenterSummary center={center} options={options.data} />
+        </Stack>
       </TabPanel>
       <TabPanel idPrefix="center" value="pharmacies" current={tab}>
         <CenterPharmacies center={center} />
