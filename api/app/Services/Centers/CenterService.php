@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\Billing\PlanLimits;
 use App\Support\Tenancy\TenantLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class CenterService
 {
@@ -64,6 +65,50 @@ final class CenterService
             if ($pharmacyIds !== null) {
                 $center->pharmacies()->sync($this->withHiddenPharmacies($center, $pharmacyIds, $actor));
             }
+
+            return $center;
+        });
+    }
+
+    /**
+     * Borrado lógico: conserva farmacias, técnicos y documentos para poder restaurarlo.
+     */
+    public function delete(Center $center): void
+    {
+        $center->delete();
+    }
+
+    /**
+     * Restaura de la papelera. Si sus farmacias se borraron mientras tanto, exige otras (pharmacy_ids); si siguen vivas,
+     * pharmacy_ids se ignora. Un centro activo vuelve a ocupar plaza.
+     *
+     * @param  list<int>|null  $pharmacyIds
+     */
+    public function restore(Center $center, ?array $pharmacyIds): Center
+    {
+        return DB::transaction(function () use ($center, $pharmacyIds): Center {
+            $tenant = $this->lock->acquire();
+            $center->refresh();
+
+            if (! $center->trashed()) {
+                return $center;
+            }
+
+            if (! $center->pharmacies()->exists()) {
+                if ($pharmacyIds === null) {
+                    throw ValidationException::withMessages([
+                        'pharmacy_ids' => ['Este centro ya no tiene farmacias. Elige al menos una para restaurarlo.'],
+                    ]);
+                }
+
+                $center->pharmacies()->sync($pharmacyIds);
+            }
+
+            if ($center->status === Center::STATUS_ACTIVE) {
+                $this->limits->assertCanAdd($tenant, 'centers');
+            }
+
+            $center->restore();
 
             return $center;
         });
