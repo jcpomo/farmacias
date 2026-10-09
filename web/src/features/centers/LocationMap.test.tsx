@@ -4,7 +4,15 @@ import { act, type ReactNode } from 'react'
 
 import { LocationMap, OSM_ATTRIBUTION, OSM_TILES } from './LocationMap'
 
-type ClickEvent = { latlng: { lat: number; lng: number } }
+type Point = { lat: number; lng: number }
+type ClickEvent = { latlng: Point & { wrap: () => Point } }
+
+/** Como `LatLng` de Leaflet: `wrap()` lleva la longitud a ±180. */
+const wrapped = (lat: number, lng: number) => ({
+  lat,
+  lng,
+  wrap: () => ({ lat, lng: lng > 180 ? lng - 360 : lng < -180 ? lng + 360 : lng }),
+})
 
 const setView = vi.fn()
 const mapEvents: { click?: (event: ClickEvent) => void } = {}
@@ -20,12 +28,12 @@ vi.mock('react-leaflet', () => ({
     eventHandlers,
   }: {
     draggable?: boolean
-    eventHandlers?: { dragend?: (event: { target: { getLatLng: () => { lat: number; lng: number } } }) => void }
+    eventHandlers?: { dragend?: (event: { target: { getLatLng: () => { wrap: () => Point } } }) => void }
   }) => (
     <button
       type="button"
       data-draggable={String(draggable)}
-      onClick={() => eventHandlers?.dragend?.({ target: { getLatLng: () => ({ lat: 39.5, lng: -0.4 }) } })}
+      onClick={() => eventHandlers?.dragend?.({ target: { getLatLng: () => wrapped(39.5, -0.4) } })}
     >
       marcador
     </button>
@@ -58,12 +66,21 @@ describe('LocationMap', () => {
     const onChange = vi.fn()
     render(<LocationMap position={{ lat: 39.47, lng: -0.376 }} editable onChange={onChange} label="Mapa" />)
 
-    act(() => mapEvents.click?.({ latlng: { lat: 40, lng: -3 } }))
+    act(() => mapEvents.click?.({ latlng: wrapped(40, -3) }))
     expect(onChange).toHaveBeenCalledWith({ lat: 40, lng: -3 })
 
     expect(screen.getByRole('button', { name: 'marcador' })).toHaveAttribute('data-draggable', 'true')
     await userEvent.click(screen.getByRole('button', { name: 'marcador' }))
     expect(onChange).toHaveBeenLastCalledWith({ lat: 39.5, lng: -0.4 })
+  })
+
+  it('devuelve al rango ±180 la longitud de un clic dado la vuelta al mapa', () => {
+    const onChange = vi.fn()
+    render(<LocationMap position={null} editable onChange={onChange} label="Mapa" />)
+
+    act(() => mapEvents.click?.({ latlng: wrapped(40, 183) }))
+
+    expect(onChange).toHaveBeenCalledWith({ lat: 40, lng: -177 })
   })
 
   it('en solo lectura no atiende clics ni arrastres y centra el mapa en el punto', () => {

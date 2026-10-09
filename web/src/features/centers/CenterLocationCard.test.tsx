@@ -89,6 +89,21 @@ describe('CenterLocationCard', () => {
     expect(screen.getByText('punto:39.4699,-0.3763')).toBeInTheDocument()
   })
 
+  it('pulsar Intro dos veces mientras busca lanza una sola petición', async () => {
+    const center = makeCenter()
+    const { rerender } = render(<CenterLocationCard center={center} />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.add }))
+    await userEvent.type(screen.getByRole('textbox', { name: t.searchLabel }), '{Enter}')
+    expect(geocode.mutate).toHaveBeenCalledTimes(1)
+
+    geocode.isPending = true
+    rerender(<CenterLocationCard center={center} />)
+    await userEvent.type(screen.getByRole('textbox', { name: t.searchLabel }), '{Enter}')
+
+    expect(geocode.mutate).toHaveBeenCalledTimes(1)
+  })
+
   it('si el geocodificador no responde, muestra el mensaje de la API', async () => {
     Object.assign(geocode, {
       isError: true,

@@ -63,7 +63,8 @@ export function CenterLocationCard({ center }: { center: Center }) {
 
   const search = () => {
     const q = query.trim()
-    if (q.length >= 3) geocode.mutate(q)
+    // Enter no pasa por el botón deshabilitado: sin esta guarda lanzaría peticiones solapadas.
+    if (q.length >= 3 && !geocode.isPending) geocode.mutate(q)
   }
 
   const persist = async (position: LatLng | null) => {

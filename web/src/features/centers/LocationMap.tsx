@@ -23,7 +23,13 @@ const PIN = divIcon({
 })
 
 function ClickToPlace({ onPlace }: { onPlace: (position: LatLng) => void }) {
-  useMapEvents({ click: event => onPlace({ lat: event.latlng.lat, lng: event.latlng.lng }) })
+  // `wrap()` devuelve la longitud al rango ±180: tras dar la vuelta al mapa, Leaflet la entrega fuera de él.
+  useMapEvents({
+    click: event => {
+      const point = event.latlng.wrap()
+      onPlace({ lat: point.lat, lng: point.lng })
+    },
+  })
 
   return null
 }
@@ -76,7 +82,7 @@ export function LocationMap({ position, editable, onChange, label }: Props) {
             eventHandlers={{
               dragend: (event: LeafletEvent) => {
                 const marker = event.target as LeafletMarker
-                const point = marker.getLatLng()
+                const point = marker.getLatLng().wrap()
                 onChange?.({ lat: point.lat, lng: point.lng })
               },
             }}
