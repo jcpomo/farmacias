@@ -30,7 +30,12 @@ function Consent() {
             label={f.consentimiento}
             control={
               <Checkbox
-                slotProps={{ input: { 'aria-describedby': fieldState.error ? errorId : undefined } }}
+                slotProps={{
+                  input: {
+                    'aria-describedby': fieldState.error ? errorId : undefined,
+                    'aria-invalid': fieldState.error ? true : undefined,
+                  },
+                }}
                 checked={field.value}
                 onChange={(_, checked) => {
                   clearErrors('consentimiento')

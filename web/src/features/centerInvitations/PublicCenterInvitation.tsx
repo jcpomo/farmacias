@@ -1,7 +1,7 @@
 'use client'
 
 import { Alert, AlertTitle, Box, CircularProgress, Stack, Typography } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { LoadError } from '@/components/feedback/LoadError'
 import { es } from '@/i18n/es'
@@ -22,12 +22,41 @@ function problemOf(error: ApiError | null): Problem | null {
   return null
 }
 
-function InvitationProblem({ kind }: { kind: Problem }) {
+/** Pantalla final (gracias o aviso): título en un `h1` que recibe el foco al aparecer, para no perderlo en `body`. */
+function StatusNotice({
+  severity,
+  title,
+  children,
+}: {
+  severity: 'success' | 'warning' | 'error'
+  title: string
+  children: ReactNode
+}) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
+
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [])
+
   return (
-    <Alert severity={kind === 'expired' ? 'warning' : 'error'}>
-      <AlertTitle>{kind === 'expired' ? t.expiredTitle : t.notFoundTitle}</AlertTitle>
-      {kind === 'expired' ? t.expiredBody : t.notFoundBody}
+    <Alert severity={severity}>
+      <AlertTitle component="h1" tabIndex={-1} ref={headingRef} sx={{ outline: 'none' }}>
+        {title}
+      </AlertTitle>
+      {children}
     </Alert>
+  )
+}
+
+function InvitationProblem({ kind }: { kind: Problem }) {
+  return kind === 'expired' ? (
+    <StatusNotice severity="warning" title={t.expiredTitle}>
+      {t.expiredBody}
+    </StatusNotice>
+  ) : (
+    <StatusNotice severity="error" title={t.notFoundTitle}>
+      {t.notFoundBody}
+    </StatusNotice>
   )
 }
 
@@ -38,10 +67,9 @@ export function PublicCenterInvitation({ token }: { token: string }) {
 
   if (done !== null) {
     return (
-      <Alert severity="success">
-        <AlertTitle>{t.doneTitle}</AlertTitle>
+      <StatusNotice severity="success" title={t.doneTitle}>
         {t.doneBody(done)}
-      </Alert>
+      </StatusNotice>
     )
   }
 

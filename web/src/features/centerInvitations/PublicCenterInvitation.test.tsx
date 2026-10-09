@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -31,7 +31,7 @@ vi.mock('@/features/centers/steps/CenterStepFields', async () => {
         <div>
           <label>
             {`Campo ${step} (${mode})`}
-            <input key={step} {...register(`campo_${step}`)} />
+            <input key={step} aria-invalid={message ? true : undefined} {...register(`campo_${step}`)} />
           </label>
           {message ? <p>{String(message)}</p> : null}
           {step === 7 && mode === 'public' ? (
@@ -194,6 +194,45 @@ describe('PublicCenterInvitation', () => {
 
     expect(await screen.findByText('Revisa este campo.')).toBeInTheDocument()
     expect(screen.getByLabelText('Campo 2 (public)')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Campo 2 (public)')).toHaveFocus())
+  })
+
+  it('un 429 al enviar avisa de demasiadas peticiones y se puede reintentar', async () => {
+    post.mockRejectedValue(new ApiError(429, 'TOO_MANY_REQUESTS', 'Throttled'))
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    expect(await screen.findByText(t.tooMany)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t.submit })).toBeEnabled()
+  })
+
+  it('deshabilita el envío mientras la petición está en curso', async () => {
+    let resolve: (value: unknown) => void = () => {}
+    post.mockReturnValue(new Promise(r => (resolve = r)))
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    expect(screen.getByRole('button', { name: t.submit })).toBeDisabled()
+    expect(post).toHaveBeenCalledTimes(1)
+
+    resolve({ data: { data: { nombre_centro: 'Residencia Los Olivos' } } })
+    expect(await screen.findByText(t.doneTitle)).toBeInTheDocument()
+  })
+
+  it('las pantallas finales ponen el foco en su título (h1)', async () => {
+    post.mockResolvedValue({ data: { data: { nombre_centro: 'Residencia Los Olivos' } } })
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: t.doneTitle })).toHaveFocus())
   })
 
   it('si la invitación caduca mientras se rellena (410 al enviar), muestra el aviso de caducada', async () => {
@@ -213,6 +252,7 @@ describe('PublicCenterInvitation', () => {
 
     expect(await screen.findByText(t.notFoundTitle)).toBeInTheDocument()
     expect(screen.getByText(t.notFoundBody)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: t.notFoundTitle })).toHaveFocus()
   })
 
   it('una invitación caducada o usada (410) muestra su aviso', async () => {
@@ -221,6 +261,7 @@ describe('PublicCenterInvitation', () => {
 
     expect(await screen.findByText(t.expiredTitle)).toBeInTheDocument()
     expect(screen.getByText(t.expiredBody)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: t.expiredTitle })).toHaveFocus()
   })
 
   it('un token sin formato válido no llama a la API', async () => {

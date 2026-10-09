@@ -208,7 +208,12 @@ function RadioField({
               }}
             >
               {options.map(option => (
-                <FormControlLabel key={option.value} value={option.value} control={<Radio />} label={option.label} />
+                <FormControlLabel
+                  key={option.value}
+                  value={option.value}
+                  control={<Radio slotProps={{ input: { 'aria-invalid': fieldState.error ? true : undefined } }} />}
+                  label={option.label}
+                />
               ))}
             </RadioGroup>
             {message && <FormHelperText id={messageId}>{message}</FormHelperText>}
@@ -275,6 +280,7 @@ export function OptionCheckboxes({ name, label, options, required }: OptionsProp
                   label={option.label}
                   control={
                     <Checkbox
+                      slotProps={{ input: { 'aria-invalid': fieldState.error ? true : undefined } }}
                       checked={selected.includes(option.value)}
                       onChange={(_, checked) => toggle(option.value, checked)}
                     />
