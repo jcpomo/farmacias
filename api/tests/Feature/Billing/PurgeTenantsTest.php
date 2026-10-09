@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
 use App\Exceptions\TenantHasLiveSubscription;
+use App\Models\CenterInvitation;
 use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
@@ -39,6 +40,11 @@ function fullTenant(array $attributes = []): Tenant
     inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
     $center = makeCenter($tenant, [$pharmacy]);
     $center->technicians()->attach($owner->id);
+
+    inTenant($tenant, function () use ($pharmacy, $owner, $center): void {
+        $invitation = CenterInvitation::factory()->used()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id, 'center_id' => $center->id]);
+        $center->forceFill(['center_invitation_id' => $invitation->id])->save();
+    });
     inTenant($tenant, fn () => app(FileStorage::class)->store($center, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
     $trashed = makeCenter($tenant, [$pharmacy]);
     inTenant($tenant, fn () => $trashed->delete());
@@ -71,6 +77,7 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
     }
     $survivor = fn (string $table, string $column = 'tenant_id') => DB::table($table)->where($column, $other->id)->count();
     expect($survivor('pharmacies'))->toBe(1)
+        ->and($survivor('center_invitations'))->toBe(1)
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('subscriptions'))->toBe(1)

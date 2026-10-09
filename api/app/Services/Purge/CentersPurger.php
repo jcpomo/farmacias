@@ -21,6 +21,8 @@ final class CentersPurger implements TenantDataPurger
 
         DB::table('center_user')->whereIn('center_id', $centerIds)->delete();
         DB::table('center_pharmacy')->whereIn('center_id', $centerIds)->delete();
+        // Invitaciones públicas (4C). Sus FK con centers son nullOnDelete en los dos sentidos: el orden no bloquea.
+        DB::table('center_invitations')->where('tenant_id', $tenant->id)->delete();
         DB::table('centers')->whereIn('id', $centerIds)->delete();
     }
 }
