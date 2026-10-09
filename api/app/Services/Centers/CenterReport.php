@@ -175,7 +175,7 @@ final class CenterReport
             'sections' => $sections,
             'pharmacies' => $pharmacies,
             'technicians' => $technicians,
-            'generated_at' => now()->format('d/m/Y H:i'),
+            'generated_at' => now()->timezone((string) config('gesfar.app.display_timezone', 'Europe/Madrid'))->format('d/m/Y H:i'),
         ];
     }
 

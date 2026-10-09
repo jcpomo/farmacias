@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Centers\CenterReport;
 use App\Support\Centers\CenterFields;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 
 /**
@@ -117,4 +118,15 @@ it('el informe lista las farmacias sin exigir pharmacies.view, pero los técnico
 
     expect($html)->toContain('Farmacia A')->not->toContain('Tomás Técnico');
     expect(centerReportHtml($s['tenant'], $s['center'], $s['owner']))->toContain('Farmacia A')->toContain('Tomás Técnico');
+});
+
+it('muestra la hora de generación en la zona horaria de Madrid, no en UTC', function () {
+    $this->travelTo(Carbon::parse('2026-07-01 10:30:00', 'UTC'));
+    $s = centerReportScenario();
+
+    expect(centerReportHtml($s['tenant'], $s['center'], $s['owner']))->toContain('Informe generado el 01/07/2026 12:30');
+
+    $this->travelTo(Carbon::parse('2026-01-15 10:30:00', 'UTC'));
+
+    expect(centerReportHtml($s['tenant'], $s['center'], $s['owner']))->toContain('Informe generado el 15/01/2026 11:30');
 });
