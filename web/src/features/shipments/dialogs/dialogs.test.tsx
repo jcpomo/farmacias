@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -157,6 +157,25 @@ describe('diálogos del albarán', () => {
       await userEvent.click(screen.getByRole('button', { name: t.actions.deliver }))
 
       expect(await screen.findByText('La firma no es válida.')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('button', { name: d.signature })).toHaveFocus())
+    })
+
+    it('un 422 de la foto marca el botón y lo enlaza con su error', async () => {
+      transition.mockRejectedValue(
+        new ApiError(422, 'VALIDATION_FAILED', 'Datos', { photo: ['La foto no es válida.'] })
+      )
+      render(
+        <DeliverDialog shipment={makeShipment({ status: 'in_transit', has_room_cooler: false })} onClose={onClose} />
+      )
+
+      await userEvent.type(screen.getByRole('textbox', { name: startsWith(d.signerName) }), 'Marta Gil')
+      await userEvent.click(screen.getByRole('button', { name: d.signature }))
+      await userEvent.click(screen.getByRole('button', { name: t.actions.deliver }))
+
+      const message = await screen.findByText('La foto no es válida.')
+      const choose = screen.getByRole('button', { name: d.choosePhoto })
+      expect(choose).toHaveAttribute('aria-invalid', 'true')
+      expect(choose).toHaveAttribute('aria-describedby', message.id)
     })
   })
 
@@ -174,6 +193,18 @@ describe('diálogos del albarán', () => {
       expect(enqueueSnackbar).toHaveBeenCalledWith(t.done.fail, { variant: 'success' })
     })
 
+    it('un error de red cancelado no se avisa', async () => {
+      transition.mockRejectedValue(new ApiError(0, 'CANCELED', 'Cancelado'))
+      render(<ReasonDialog action="fail" shipment={makeShipment()} onClose={onClose} />)
+
+      await userEvent.type(screen.getByRole('textbox', { name: startsWith(d.reason) }), 'Cerrado')
+      await userEvent.click(screen.getByRole('button', { name: t.actions.fail }))
+
+      await waitFor(() => expect(transition).toHaveBeenCalled())
+      expect(enqueueSnackbar).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
     it('la cancelación admite el motivo vacío', async () => {
       render(<ReasonDialog action="cancel" shipment={makeShipment()} onClose={onClose} />)
       const dialog = screen.getByRole('dialog', { name: d.cancelTitle })
@@ -181,7 +212,8 @@ describe('diálogos del albarán', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: t.actions.cancel }))
 
       expect(transition).toHaveBeenCalledWith({ action: 'cancel', body: {} })
-      expect(within(dialog).getByRole('button', { name: d.back })).toBeInTheDocument()
+      expect(enqueueSnackbar).toHaveBeenCalledWith(t.done.cancel, { variant: 'success' })
+      expect(onClose).toHaveBeenCalled()
     })
   })
 
@@ -210,6 +242,7 @@ describe('diálogos del albarán', () => {
       await userEvent.click(screen.getByRole('button', { name: t.actions.return }))
 
       expect(await screen.findByText('La línea no pertenece al albarán.')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: /Omeprazol 20 mg/ })).toHaveAttribute('aria-invalid', 'true')
       expect(onClose).not.toHaveBeenCalled()
     })
 

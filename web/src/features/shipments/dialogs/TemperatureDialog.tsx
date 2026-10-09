@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { MenuItem, TextField } from '@mui/material'
 import { Controller, useForm } from 'react-hook-form'
 
+import { useStepFocus } from '@/features/centers/useStepFocus'
 import { es } from '@/i18n/es'
 import type { Shipment } from '@/lib/api/types'
 import { fieldError } from '@/lib/forms/fields'
@@ -28,20 +29,25 @@ const tf = t.temperatures.fields
 export function TemperatureDialog({ shipment, onClose }: { shipment: Shipment; onClose: () => void }) {
   const coolers = coolersOf(shipment)
   const form = useForm<TemperatureValues>({
+    shouldFocusError: false,
     resolver: zodResolver(temperatureSchema(coolers)),
     defaultValues: emptyTemperature(coolers),
   })
   const add = useAddTemperature(shipment.id)
   const run = useActionRunner()
+  const { fieldsRef, focusFirstError } = useStepFocus()
   const error = (name: 'temp_celsius' | 'recorded_at' | 'notes') => fieldError(form.formState.errors, name)
 
-  const onSubmit = form.handleSubmit(values =>
-    run(() => add.mutateAsync(toTemperatureBody(values)), {
-      success: t.temperatures.added,
-      setError: form.setError,
-      fields: TEMPERATURE_FIELDS,
-      onDone: onClose,
-    })
+  const onSubmit = form.handleSubmit(
+    values =>
+      run(() => add.mutateAsync(toTemperatureBody(values)), {
+        success: t.temperatures.added,
+        setError: form.setError,
+        fields: TEMPERATURE_FIELDS,
+        onDone: onClose,
+        onFieldErrors: focusFirstError,
+      }),
+    focusFirstError
   )
 
   return (
@@ -51,6 +57,7 @@ export function TemperatureDialog({ shipment, onClose }: { shipment: Shipment; o
       submitting={form.formState.isSubmitting}
       onClose={onClose}
       onSubmit={onSubmit}
+      fieldsRef={fieldsRef}
     >
       <Controller
         name="cooler_type"

@@ -3,9 +3,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import AddAPhotoOutlined from '@mui/icons-material/AddAPhotoOutlined'
 import { Box, Button, FormHelperText, Stack, TextField, Typography } from '@mui/material'
-import { useRef } from 'react'
+import { useId, useRef } from 'react'
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form'
 
+import { useStepFocus } from '@/features/centers/useStepFocus'
 import { es } from '@/i18n/es'
 import type { Shipment } from '@/lib/api/types'
 import { fieldError } from '@/lib/forms/fields'
@@ -30,21 +31,30 @@ const d = t.dialogs
 
 export function DeliverDialog({ shipment, onClose }: { shipment: Shipment; onClose: () => void }) {
   const coolers = coolersOf(shipment)
-  const form = useForm<DeliverValues>({ resolver: zodResolver(deliverSchema(coolers)), defaultValues: EMPTY_DELIVER })
+  const form = useForm<DeliverValues>({
+    shouldFocusError: false,
+    resolver: zodResolver(deliverSchema(coolers)),
+    defaultValues: EMPTY_DELIVER,
+  })
   const { register, control, formState, setValue } = form
   const photo = useWatch({ control, name: 'photo' })
+  const photoErrorId = useId()
   const photoInput = useRef<HTMLInputElement>(null)
   const transition = useShipmentTransition(shipment.id)
   const run = useActionRunner()
+  const { fieldsRef, focusFirstError } = useStepFocus()
   const error = (name: 'signer_name' | 'signer_id_document' | 'photo') => fieldError(formState.errors, name)
 
-  const onSubmit = form.handleSubmit(values =>
-    run(() => transition.mutateAsync({ action: 'deliver', body: toDeliverFormData(values, coolers) }), {
-      success: t.done.deliver,
-      setError: form.setError,
-      fields: DELIVER_FIELDS,
-      onDone: onClose,
-    })
+  const onSubmit = form.handleSubmit(
+    values =>
+      run(() => transition.mutateAsync({ action: 'deliver', body: toDeliverFormData(values, coolers) }), {
+        success: t.done.deliver,
+        setError: form.setError,
+        fields: DELIVER_FIELDS,
+        onDone: onClose,
+        onFieldErrors: focusFirstError,
+      }),
+    focusFirstError
   )
 
   return (
@@ -56,6 +66,7 @@ export function DeliverDialog({ shipment, onClose }: { shipment: Shipment; onClo
         submitting={formState.isSubmitting}
         onClose={onClose}
         onSubmit={onSubmit}
+        fieldsRef={fieldsRef}
       >
         <TextField
           label={d.signerName}
@@ -83,7 +94,13 @@ export function DeliverDialog({ shipment, onClose }: { shipment: Shipment; onClo
             {d.photo}
           </Typography>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-            <Button variant="outlined" startIcon={<AddAPhotoOutlined />} onClick={() => photoInput.current?.click()}>
+            <Button
+              variant="outlined"
+              startIcon={<AddAPhotoOutlined />}
+              onClick={() => photoInput.current?.click()}
+              aria-invalid={error('photo') ? true : undefined}
+              aria-describedby={error('photo') ? photoErrorId : undefined}
+            >
               {d.choosePhoto}
             </Button>
             {photo && (
@@ -107,7 +124,11 @@ export function DeliverDialog({ shipment, onClose }: { shipment: Shipment; onClo
               setValue('photo', file, { shouldValidate: true })
             }}
           />
-          {error('photo') && <FormHelperText error>{error('photo')}</FormHelperText>}
+          {error('photo') && (
+            <FormHelperText error id={photoErrorId}>
+              {error('photo')}
+            </FormHelperText>
+          )}
         </Box>
       </ActionDialog>
     </FormProvider>

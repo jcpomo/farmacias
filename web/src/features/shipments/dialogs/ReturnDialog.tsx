@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Checkbox, FormControl, FormControlLabel, FormGroup, FormHelperText, FormLabel, TextField } from '@mui/material'
 import { Controller, useForm } from 'react-hook-form'
 
+import { useStepFocus } from '@/features/centers/useStepFocus'
 import { es } from '@/i18n/es'
 import type { Shipment } from '@/lib/api/types'
 import { fieldError } from '@/lib/forms/fields'
@@ -18,21 +19,26 @@ const d = t.dialogs
 
 export function ReturnDialog({ shipment, onClose }: { shipment: Shipment; onClose: () => void }) {
   const form = useForm<ReturnValues>({
+    shouldFocusError: false,
     resolver: zodResolver(returnSchema),
     defaultValues: { reason: '', returned_item_ids: [] },
   })
   const transition = useShipmentTransition(shipment.id)
   const run = useActionRunner()
+  const { fieldsRef, focusFirstError } = useStepFocus()
   const message = fieldError(form.formState.errors, 'reason')
 
-  const onSubmit = form.handleSubmit(values =>
-    run(() => transition.mutateAsync({ action: 'return', body: toReturnBody(values) }), {
-      success: t.done.return,
-      setError: form.setError,
-      fields: RETURN_FIELDS,
-      fieldKey: key => key.replace(/^returned_item_ids\.\d+$/, 'returned_item_ids'),
-      onDone: onClose,
-    })
+  const onSubmit = form.handleSubmit(
+    values =>
+      run(() => transition.mutateAsync({ action: 'return', body: toReturnBody(values) }), {
+        success: t.done.return,
+        setError: form.setError,
+        fields: RETURN_FIELDS,
+        fieldKey: key => key.replace(/^returned_item_ids\.\d+$/, 'returned_item_ids'),
+        onDone: onClose,
+        onFieldErrors: focusFirstError,
+      }),
+    focusFirstError
   )
 
   return (
@@ -43,6 +49,7 @@ export function ReturnDialog({ shipment, onClose }: { shipment: Shipment; onClos
       submitting={form.formState.isSubmitting}
       onClose={onClose}
       onSubmit={onSubmit}
+      fieldsRef={fieldsRef}
     >
       <TextField
         label={d.reason}
@@ -68,6 +75,7 @@ export function ReturnDialog({ shipment, onClose }: { shipment: Shipment; onClos
                     label={`${item.name} × ${item.quantity}`}
                     control={
                       <Checkbox
+                        slotProps={{ input: { 'aria-invalid': fieldState.error ? true : undefined } }}
                         checked={field.value.includes(item.id)}
                         onChange={(_, checked) =>
                           field.onChange(checked ? [...field.value, item.id] : field.value.filter(id => id !== item.id))

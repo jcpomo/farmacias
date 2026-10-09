@@ -1,7 +1,7 @@
 'use client'
 
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack } from '@mui/material'
-import type { BaseSyntheticEvent, ReactNode } from 'react'
+import type { BaseSyntheticEvent, ReactNode, Ref } from 'react'
 
 import { es } from '@/i18n/es'
 
@@ -12,6 +12,8 @@ type Props = {
   onClose: () => void
   onSubmit: (event?: BaseSyntheticEvent) => Promise<void>
   color?: 'primary' | 'success' | 'warning' | 'error'
+  /** Contenedor de los campos: `useStepFocus` busca ahí el primer control inválido. */
+  fieldsRef?: Ref<HTMLDivElement>
   children: ReactNode
 }
 
@@ -23,6 +25,7 @@ export function ActionDialog({
   onClose,
   onSubmit,
   color = 'primary',
+  fieldsRef,
   children,
 }: Props) {
   return (
@@ -36,7 +39,7 @@ export function ActionDialog({
       >
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+          <Stack ref={fieldsRef} spacing={2} sx={{ pt: 1 }}>
             {children}
           </Stack>
         </DialogContent>

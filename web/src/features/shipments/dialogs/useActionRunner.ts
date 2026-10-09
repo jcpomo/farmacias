@@ -11,6 +11,8 @@ type RunOptions<T extends FieldValues> = {
   setError: UseFormSetError<T>
   fields: readonly Path<T>[]
   onDone: () => void
+  /** Se llama tras pintar 422 en los campos (para llevar el foco al primero inválido). */
+  onFieldErrors?: () => void
   /** Clave del formulario a la que corresponde una clave de error de la API (`returned_item_ids.0` → `returned_item_ids`). */
   fieldKey?: (key: string) => string
 }
@@ -37,10 +39,12 @@ export function useActionRunner() {
       enqueueSnackbar(options.success, { variant: 'success' })
       options.onDone()
     } catch (error) {
+      if (toApiError(error).code === 'CANCELED') return
+
       const apiError = options.fieldKey ? remapKeys(toApiError(error), options.fieldKey) : toApiError(error)
 
-      if (!applyFieldErrors(apiError, options.setError, options.fields))
-        enqueueSnackbar(apiError.message, { variant: 'error' })
+      if (applyFieldErrors(apiError, options.setError, options.fields)) options.onFieldErrors?.()
+      else enqueueSnackbar(apiError.message, { variant: 'error' })
     }
   }
 }
