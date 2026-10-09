@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Shipments;
 
 use App\Exceptions\ApiException;
+use App\Http\Requests\Shipments\SaveShipmentRequest;
 use App\Models\Center;
 use App\Models\File;
 use App\Models\Pharmacy;
@@ -32,6 +33,10 @@ final class ShipmentService
 
     public const DESTINATION_GONE = 'La farmacia o el centro de este borrador se han eliminado. Restáuralos antes de recuperarlo.';
 
+    public const PHARMACY_GONE = 'La farmacia seleccionada no existe.';
+
+    public const CENTER_GONE = 'El centro seleccionado no existe.';
+
     public function __construct(
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
@@ -50,6 +55,7 @@ final class ShipmentService
     {
         return DB::transaction(function () use ($attributes, $items, $publish, $actor): Shipment {
             $this->lock->acquire();
+            $this->assertDestination($attributes);
             $this->assertDriver($attributes, null, $actor);
 
             $shipment = new Shipment($attributes);
@@ -85,6 +91,7 @@ final class ShipmentService
                 throw ValidationException::withMessages(['driver_id' => [self::PENDING_NEEDS_DRIVER]]);
             }
 
+            $this->assertDestination($attributes);
             $this->assertDriver($attributes, $locked, $actor);
             // Solo un pendiente avisa al cambiar de conductor; un borrador avisa al publicarse.
             $reassigned = $locked->status === Shipment::STATUS_PENDING && $locked->driver_id !== $attributes['driver_id'];
@@ -176,6 +183,34 @@ final class ShipmentService
     {
         return Pharmacy::query()->whereKey($shipment->pharmacy_id)->exists()
             && ($shipment->center_id === null || Center::query()->whereKey($shipment->center_id)->exists());
+    }
+
+    /**
+     * Con el cliente bloqueado, la farmacia y el centro siguen vivos y el centro sigue atendido por la farmacia: el
+     * FormRequest lo comprobó fuera de la transacción y un borrado concurrente pudo ganar la carrera.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function assertDestination(array $attributes): void
+    {
+        $pharmacyId = (int) $attributes['pharmacy_id'];
+        $centerId = (int) $attributes['center_id'];
+        $errors = [];
+
+        if (! Pharmacy::query()->whereKey($pharmacyId)->exists()) {
+            $errors['pharmacy_id'] = [self::PHARMACY_GONE];
+        }
+
+        if (! Center::query()->whereKey($centerId)->exists()) {
+            $errors['center_id'] = [self::CENTER_GONE];
+        } elseif (! isset($errors['pharmacy_id']) && ! DB::table('center_pharmacy')
+            ->where('center_id', $centerId)->where('pharmacy_id', $pharmacyId)->exists()) {
+            $errors['center_id'] = [SaveShipmentRequest::CENTER_NOT_SERVED];
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /**

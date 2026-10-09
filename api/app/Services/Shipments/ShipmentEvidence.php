@@ -22,8 +22,8 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Temperaturas, firma y fotos de un albarán. Estos métodos se llaman con la fila del albarán ya bloqueada
- * (ShipmentWorkflow o los métodos públicos con transacción de la tarea 8).
+ * Temperaturas, firma y fotos de un albarán. Los métodos públicos addTemperature y addPhoto abren su propia
+ * transacción y bloquean la fila del albarán; el resto se llaman con la fila ya bloqueada (ShipmentWorkflow).
  */
 final class ShipmentEvidence
 {

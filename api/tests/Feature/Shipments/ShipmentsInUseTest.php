@@ -7,8 +7,11 @@ use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Shipments\ShipmentService;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(fn () => Notification::fake());
@@ -115,3 +118,36 @@ it('con solo borradores se desactiva; al borrarlo, sus borradores quedan sin con
         ->and($driverOf($trashedDraft))->toBeNull()
         ->and($driverOf($delivered))->toBe($s['driver']->id);
 });
+
+it('alta y edición revalidan destino y atención bajo el bloqueo (carrera con un borrado)', function (string $case) {
+    $s = inUseScenario();
+    $service = app(ShipmentService::class);
+    $attributes = [
+        'type' => 'residencia', 'pharmacy_id' => $s['a']->id, 'center_id' => $s['center']->id, 'driver_id' => null,
+        'num_packages' => 1, 'num_containers' => 0,
+    ];
+    $existing = makeShipment($s['tenant'], $s['a'], $s['center'], ['status' => Shipment::STATUS_DRAFT]);
+    $before = inTenant($s['tenant'], fn () => Shipment::query()->withTrashed()->count());
+
+    // La validación del request ya pasó; después el borrado gana la carrera.
+    match ($case) {
+        'centro' => inTenant($s['tenant'], fn () => $s['center']->delete()),
+        'farmacia' => inTenant($s['tenant'], fn () => $s['a']->delete()),
+        'atencion' => DB::table('center_pharmacy')->where('center_id', $s['center']->id)->where('pharmacy_id', $s['a']->id)->delete(),
+    };
+    $field = $case === 'farmacia' ? 'pharmacy_id' : 'center_id';
+
+    foreach ([
+        fn () => $service->create($attributes, [], false, $s['owner']),
+        fn () => $service->update($existing, $attributes, [], false, $s['owner']),
+    ] as $call) {
+        try {
+            inTenant($s['tenant'], $call);
+            $this->fail('Debía responder 422.');
+        } catch (ValidationException $e) {
+            expect($e->errors())->toHaveKey($field);
+        }
+    }
+
+    expect(inTenant($s['tenant'], fn () => Shipment::query()->withTrashed()->count()))->toBe($before);
+})->with(['centro', 'farmacia', 'atencion']);
