@@ -7,9 +7,11 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\Centers\CenterAvatarController;
 use App\Http\Controllers\Centers\CenterController;
 use App\Http\Controllers\Centers\CenterOptionsController;
 use App\Http\Controllers\Centers\CenterTechnicianController;
+use App\Http\Controllers\Files\CenterFileController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
@@ -89,6 +91,10 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::put('/centers/{center}/steps/{step}', [CenterController::class, 'updateStep'])->where('step', '[1-7]')->can('update', 'center');
     Route::delete('/centers/{center}', [CenterController::class, 'destroy'])->can('delete', 'center');
     Route::put('/centers/{center}/technicians', [CenterTechnicianController::class, 'update'])->can('update', 'center');
+    Route::get('/centers/{center}/files', [CenterFileController::class, 'index'])->can('view', 'center');
+    Route::post('/centers/{center}/files', [CenterFileController::class, 'store'])->can('manageDocuments', 'center');
+    Route::post('/centers/{center}/avatar', [CenterAvatarController::class, 'store'])->can('update', 'center');
+    Route::delete('/centers/{center}/avatar', [CenterAvatarController::class, 'destroy'])->can('update', 'center');
     Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');
 });
 
