@@ -2,7 +2,12 @@ import { es } from '@/i18n/es'
 
 import { billingBanner } from './banner'
 
-const base = { trial_ends_at: null, purge_scheduled_at: null, limits: { pharmacies: 1, centers: 0, users: 1 } }
+const base = {
+  trial_ends_at: null,
+  purge_scheduled_at: null,
+  limits: { pharmacies: 1, centers: 0, users: 1 },
+  usage: { pharmacies: 1, centers: 0, users: 1 },
+}
 const now = new Date('2026-10-10T09:00:00Z')
 
 describe('billingBanner', () => {
