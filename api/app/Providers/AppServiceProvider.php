@@ -62,12 +62,22 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(3)->by('signup-min|'.$request->ip()),
             Limit::perHour(10)->by('signup-hour|'.$request->ip()),
         ]);
+        // Invitaciones a centros: 20 por hora y cliente entre altas y reenvíos (spec del hito 4, §3.5).
+        RateLimiter::for('center-invitations-create', fn (Request $request) => Limit::perHour(20)
+            ->by('center-invitations-create|'.self::tenantKey($request)));
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
         PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
         // Plazas de «centros»: solo los centros activos no borrados (hito 4, §2).
         PlanUsage::registerCounter('centers', fn (): int => Center::query()->where('status', Center::STATUS_ACTIVE)->count());
+    }
+
+    private static function tenantKey(Request $request): string
+    {
+        $user = $request->user();
+
+        return $user instanceof User && $user->tenant_id !== null ? 'tenant:'.$user->tenant_id : 'ip:'.$request->ip();
     }
 
     private static function loginKey(mixed $email): string

@@ -9,6 +9,7 @@ use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Centers\CenterAvatarController;
 use App\Http\Controllers\Centers\CenterController;
+use App\Http\Controllers\Centers\CenterInvitationController;
 use App\Http\Controllers\Centers\CenterLocationController;
 use App\Http\Controllers\Centers\CenterOptionsController;
 use App\Http\Controllers\Centers\CenterReportController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use App\Models\Center;
+use App\Models\CenterInvitation;
 use App\Models\Pharmacy;
 use App\Models\Role;
 use App\Models\User;
@@ -102,6 +104,13 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/centers/{center}/report', CenterReportController::class)->can('downloadReport', 'center');
     Route::get('/geocode', GeocodeController::class)->middleware('throttle:30,1')->can('centers.update');
     Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');
+    Route::get('/center-invitations', [CenterInvitationController::class, 'index'])->can('viewAny', CenterInvitation::class);
+    Route::post('/center-invitations', [CenterInvitationController::class, 'store'])
+        ->can('create', CenterInvitation::class)->middleware('throttle:center-invitations-create');
+    Route::delete('/center-invitations/{centerInvitation}', [CenterInvitationController::class, 'destroy'])
+        ->can('delete', 'centerInvitation');
+    Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
+        ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
