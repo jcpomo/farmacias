@@ -50,18 +50,18 @@ Sale de la spec §3 (y de su anexo para los nombres de campo) y está **verifica
 | Listado | `GET /centers?page&per_page&search&sort&filter[status]&filter[pharmacy]&filter[trashed]=only` (orden `nombre_centro\|ciudad\|status\|created_at`, por defecto `-created_at`; `search` busca en nombre y ciudad) | `Paginated<CenterListItem>`: `{id, nombre_centro, ciudad, provincia, status, plazas_autorizadas, plazas_ocupadas, avatar_url, pharmacies: [{id, name}], deleted_at}`. `filter[trashed]=only` sin `centers.delete` → 403 |
 | Opciones | `GET /centers/options` | `{data: CenterOptions}` con las 29 listas del anexo, cada una `[{value, label}]` en el orden del anexo |
 | Alta | `POST /centers` con `CenterPayload`: los campos de los 7 pasos del anexo con sus nombres de columna, ocultos como `null` o `[]`, enteros como número, sí/no como booleano, `camas_por_planta` como objeto `{planta_slug: entero}`, `horario` como objeto `{dia: {inicio, fin}}`, filas de profesionales `{nombre, telefono\|null, email\|null}`, `consentimiento: false` y `pharmacy_ids: number[]` | 201 `{data: Center}`; 422 `VALIDATION_FAILED` con claves con puntos (`zip`, `camas_por_planta.planta_1`, `medicos.0.nombre`, `horario.lunes.fin`, `pharmacy_ids.0`…); 422 `PLAN_LIMIT_REACHED` si `status = active` sin plaza |
-| Ficha | `GET /centers/{id}` | `{data: Center}`: todos los campos del anexo, `pharmacies [{id, name}]`, `technicians [{id, name, email}]` (`name` = nombre y apellidos), `avatar_url` (URL firmada de 5 minutos), `latitude`, `longitude`, `consent_at`, `created_at`, `updated_at`, `deleted_at`, `can: {update, delete, manage_documents, download_report}` |
+| Ficha | `GET /centers/{id}` | `{data: Center}`: todos los campos del anexo, `pharmacies [{id, name}]` (siempre, solo las visibles), `technicians [{id, name, email, removable}]` (`name` = nombre y apellidos; **`[]` si quien consulta no tiene `users.view`**; `removable` = quien consulta puede quitarlo: si es `false`, `PUT /technicians` lo conserva aunque no vaya en `user_ids`), `avatar_url` (URL firmada de 5 minutos), `latitude`, `longitude`, `consent_at`, `created_at`, `updated_at`, `deleted_at`, `can: {update, delete, manage_documents, download_report}` |
 | | `latitude`/`longitude` | números JSON (`39.4699075`), no cadenas, o `null` (4A convierte el `decimal(10,7)` a `float` en `CenterResource`) |
 | Paso | `PUT /centers/{id}/steps/{n}` con solo los campos del paso `n` (en el 6, más `pharmacy_ids`; en el 7, `consentimiento` con el valor guardado) | `{data: Center}`; 422 en los campos del paso; 422 `PLAN_LIMIT_REACHED` (paso 1 a `active`); 422 en `numero_plantas` si deja fuera una planta de `ubicacion_farmacia`; 404 si `n` ∉ 1..7 |
 | Borrado | `DELETE /centers/{id}` | 204 |
 | Restaurar | `POST /centers/{id}/restore` con `{}` o `{pharmacy_ids}` | `{data: Center}`; 422 en `pharmacy_ids` («Este centro ya no tiene farmacias…»); 422 `PLAN_LIMIT_REACHED` |
 | Ubicación | `PUT /centers/{id}/location` con `{latitude, longitude}` (o ambos `null`) | 200 `{data: Center}`; 422 en `latitude`/`longitude` |
 | Foto | `POST /centers/{id}/avatar` (`multipart`, campo `avatar`; JPG, PNG o WEBP, máx. 2 MB), `DELETE /centers/{id}/avatar` | `POST`: 200 `{data: Center}`, 422 en `avatar`. `DELETE`: **204 sin cuerpo** (la web vuelve a pedir la ficha) |
-| Técnicos | `PUT /centers/{id}/technicians` con `{user_ids: number[]}` (sustituye la lista) | 200 `{data: Center}`; 422 con claves `user_ids.N` (N = posición en el array enviado) y mensajes como «Ninguna farmacia de {nombre} atiende este centro.»; 403 `FORBIDDEN` (techo de privilegios) |
+| Técnicos | `PUT /centers/{id}/technicians` con `{user_ids: number[]}` (sustituye la lista) | 200 `{data: Center}`; 422 con claves `user_ids.N` (N = posición en el array enviado), **todas a la vez en una respuesta**, con mensajes como «Ninguna farmacia de {nombre} atiende este centro.»; 403 `FORBIDDEN` (techo de privilegios; se comprueba antes y manda sobre los 422) con `message` «Solo un Titular puede gestionar a otro Titular.» o «No puedes gestionar a un usuario con permisos que tú no tienes.». Solo se revalidan los técnicos nuevos; los que quien asigna no ve o no puede gestionar se conservan |
 | Candidatos a técnico | `GET /users?filter[active]=true&filter[centers_assigned_only]=true&per_page=100&sort=name` | `Paginated<TenantUser>` con los usuarios visibles cuyo rol (salvo el Titular) tiene `centers.view_assigned_only` (filtro que añade 4A, tarea 7) |
 | Roles | `GET /roles` | cada `Role` lleva `centers_assigned_only: boolean` (el rol tiene `centers.view_assigned_only` y no es el Titular), **también sin `roles.manage`** (4A, tarea 7) |
 | Usuarios | `GET /users/{id}`, respuesta de `POST/PUT /users` | `TenantUser.centers: [{id, nombre_centro}]` con los centros asignados que ve quien consulta (`[]` sin `centers.view`; también en las filas de `GET /users`; `/auth/me` no la trae) |
-| | `POST/PUT /users` con `center_ids: number[]` | sustituye `center_user` del usuario; si no se envía, se conserva; los centros que quien edita no ve se conservan; 422 en `center_ids.N` |
+| | `POST/PUT /users` con `center_ids: number[]` | sustituye `center_user` del usuario; si no se envía, se conserva; los centros que quien edita no ve se conservan; los ya asignados no se revalidan; 422 en `center_ids.N` (todas las posiciones a la vez; el mensaje nombra al técnico, no al centro) |
 | Documentos | `GET /centers/{id}/files`, `POST` (`multipart`, `file`) | igual que farmacias: `{data: StoredFile[]}` / 201 `{data: StoredFile}` |
 | Informe | `GET /centers/{id}/report` | `application/pdf` con `Content-Disposition: attachment; filename="informe-centro-{slug}-{Y-m-d}.pdf"`. La web lo pide como `blob` con el cliente autenticado; usa el nombre de la cabecera, que CORS expone (`exposed_headers` de `config/cors.php`, 4A tarea 10), y si no llega, `informe-centro-{id}.pdf` |
 | Farmacia | `GET /pharmacies/{id}/centers` | igual que `GET /centers` (paginado, mismas filas) |
@@ -90,7 +90,7 @@ type GeocodeResult = { label: string; latitude: number; longitude: number }
 3. **Un 422 de la API en el último paso.** El asistente vuelve al primer paso con error y lo pinta en su campo; un `PLAN_LIMIT_REACHED` vuelve al paso 1 con el aviso del plan. Lo prueba la tarea 7 (`CenterWizard.test.tsx`).
 4. **Borrador y salida.** Recargar la pestaña a medio alta ofrece recuperar el borrador sin pisarlo antes de decidir; salir por un enlace con cambios pide confirmación. Lo prueban la tarea 7 (`draft.test.ts`, `useUnsavedChangesGuard.test.tsx`, `CenterWizard.test.tsx`).
 5. **Restaurar un centro que se ha quedado sin farmacias.** La API pide `pharmacy_ids`: se abre el diálogo, se eligen farmacias y se reintenta. Lo prueba la tarea 9 (`CentersTable.test.tsx`).
-6. **Asignar técnicos con un 422 por usuario.** El mensaje aparece junto al nombre de ese usuario, no como aviso genérico. Lo prueba la tarea 11 (`TechniciansDialog.test.tsx`).
+6. **Asignar técnicos con un 422 por usuario.** El mensaje aparece junto al nombre de ese usuario, no como aviso genérico (varios a la vez si la API devuelve varios). Un técnico con `removable: false` sale marcado y desactivado, y la pestaña solo existe con `users.view`. Lo prueban la tarea 11 (`TechniciansDialog.test.tsx`, `CenterDetail.test.tsx`).
 7. **Leaflet y SSR.** El mapa solo se importa con `next/dynamic` y `ssr: false`; `pnpm build` lo confirma en la tarea 12.
 
 ## Mapa de archivos
@@ -103,13 +103,13 @@ type GeocodeResult = { label: string; latitude: number; longitude: number }
 | 4 | `features/centers/schemas/{step4.ts,step5.ts,step6.ts,step7.ts,index.ts,errors.ts}` | — |
 | 5 | `features/centers/steps/{types.ts,controls.tsx,Step1Fields.tsx,Step2Fields.tsx,Step3Fields.tsx}`, `test/CenterFormHarness.tsx` | — |
 | 6 | `features/centers/steps/{ProfessionRows.tsx,Step4Fields.tsx,Step5Fields.tsx,Step6Fields.tsx,Step7Fields.tsx,CenterStepFields.tsx}` | — |
-| 7 | `features/centers/{draft.ts,useUnsavedChangesGuard.ts,CenterWizard.tsx}`, página `centros/nuevo` | — |
+| 7 | `features/centers/{draft.ts,useUnsavedChangesGuard.ts,CenterWizard.tsx,NewCenterView.tsx}`, página `centros/nuevo` | — |
 | 8 | `features/centers/CenterStepEditor.tsx`, página `centros/[id]/editar` | — |
 | 9 | `features/centers/{columns.tsx,CentersTable.tsx,RestorePharmaciesDialog.tsx}`, página `centros` | `features/navigation/nav.ts` |
-| 10 | `features/centers/{summary.ts,CenterSummary.tsx,CenterPhoto.tsx,CenterPharmacies.tsx,CenterDetail.tsx}`, página `centros/[id]` | — |
-| 11 | `features/centers/{TechniciansDialog.tsx,CenterTechnicians.tsx}` | `features/centers/CenterDetail.tsx` |
+| 10 | `features/centers/{summary.ts,CenterSummary.tsx,CenterPhoto.tsx,CenterPharmacies.tsx,CenterDetail.tsx}`, página `centros/[id]`, `components/navigation/TabPanel.tsx` | `features/pharmacies/PharmacyDetail.tsx` (usa `TabPanel` compartido) |
+| 11 | `features/centers/{TechniciansDialog.tsx,CenterTechnicians.tsx}` | `features/centers/{CenterDetail.tsx,CenterDetail.test.tsx}` |
 | 12 | `features/centers/{LocationMap.tsx,CenterLocationCard.tsx}` | `features/centers/CenterDetail.tsx` |
-| 13 | `features/centers/PharmacyCentersTable.tsx`, `features/users/AssignedCentersField.tsx` | `features/pharmacies/PharmacyDetail.tsx`, `features/users/{schemas.ts,UserForm.tsx}` |
+| 13 | `features/centers/PharmacyCentersTable.tsx`, `features/users/AssignedCentersField.tsx` | `features/pharmacies/PharmacyDetail.tsx`, `features/users/{api.ts,schemas.ts,UserForm.tsx,UserForm.test.tsx}` |
 | 14 | — | `CLAUDE.md`, `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md` |
 
 (Todas las rutas de código son relativas a `web/src/`.)
@@ -135,11 +135,11 @@ type GeocodeResult = { label: string; latitude: number; longitude: number }
 **Interfaces:**
 - Consume: `ChipColor` (`components/data/StatusChip.tsx`).
 - Produce:
-  - Tipos `CenterStatus`, `OptionItem`, `CenterOptionList`, `CenterOptions`, `CenterContact`, `CenterProfessional`, `CenterSchedule`, `CenterFields`, `CenterAbilities`, `Center`, `CenterListItem`, `CenterStepPayload`, `GeocodeResult`; `Role.centers_assigned_only: boolean`; `TenantUser.centers?: {id, nombre_centro}[]`; `UserPayload.center_ids?: number[]`; `SessionBilling.usage: PlanQuantities`.
+  - Tipos `CenterStatus`, `OptionItem`, `CenterOptionList`, `CenterOptions`, `CenterContact`, `CenterProfessional`, `CenterSchedule`, `CenterFields`, `CenterAbilities`, `Center`, `CenterListItem`, `CenterStepPayload`, `GeocodeResult`; `Role.centers_assigned_only: boolean`; `TenantUser.centers?: {id, nombre_centro}[]`; `UserPayload.center_ids?: number[]`; `SessionBilling.usage: PlanQuantities`. `Center.technicians[]` lleva `removable: boolean` (4A). Las listas de `CenterFields` son `string[]` / `CenterProfessional[]`, nunca `null`: la API las envía siempre como array (`[]` si no aplican).
   - `CENTER_OPTION_LISTS`, `CENTER_STATUSES`, `STATUS_COLORS`, `DIAS_SEMANA`, `PLANTA_BAJA`, `MAX_PLANTAS`, `MAX_PROFESSION_COUNT`, `PROFESSIONS` (`{slug, count, rows}`), `type Profession`, constantes de slugs de las reglas condicionales (`TIPOLOGIA_OTROS`, `PROFESION_OTROS`, `MIEMBROS_OTROS`, `PERIODICIDAD_REUNION_OTRAS`, `SOLICITUD_CADA_DIAS`, `SOLICITUD_OTROS_MEDIOS`, `ENTREGA_VARIOS_DIAS`, `CONTROL_OTROS_MEDIOS`, `ALMACENAMIENTO_OTRO`, `PREPARA_CON_DIAS`, `REGISTRO_ADMIN_OTROS`, `AUTO_ADMIN_OTRO`, `PROCEDIMIENTO_MESES`), `plantasFor(count)`, `optionLabel(options, list, value)`, `optionLabels(options, list, values)`.
   - `makeCenter(overrides?)` (un centro con los 7 pasos válidos), `makeCenterListItem(overrides?)`, `makeCenterOptions()` (las 29 listas del anexo) en `@/test/fixtures`.
   - `startsWith(text)` en `@/test/queries`: `RegExp` que empieza por el texto (escapado), para nombres accesibles con asterisco de obligatorio.
-  - `es.centers` completo (lo usan todas las tareas siguientes) y `es.validation.{min,between,chooseAtLeastOne,hour,hourOrder}`.
+  - `es.centers` completo (lo usan todas las tareas siguientes; incluye `technicians.notRemovable`) y `es.validation.{min,between,chooseAtLeastOne,hour,hourOrder}`.
 
 - [ ] **Paso 1: Instalar las dependencias**
 
@@ -293,7 +293,7 @@ export type CenterProfessional = { nombre: string; telefono: string | null; emai
 /** Claves: slugs de `dias_semana`; valores en 24 h (`HH:MM`). */
 export type CenterSchedule = Partial<Record<string, { inicio: string; fin: string }>>
 
-/** Columnas del anexo. Los si/no son booleanos (null = sin responder) y las opciones, slugs. */
+/** Columnas del anexo. Los si/no son booleanos (null = sin responder) y las opciones, slugs. Las listas llegan siempre como array (`[]` si no aplican). */
 export type CenterFields = {
   // Paso 1
   nombre_centro: string
@@ -303,7 +303,7 @@ export type CenterFields = {
   provincia: string | null
   zip: string | null
   pais: string | null
-  tipos_centro: string[] | null
+  tipos_centro: string[]
   gestion: string | null
   titularidad: string | null
   plazas_autorizadas: number | null
@@ -313,37 +313,37 @@ export type CenterFields = {
   deposito_medicamentos: boolean | null
   servicio_farmacia: boolean | null
   // Paso 2
-  tipologia: string[] | null
+  tipologia: string[]
   tipologia_especificar: string | null
   // Paso 3
   numero_plantas: number | null
   camas_por_planta: Partial<Record<string, number>> | null
   numero_comedores: number | null
-  ubicacion_comedores: string[] | null
+  ubicacion_comedores: string[]
   // Paso 4
   director: CenterContact | null
   supervisor: CenterContact | null
-  miembros_equipo_profesional: string[] | null
+  miembros_equipo_profesional: string[]
   cantidad_medicos: number | null
-  medicos: CenterProfessional[] | null
+  medicos: CenterProfessional[]
   cantidad_enfermeros: number | null
-  enfermeros: CenterProfessional[] | null
+  enfermeros: CenterProfessional[]
   cantidad_fisioterapeutas: number | null
-  fisioterapeutas: CenterProfessional[] | null
+  fisioterapeutas: CenterProfessional[]
   cantidad_terapeutas: number | null
-  terapeutas: CenterProfessional[] | null
+  terapeutas: CenterProfessional[]
   cantidad_trabajadores_sociales: number | null
-  trabajadores_sociales: CenterProfessional[] | null
+  trabajadores_sociales: CenterProfessional[]
   cantidad_dietistas: number | null
-  dietistas: CenterProfessional[] | null
+  dietistas: CenterProfessional[]
   cantidad_otros: number | null
-  otros: CenterProfessional[] | null
+  otros: CenterProfessional[]
   otros_profesionales_descripcion: string | null
-  miembros_equipo: string[] | null
+  miembros_equipo: string[]
   otros_miembros: string | null
   periodicidad_reuniones: string | null
   periodicidad_otras: string | null
-  dias_semana: string[] | null
+  dias_semana: string[]
   // Paso 5
   horario: CenterSchedule | null
   sistema_informatico_recetas: boolean | null
@@ -352,7 +352,7 @@ export type CenterFields = {
   nivel_coordinacion: string | null
   // Paso 6
   tiene_espacio_farmacia: boolean | null
-  ubicacion_farmacia: string[] | null
+  ubicacion_farmacia: string[]
   superficie_farmacia: number | null
   acceso_sanitario: boolean | null
   senalizado: boolean | null
@@ -365,8 +365,8 @@ export type CenterFields = {
   mesa_preparacion: boolean | null
   ordenador: boolean | null
   carros_medicacion: boolean | null
-  custodia: string[] | null
-  sistema_distribucion: string[] | null
+  custodia: string[]
+  sistema_distribucion: string[]
   otro_almacen: boolean | null
   donde_otro_almacen: string | null
   // Paso 7
@@ -380,7 +380,7 @@ export type CenterFields = {
   especificar_solicitud: string | null
   entrega_medicamentos: string | null
   cuantos_dias_entrega: number | null
-  control_medicacion: string[] | null
+  control_medicacion: string[]
   especificar_control_medicacion: string | null
   almacenamiento: string | null
   descripcion_almacenamiento: string | null
@@ -388,22 +388,22 @@ export type CenterFields = {
   distribucion_sistema_correcto: boolean | null
   medicamentos_identificados: boolean | null
   medicacion_prepara: string | null
-  dias_especificar: string[] | null
+  dias_especificar: string[]
   quien_prepara: string | null
   revision_medicacion: string | null
   sistemas_liquidas: boolean | null
-  admin_realiza: string[] | null
+  admin_realiza: string[]
   registro_admin: boolean | null
   especificar_registro_admin: string | null
   especificar_registro_admin_valor: string | null
-  info_registro_admin: string[] | null
+  info_registro_admin: string[]
   auto_admin: boolean | null
   especificar_auto_admin: string | null
   especificar_auto_admin_valor: string | null
   destruccion_medicacion: string | null
   procedimiento: string | null
   tiempo_meses: number | null
-  doc_archivo: string[] | null
+  doc_archivo: string[]
   consentimiento: boolean
 }
 
@@ -412,7 +412,8 @@ export type CenterAbilities = { update: boolean; delete: boolean; manage_documen
 export type Center = CenterFields & {
   id: number
   pharmacies: { id: number; name: string }[]
-  technicians: { id: number; name: string; email: string }[]
+  /** `[]` si quien consulta no tiene `users.view`. `removable`: quien consulta puede quitarlo (si es `false`, la API lo conserva). */
+  technicians: { id: number; name: string; email: string; removable: boolean }[]
   avatar_url: string | null
   latitude: number | null
   longitude: number | null
@@ -706,7 +707,7 @@ export function makeCenter(overrides: Partial<Center> = {}): Center {
     doc_archivo: ['obtencion'],
     consentimiento: false,
     pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
-    technicians: [{ id: 3, name: 'Eva Torres', email: 'eva@farmacia.com' }],
+    technicians: [{ id: 3, name: 'Eva Torres', email: 'eva@farmacia.com', removable: true }],
     avatar_url: null,
     latitude: null,
     longitude: null,
@@ -1007,6 +1008,7 @@ En `web/src/i18n/es.ts`:
       help: 'Aparecen los usuarios activos cuyo rol está limitado a los centros asignados.',
       none: 'No hay usuarios con un rol limitado a los centros asignados.',
       saved: 'Técnicos guardados.',
+      notRemovable: 'No puedes quitarlo: tiene permisos que tú no tienes.',
     },
     photo: {
       alt: (name: string) => `Foto de ${name}`,
@@ -1219,12 +1221,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `web/src/features/billing/limits.test.ts`, `web/src/features/billing/PlanLimitNotice.test.tsx` (ampliar)
 
 **Interfaces:**
-- Consume: `useApi()`, `toListQuery`, `ListParams`, tipos de la tarea 1.
+- Consume: `useApi()`, `toListQuery`, `ListParams`, tipos de la tarea 1; la raíz `['users']` de `userKeys` (`features/users/api.ts`), escrita como literal para no crear un ciclo de imports (`users/api.ts` importa `centerKeys` en la tarea 13).
 - Produce:
   - `type CenterFilters = { status: string; pharmacy: string; trashed: '' | 'only' }`, `type CenterListParams = ListParams<CenterFilters>`.
   - `centerKeys = { all, lists, list(params), pharmacyList(pharmacyId, params), choices, detail(id), options, technicianCandidates }` (todas las de listados cuelgan de `lists`).
   - Consultas: `useCenters(params)`, `usePharmacyCenters(pharmacyId, params)`, `useCenterChoices(enabled) → {id, nombre_centro}[]`, `useCenter(id, enabled?)`, `useCenterOptions()` (`staleTime: Infinity`), `useTechnicianCandidates(enabled) → TenantUser[]`.
-  - Mutaciones (`mutateAsync`; crear, borrar, restaurar y el paso 1 llaman a `useSession().update()` para refrescar `billing.usage.centers`): `useCreateCenter()(payload) → Center`, `useUpdateCenterStep(id)({step, payload}) → Center`, `useDeleteCenter(id)()`, `useRestoreCenter()({id, pharmacyIds?}) → Center`, `useUpdateCenterLocation(id)({latitude, longitude}) → Center`, `useUploadCenterAvatar(id)(file) → Center`, `useDeleteCenterAvatar(id)() → void` (204; vuelve a pedir la ficha), `useUpdateCenterTechnicians(id)(userIds) → Center`, `useGeocode()(q) → GeocodeResult[]`, `useDownloadCenterReport(id)() → {blob, filename}`.
+  - Mutaciones (`mutateAsync`; crear, borrar, restaurar y el paso 1 llaman a `useSession().update()` para refrescar `billing.usage.centers`): `useCreateCenter()(payload) → Center`, `useUpdateCenterStep(id)({step, payload}) → Center`, `useDeleteCenter(id)()`, `useRestoreCenter()({id, pharmacyIds?}) → Center`, `useUpdateCenterLocation(id)({latitude, longitude}) → Center`, `useUploadCenterAvatar(id)(file) → Center`, `useDeleteCenterAvatar(id)() → void` (204; vuelve a pedir la ficha), `useUpdateCenterTechnicians(id)(userIds) → Center` (además descarta las consultas de usuarios sin montar e invalida las demás: `GET /users/{id}` trae `centers` y el formulario de edición se rellena con la caché), `useGeocode()(q) → GeocodeResult[]`, `useDownloadCenterReport(id)() → {blob, filename}`.
   - `filenameFrom(header, fallback)` y `saveBlob(blob, filename)` en `features/files/download.ts`.
   - `centerLimitReached(account)` (`billing.usage.centers >= billing.limits.centers`); `PlanLimitResource` admite `'centers'`.
 
@@ -1295,6 +1297,7 @@ import {
   useRestoreCenter,
   useTechnicianCandidates,
   useUpdateCenterStep,
+  useUpdateCenterTechnicians,
 } from './api'
 
 const get = vi.fn()
@@ -1432,6 +1435,18 @@ describe('API de centros', () => {
     expect(get).toHaveBeenCalledWith('/users', {
       params: { per_page: 100, sort: 'name', 'filter[active]': 'true', 'filter[centers_assigned_only]': 'true' },
     })
+  })
+
+  it('guardar técnicos descarta las fichas de usuario en caché (sus centros asignados cambian)', async () => {
+    put.mockResolvedValue({ data: { data: makeCenter() } })
+    const { client, wrapper } = setup()
+    client.setQueryData(['users', 'detail', 3], { id: 3 })
+
+    const { result } = renderHook(() => useUpdateCenterTechnicians(5), { wrapper })
+    await act(() => result.current.mutateAsync([3]))
+
+    expect(put).toHaveBeenCalledWith('/centers/5/technicians', { user_ids: [3] })
+    expect(client.getQueryData(['users', 'detail', 3])).toBeUndefined()
   })
 
   it('el geocodificado pasa por la API', async () => {
@@ -1735,13 +1750,26 @@ export function useDeleteCenterAvatar(id: number) {
   })
 }
 
+/** Raíz de `userKeys` (`features/users/api.ts`): literal para no importar `users/api`, que importa `centerKeys`. */
+const USERS_KEY = ['users'] as const
+
+/**
+ * Los centros asignados también se guardan desde el usuario (`center_ids` sustituye la lista). Se descartan las
+ * consultas de usuarios sin montar (el formulario de edición se rellena con la caché y reenviaría centros desfasados)
+ * y se invalidan las demás.
+ */
 export function useUpdateCenterTechnicians(id: number) {
   const api = useApi()
+  const queryClient = useQueryClient()
 
   return useCenterMutation(
     id,
     async (userIds: number[]) =>
-      (await api.put<{ data: Center }>(`/centers/${id}/technicians`, { user_ids: userIds })).data.data
+      (await api.put<{ data: Center }>(`/centers/${id}/technicians`, { user_ids: userIds })).data.data,
+    () => {
+      queryClient.removeQueries({ queryKey: USERS_KEY, type: 'inactive' })
+      void queryClient.invalidateQueries({ queryKey: USERS_KEY })
+    }
   )
 }
 
@@ -2490,14 +2518,14 @@ export function newCenterForm(visiblePharmacies: readonly { id: number }[]): Cen
 }
 
 const str = (value: string | number | null | undefined) => (value === null || value === undefined ? '' : String(value))
-const list = (value: string[] | null) => value ?? []
+const list = (value: string[]) => [...value]
 const contact = (value: Center['director']): ContactForm => ({
   nombre: value?.nombre ?? '',
   telefono: value?.telefono ?? '',
   email: value?.email ?? '',
 })
-const rows = (value: CenterProfessional[] | null): ProfessionalForm[] =>
-  (value ?? []).map(row => ({ nombre: row.nombre, telefono: row.telefono ?? '', email: row.email ?? '' }))
+const rows = (value: CenterProfessional[]): ProfessionalForm[] =>
+  value.map(row => ({ nombre: row.nombre, telefono: row.telefono ?? '', email: row.email ?? '' }))
 
 /** Ficha de la API → valores del formulario (edición por pasos y resumen). */
 export function centerToForm(center: Center): CenterForm {
@@ -2876,7 +2904,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produce:
   - `STEP4_FIELDS` … `STEP7_FIELDS`; `step4Schema()`/`step4Payload(v)`, `step5Schema()`/`step5Payload(v)`, `step6Schema(ctx)`/`step6Payload(v, mode)`, `step7Schema(ctx)`/`step7Payload(v)`; `EQUIPMENT_FIELDS` (sí/no del equipamiento del paso 6).
   - `index.ts`: `STEP_FIELDS: Record<CenterStep, readonly string[]>`, `stepIssues(step, values, ctx) → StepIssue[]`, `firstInvalidStep(values, ctx) → CenterStep | null`, `stepPayload(step, values, mode) → CenterStepPayload`, `toCenterPayload(values, mode)` (los 7 pasos), `showIssues(issues, setError)`; reexporta `StepContext`, `StepIssue`.
-  - `errors.ts`: `stepOfField(key) → CenterStep | null`, `toFormPath(key) → string`, `applyCenterErrors(error, setError, onlyStep?) → CenterStep | null` (el primer paso con errores pintados, o `null` si ninguno correspondía a un campo).
+  - `errors.ts`: `stepOfField(key) → CenterStep | null`, `toFormPath(key) → string` (una lista de filas sin índice, p. ej. `medicos` por su `size`, va a su `cantidad_*`), `applyCenterErrors(error, setError, onlyStep?) → CenterStep | null` (el primer paso con errores pintados, o `null` si ninguno correspondía a un campo).
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
 
@@ -3140,6 +3168,7 @@ describe('errores de la API', () => {
     expect(toFormPath('horario.lunes.fin')).toBe('horario.lunes.fin')
     expect(toFormPath('director')).toBe('director.nombre')
     expect(toFormPath('medicos.0.nombre')).toBe('medicos.0.nombre')
+    expect(toFormPath('medicos')).toBe('cantidad_medicos')
   })
 
   it('pinta los errores y devuelve el primer paso afectado', () => {
@@ -3609,6 +3638,8 @@ import type { Path, UseFormSetError } from 'react-hook-form'
 
 import type { ApiError } from '@/lib/api/errors'
 
+import { PROFESSIONS } from '../options'
+
 import type { CenterForm, CenterStep } from './form'
 import { STEP_FIELDS } from './index'
 
@@ -3646,6 +3677,9 @@ export function toFormPath(key: string): string {
 
   if (root === 'horario' && segments.length < 3) return 'horario_dias'
   if ((root === 'director' || root === 'supervisor') && segments.length === 1) return `${root}.nombre`
+  // Las filas sin índice (`medicos`: su `size` no cuadra con la cantidad) no tienen campo: se pinta en la cantidad.
+  const profession = PROFESSIONS.find(candidate => candidate.rows === root)
+  if (profession && segments.length === 1) return profession.count
   if (LIST_FIELDS.has(root) && segments.length === 2 && /^\d+$/.test(segments[1])) return root
 
   return key
@@ -3791,7 +3825,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produce:
   - `type PharmacyOption = { id: number; name: string; foreign?: boolean }`, `type StepFieldsProps = { mode: CenterFormMode; options: CenterOptions; pharmacyOptions?: PharmacyOption[] }`.
   - Controles (leen el formulario con `useFormContext<CenterForm>()` y limpian el error del campo al cambiarlo): `CenterTextField`, `CenterSelect`, `CenterMultiSelect`, `ChoiceRadios`, `YesNoRadios`, `OptionCheckboxes`, `CenterSwitch`, `SectionTitle`; `useCenterValues()` (el formulario entero, re-renderizando al cambiar).
-  - `<Step1Fields {...StepFieldsProps} />`, `<Step2Fields />`, `<Step3Fields />`: van dentro de un `FormProvider` de `CenterForm`.
+  - `<Step1Fields {...StepFieldsProps} />`, `<Step2Fields />`, `<Step3Fields />`: van dentro de un `FormProvider` de `CenterForm`. Con «Solo planta baja» encendido, `Step3Fields` pinta el error de `numero_plantas` (el 422 «Quita antes esa planta de la ubicación de la farmacia.») bajo el interruptor, porque el campo está oculto (lo prueba la tarea 8).
   - `<CenterFormHarness values>{children}</CenterFormHarness>` y `formValues()` en `@/test/CenterFormHarness` (pruebas).
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
@@ -4036,7 +4070,10 @@ import type { CenterOptions } from '@/lib/api/types'
 
 import type { CenterFormMode } from '../schemas/form'
 
-/** Farmacia elegible en el paso 6; `foreign`: la tiene el centro pero quien edita no la ve (no se puede añadir). */
+/**
+ * Farmacia elegible en el paso 6. `foreign`: la tiene el centro pero no está en la sesión (sesión desfasada; la API solo
+ * devuelve las farmacias que ve quien consulta y conserva las demás): se muestra desactivada y se reenvía.
+ */
 export type PharmacyOption = { id: number; name: string; foreign?: boolean }
 
 /**
@@ -4539,11 +4576,14 @@ export function Step3Fields({ options }: StepFieldsProps) {
   const plantas = plantasFor(MAX_PLANTAS).filter(planta => planta in values.camas_por_planta)
   const plantaOptions = options.plantas.filter(option => plantas.includes(option.value))
   const camasError = fieldError(formState.errors, 'camas_por_planta')
+  // Con «Solo planta baja» el número de plantas está oculto, pero la API puede rechazarlo al editar el paso.
+  const plantasError = values.solo_planta_baja ? fieldError(formState.errors, 'numero_plantas') : undefined
 
   return (
     <Grid container spacing={2}>
       <Grid size={12}>
         <CenterSwitch name="solo_planta_baja" label={f.solo_planta_baja} helperText={es.centers.help.solo_planta_baja} />
+        {plantasError && <FormHelperText error>{plantasError}</FormHelperText>}
       </Grid>
       {!values.solo_planta_baja && (
         <Grid size={{ xs: 12, md: 6 }}>
@@ -4616,7 +4656,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Consume: controles y `StepFieldsProps` (tarea 5); `visible`, `professionCount`, `resizeRows`, `plantasCount` (tarea 3); `EQUIPMENT_FIELDS` (tarea 4); `PROFESSIONS`, `plantasFor` (tarea 1).
 - Produce:
   - `<ProfessionRows profession />`: cantidad y filas «{Profesión} N - Nombre/Teléfono/Email» que siguen a la cantidad.
-  - `<Step4Fields />` … `<Step7Fields />` con las mismas props que los pasos 1–3. El paso 6 pinta el selector de farmacias solo con `mode="internal"` (opciones en `pharmacyOptions`); el paso 7 pinta el consentimiento solo con `mode="public"`.
+  - `<Step4Fields />` … `<Step7Fields />` con las mismas props que los pasos 1–3. En el paso 4, el teléfono y el email de director y supervisor se etiquetan con `f.contactSummary(…, title)` («Teléfono (Director)»…) para que cada campo tenga un nombre accesible distinto. El paso 6 pinta el selector de farmacias solo con `mode="internal"` (opciones en `pharmacyOptions`); el paso 7 pinta el consentimiento solo con `mode="public"`.
   - `<CenterStepFields step {...StepFieldsProps} />`: el paso pedido (lo usan el asistente, la edición y la invitación pública de 4C).
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
@@ -4983,10 +5023,20 @@ export function Step4Fields({ options }: StepFieldsProps) {
             <CenterTextField name={`${who}.nombre`} label={f[who].nombre} required />
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
-            <CenterTextField name={`${who}.telefono`} label={f[who].telefono} type="tel" required />
+            <CenterTextField
+              name={`${who}.telefono`}
+              label={f.contactSummary(f[who].telefono, f[who].title)}
+              type="tel"
+              required
+            />
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
-            <CenterTextField name={`${who}.email`} label={f[who].email} type="email" required />
+            <CenterTextField
+              name={`${who}.email`}
+              label={f.contactSummary(f[who].email, f[who].title)}
+              type="email"
+              required
+            />
           </Grid>
         </Grid>
       ))}
@@ -5632,11 +5682,24 @@ describe('CenterWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
-    account = makeAccount({ permissions: ['centers.view', 'centers.create'] })
+    // Con plazas de centros libres (el `makeAccount()` por defecto tiene 0 de 0): el caso sin plazas tiene su prueba.
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 3, users: 5 },
+        usage: { pharmacies: 1, centers: 0, users: 1 },
+      },
+    })
   })
 
   it('«Continuar» valida el paso y «Atrás» no pierde lo escrito', async () => {
     render(<CenterWizard />)
+
+    expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Activo')
+    expect(screen.queryByText(t.limitStartsPending)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: t.next }))
     expect(title(1)).toBeInTheDocument()
@@ -6248,6 +6311,20 @@ describe('CenterStepEditor', () => {
     expect(screen.getByText('Quita antes esa planta de la ubicación de la farmacia.')).toBeInTheDocument()
   })
 
+  it('con «Solo planta baja» el 422 de numero_plantas se ve bajo el interruptor', async () => {
+    center = makeCenter({ numero_plantas: 0, camas_por_planta: { planta_baja: 20 } })
+    save.mockRejectedValue(
+      new ApiError(422, 'VALIDATION_FAILED', 'x', {
+        numero_plantas: ['Quita antes esa planta de la ubicación de la farmacia.'],
+      })
+    )
+    render(<CenterStepEditor id={5} initialStep={3} />)
+
+    await saveStep()
+
+    expect(screen.getByText('Quita antes esa planta de la ubicación de la farmacia.')).toBeInTheDocument()
+  })
+
   it('pasar a «Activo» sin plazas muestra el aviso del plan', async () => {
     center = makeCenter({ status: 'pending' })
     save.mockRejectedValue(new ApiError(422, 'PLAN_LIMIT_REACHED', 'Límite'))
@@ -6276,7 +6353,7 @@ describe('CenterStepEditor', () => {
     confirm.mockRestore()
   })
 
-  it('conserva las farmacias del centro que quien edita no ve', async () => {
+  it('una farmacia del centro que no está en la sesión (desfasada) se muestra desactivada y se reenvía', async () => {
     center = makeCenter({
       pharmacies: [
         { id: 10, name: 'Farmacia Centro' },
@@ -6376,7 +6453,9 @@ function StepEditorForm({
 
   useUnsavedChangesGuard(formState.isDirty, t.unsavedConfirm)
 
-  // Farmacias elegibles: las de la sesión; las del centro que quien edita no ve se muestran y se conservan.
+  // Farmacias elegibles: las de la sesión. La API solo devuelve las farmacias del centro que ve quien consulta (y
+  // conserva las demás por su cuenta); si la sesión está desfasada y llega una que no está en ella, se muestra
+  // desactivada y se reenvía, como en `UserForm`.
   const own = session?.account?.pharmacies ?? []
   const ownIds = new Set(own.map(pharmacy => pharmacy.id))
   const pharmacyOptions: PharmacyOption[] = [
@@ -7047,6 +7126,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `web/src/features/centers/CenterPharmacies.tsx`
   - `web/src/features/centers/CenterDetail.tsx`
   - `web/src/app/(app)/(main)/centros/[id]/page.tsx`
+  - `web/src/components/navigation/TabPanel.tsx` (pestañas compartidas)
+- Modificar:
+  - `web/src/features/pharmacies/PharmacyDetail.tsx` (usa el `TabPanel` compartido en vez de su copia local)
 - Test:
   - `web/src/features/centers/summary.test.ts`
   - `web/src/features/centers/CenterDetail.test.tsx`
@@ -7059,6 +7141,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `<CenterPhoto center />`: foto con «Cambiar foto» y «Quitar foto» si `center.can.update`.
   - `<CenterPharmacies center />`: farmacias del centro (enlazadas con `pharmacies.view`) y «Cambiar farmacias» (paso 6).
   - `<CenterDetail id />`: cabecera (foto, nombre, estado, ocupación, Editar, Descargar informe, Eliminar con confirmación) y pestañas Resumen, Farmacias y Documentos. Las tareas 11 y 12 le añaden la pestaña Técnicos y la tarjeta Ubicación.
+  - `TabPanel({idPrefix, value, current, children})` y `tabProps(idPrefix, value)` en `components/navigation/TabPanel.tsx`: los usan `CenterDetail` (`idPrefix="center"`) y `PharmacyDetail` (`idPrefix="pharmacy"`, mismos ids que hoy), y la tarea 13.
   - Página `/centros/[id]` (`centers.view`).
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
@@ -7291,8 +7374,8 @@ type ContactLabels = { title: string; nombre: string; telefono: string; email: s
 export function centerSummary(center: Center, options: CenterOptions | undefined): SummarySection[] {
   const form = centerToForm(center)
   const one = (list: CenterOptionList, value: string | null) => (value ? optionLabel(options, list, value) : EMPTY)
-  const many = (list: CenterOptionList, values: string[] | null) =>
-    values && values.length > 0 ? optionLabels(options, list, values) : EMPTY
+  const many = (list: CenterOptionList, values: string[]) =>
+    values.length > 0 ? optionLabels(options, list, values) : EMPTY
   const contact = (labels: ContactLabels, value: CenterContact | null) => [
     item(labels.nombre, text(value?.nombre)),
     item(f.contactSummary(labels.telefono, labels.title), text(value?.telefono)),
@@ -7360,7 +7443,7 @@ export function centerSummary(center: Center, options: CenterOptions | undefined
 
           return [
             item(f.cantidad(labels.plural), text(center[profession.count])),
-            ...(center[profession.rows] ?? []).map((row, index) =>
+            ...center[profession.rows].map((row, index) =>
               item(
                 f.rowSummary(labels.singular, index + 1),
                 [row.nombre, row.telefono, row.email].filter(Boolean).join(' · ')
@@ -7683,6 +7766,53 @@ export function CenterPharmacies({ center }: { center: Center }) {
 }
 ```
 
+`web/src/components/navigation/TabPanel.tsx` (lo comparten las fichas con pestañas; sustituye la copia local de `PharmacyDetail`):
+
+```tsx
+import type { ReactNode } from 'react'
+
+/** Props de accesibilidad de una `Tab` cuyo panel es un `TabPanel` con el mismo `idPrefix`. */
+export function tabProps(idPrefix: string, value: string) {
+  return { id: `${idPrefix}-tab-${value}`, 'aria-controls': `${idPrefix}-tabpanel-${value}` }
+}
+
+/** Todos los paneles existen (para que `aria-controls` apunte a algo), pero solo el activo monta su contenido. */
+export function TabPanel({
+  idPrefix,
+  value,
+  current,
+  children,
+}: {
+  idPrefix: string
+  value: string
+  current: string
+  children: ReactNode
+}) {
+  return (
+    <div
+      role="tabpanel"
+      id={`${idPrefix}-tabpanel-${value}`}
+      aria-labelledby={`${idPrefix}-tab-${value}`}
+      hidden={value !== current}
+    >
+      {value === current && children}
+    </div>
+  )
+}
+```
+
+En `web/src/features/pharmacies/PharmacyDetail.tsx` (mismo comportamiento y mismos ids `pharmacy-tab-*`; sus pruebas no cambian):
+
+1. Sustituir `import { useState, type ReactNode } from 'react'` por `import { useState } from 'react'`.
+2. Añadir tras `import { LoadError } from '@/components/feedback/LoadError'`:
+
+```tsx
+import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
+```
+
+3. Borrar la constante local `tabProps` (`const tabProps = (value: PharmacyTab) => ({…})`) y la función local `TabPanel` con su comentario. `type PharmacyTab` se queda (la usa el estado `tab`).
+4. Sustituir `{...tabProps('summary')}`, `{...tabProps('users')}` y `{...tabProps('documents')}` por `{...tabProps('pharmacy', 'summary')}`, `{...tabProps('pharmacy', 'users')}` y `{...tabProps('pharmacy', 'documents')}`, y cada `<TabPanel value=` por `<TabPanel idPrefix="pharmacy" value=`.
+
 `web/src/features/centers/CenterDetail.tsx`:
 
 ```tsx
@@ -7695,11 +7825,12 @@ import { Button, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/mat
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 
 import { StatusChip } from '@/components/data/StatusChip'
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
 import { LoadError } from '@/components/feedback/LoadError'
+import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
 import { saveBlob } from '@/features/files/download'
 import { FileList } from '@/features/files/FileList'
 import { es } from '@/i18n/es'
@@ -7714,17 +7845,6 @@ import { optionLabel, STATUS_COLORS } from './options'
 const t = es.centers
 
 type CenterTab = 'summary' | 'pharmacies' | 'documents'
-
-const tabProps = (value: CenterTab) => ({ id: `center-tab-${value}`, 'aria-controls': `center-tabpanel-${value}` })
-
-/** Todos los paneles existen (para que `aria-controls` apunte a algo), pero solo el activo monta su contenido. */
-function TabPanel({ value, current, children }: { value: CenterTab; current: CenterTab; children: ReactNode }) {
-  return (
-    <div role="tabpanel" id={`center-tabpanel-${value}`} aria-labelledby={`center-tab-${value}`} hidden={value !== current}>
-      {value === current && children}
-    </div>
-  )
-}
 
 const places = (value: number | null) => (value === null ? es.common.empty : String(value))
 
@@ -7812,17 +7932,17 @@ export function CenterDetail({ id }: { id: number }) {
         </Stack>
       </Stack>
       <Tabs value={tab} onChange={(_, value: CenterTab) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
-        <Tab value="summary" label={t.tabs.summary} {...tabProps('summary')} />
-        <Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('pharmacies')} />
-        <Tab value="documents" label={t.tabs.documents} {...tabProps('documents')} />
+        <Tab value="summary" label={t.tabs.summary} {...tabProps('center', 'summary')} />
+        <Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('center', 'pharmacies')} />
+        <Tab value="documents" label={t.tabs.documents} {...tabProps('center', 'documents')} />
       </Tabs>
-      <TabPanel value="summary" current={tab}>
+      <TabPanel idPrefix="center" value="summary" current={tab}>
         <CenterSummary center={center} options={options.data} />
       </TabPanel>
-      <TabPanel value="pharmacies" current={tab}>
+      <TabPanel idPrefix="center" value="pharmacies" current={tab}>
         <CenterPharmacies center={center} />
       </TabPanel>
-      <TabPanel value="documents" current={tab}>
+      <TabPanel idPrefix="center" value="documents" current={tab}>
         <FileList
           endpoint={`/centers/${id}/files`}
           canUpload={center.can.manage_documents}
@@ -7869,7 +7989,7 @@ export default async function CenterPage({ params }: { params: Promise<{ id: str
 
 - [ ] **Paso 4: Ejecutar las pruebas y comprobar que pasan**
 
-Ejecutar: `pnpm test src/features/centers && pnpm typecheck && pnpm lint`
+Ejecutar: `pnpm test src/features/centers src/features/pharmacies && pnpm typecheck && pnpm lint`
 Resultado esperado: todo en verde.
 
 - [ ] **Paso 5: Comprobación completa y commit**
@@ -7890,7 +8010,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `web/src/features/centers/TechniciansDialog.tsx`
   - `web/src/features/centers/CenterTechnicians.tsx`
 - Modificar:
-  - `web/src/features/centers/CenterDetail.tsx` (pestaña «Técnicos»)
+  - `web/src/features/centers/CenterDetail.tsx` (pestaña «Técnicos», solo con `users.view`)
+  - `web/src/features/centers/CenterDetail.test.tsx`
 - Test:
   - `web/src/features/centers/TechniciansDialog.test.tsx`
   - `web/src/features/centers/CenterTechnicians.test.tsx`
@@ -7898,9 +8019,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consume: `useTechnicianCandidates`, `useUpdateCenterTechnicians` (tarea 2); `fullName` (`lib/format.ts`); `LoadError`; `makeUser` (fixtures).
 - Produce:
-  - `<TechniciansDialog center onClose />`: se monta abierto; lista los candidatos (usuarios activos y visibles con rol limitado a centros asignados) más los técnicos actuales que ya no lo son, con buscador; guarda con `PUT /centers/{id}/technicians`. Un 422 en `user_ids.N` se pinta junto al usuario que ocupaba la posición `N` del array enviado (y como descripción accesible de su casilla); otro error, como aviso dentro del diálogo.
-  - `<CenterTechnicians center />`: técnicos asignados (enlazados con `users.view`) y «Asignar técnicos» si `center.can.update` y `users.view` (la lista de candidatos sale de `GET /users`).
-  - Pestaña «Técnicos» en `CenterDetail`, entre «Farmacias» y «Documentos».
+  - `<TechniciansDialog center onClose />`: se monta abierto; lista los candidatos (usuarios activos y visibles con rol limitado a centros asignados) más los técnicos actuales que ya no lo son, con buscador; guarda con `PUT /centers/{id}/technicians`. Un 422 en `user_ids.N` se pinta junto al usuario que ocupaba la posición `N` del array enviado (y como descripción accesible de su casilla); otro error (p. ej., el 403 `FORBIDDEN` del techo de privilegios, que la API comprueba antes que los 422), como aviso dentro del diálogo. Los técnicos actuales con `removable: false` salen marcados y desactivados, con `es.centers.technicians.notRemovable` como descripción accesible: la API los conserva aunque no vayan en `user_ids`, y se reenvían (siguen en la selección).
+  - `<CenterTechnicians center />`: técnicos asignados (enlazados a su ficha) y «Asignar técnicos» si `center.can.update`. Solo se monta con `users.view` (lo decide `CenterDetail`).
+  - Pestaña «Técnicos» en `CenterDetail`, entre «Farmacias» y «Documentos», **solo con `users.view`**: sin él la API envía `technicians: []` (la pestaña diría «sin técnicos» en falso) y los candidatos (`GET /users`) también lo exigen.
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
 
@@ -7952,26 +8073,34 @@ describe('TechniciansDialog', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('muestra cada 422 junto al usuario que lo provoca y no cierra', async () => {
-    const message = 'Ninguna farmacia de Raúl Mora atiende este centro.'
-    save.mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'Datos', { 'user_ids.1': [message] }))
+  it('muestra cada 422 (llegan todos a la vez) junto al usuario que lo provoca y no cierra', async () => {
+    const sara = makeUser({ id: 6, name: 'Sara', last_name: 'Gil', email: 'sara@farmacia.com', role: 'Técnico' })
+    candidates = [eva, raul, sara]
+    const raulError = 'Ninguna farmacia de Raúl Mora atiende este centro.'
+    const saraError = 'Ninguna farmacia de Sara Gil atiende este centro.'
+    save.mockRejectedValue(
+      new ApiError(422, 'VALIDATION_FAILED', 'Datos', { 'user_ids.1': [raulError], 'user_ids.2': [saraError] })
+    )
     render(<TechniciansDialog center={makeCenter()} onClose={onClose} />)
 
     await userEvent.click(screen.getByRole('checkbox', { name: startsWith('Raúl Mora') }))
+    await userEvent.click(screen.getByRole('checkbox', { name: startsWith('Sara Gil') }))
     await userEvent.click(screen.getByRole('button', { name: es.common.save }))
 
-    expect(screen.getByRole('checkbox', { name: startsWith('Raúl Mora') })).toHaveAccessibleDescription(message)
+    expect(save).toHaveBeenCalledWith([3, 4, 6])
+    expect(screen.getByRole('checkbox', { name: startsWith('Raúl Mora') })).toHaveAccessibleDescription(raulError)
+    expect(screen.getByRole('checkbox', { name: startsWith('Sara Gil') })).toHaveAccessibleDescription(saraError)
     expect(screen.getByRole('checkbox', { name: startsWith('Eva Torres') })).not.toHaveAccessibleDescription()
     expect(onClose).not.toHaveBeenCalled()
   })
 
   it('un error sin usuario concreto se avisa dentro del diálogo', async () => {
-    save.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No puedes gestionar a este usuario.'))
+    save.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No puedes gestionar a un usuario con permisos que tú no tienes.'))
     render(<TechniciansDialog center={makeCenter()} onClose={onClose} />)
 
     await userEvent.click(screen.getByRole('button', { name: es.common.save }))
 
-    expect(screen.getByRole('alert')).toHaveTextContent('No puedes gestionar a este usuario.')
+    expect(screen.getByRole('alert')).toHaveTextContent('No puedes gestionar a un usuario con permisos que tú no tienes.')
   })
 
   it('busca por nombre o email y mantiene a los asignados que ya no son candidatos', async () => {
@@ -7984,6 +8113,26 @@ describe('TechniciansDialog', () => {
 
     expect(screen.queryByRole('checkbox', { name: startsWith('Eva Torres') })).not.toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: startsWith('Raúl Mora') })).toBeInTheDocument()
+  })
+
+  it('un técnico que quien asigna no puede gestionar no se puede quitar y se reenvía', async () => {
+    save.mockResolvedValue(makeCenter())
+    render(
+      <TechniciansDialog
+        center={makeCenter({ technicians: [{ id: 3, name: 'Eva Torres', email: 'eva@farmacia.com', removable: false }] })}
+        onClose={onClose}
+      />
+    )
+
+    const locked = screen.getByRole('checkbox', { name: startsWith('Eva Torres') })
+    expect(locked).toBeChecked()
+    expect(locked).toBeDisabled()
+    expect(locked).toHaveAccessibleDescription(t.notRemovable)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: startsWith('Raúl Mora') }))
+    await userEvent.click(screen.getByRole('button', { name: es.common.save }))
+
+    expect(save).toHaveBeenCalledWith([3, 4])
   })
 
   it('sin candidatos ni técnicos lo explica', () => {
@@ -8002,23 +8151,19 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
-import type { SessionData } from '@/lib/api/types'
-import { makeAccount, makeCenter } from '@/test/fixtures'
+import { makeCenter } from '@/test/fixtures'
 
 import { CenterTechnicians } from './CenterTechnicians'
 
-let account: SessionData = makeAccount()
-
-vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account } }) }))
 vi.mock('./TechniciansDialog', () => ({
   TechniciansDialog: ({ center }: { center: { id: number } }) => <div role="dialog">{`técnicos:${center.id}`}</div>,
 }))
 
 const t = es.centers.technicians
 
+// Solo se monta con `users.view` (lo decide `CenterDetail`; sin él la API no envía técnicos).
 describe('CenterTechnicians', () => {
   it('lista los técnicos con enlace a su ficha y abre el diálogo de asignación', async () => {
-    account = makeAccount({ permissions: ['centers.view', 'centers.update', 'users.view'] })
     render(<CenterTechnicians center={makeCenter()} />)
 
     expect(screen.getByRole('link', { name: 'Eva Torres' })).toHaveAttribute('href', '/usuarios/3')
@@ -8028,17 +8173,18 @@ describe('CenterTechnicians', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('técnicos:5')
   })
 
-  it('sin users.view no enlaza ni deja asignar', () => {
-    account = makeAccount({ permissions: ['centers.view', 'centers.update'] })
-    render(<CenterTechnicians center={makeCenter()} />)
+  it('sin poder editar el centro no deja asignar', () => {
+    render(
+      <CenterTechnicians
+        center={makeCenter({ can: { update: false, delete: false, manage_documents: false, download_report: false } })}
+      />
+    )
 
-    expect(screen.queryByRole('link', { name: 'Eva Torres' })).not.toBeInTheDocument()
-    expect(screen.getByText('Eva Torres')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Eva Torres' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t.assign })).not.toBeInTheDocument()
   })
 
   it('sin técnicos lo dice', () => {
-    account = makeAccount({ permissions: ['centers.view'] })
     render(<CenterTechnicians center={makeCenter({ technicians: [] })} />)
 
     expect(screen.getByText(t.empty)).toBeInTheDocument()
@@ -8046,9 +8192,23 @@ describe('CenterTechnicians', () => {
 })
 ```
 
+En `web/src/features/centers/CenterDetail.test.tsx`, añadir dentro del `describe`, tras la última prueba:
+
+```tsx
+  it('la pestaña «Técnicos» solo aparece con users.view (sin él la API no envía técnicos)', () => {
+    const { unmount } = render(<CenterDetail id={5} />)
+    expect(screen.queryByRole('tab', { name: t.tabs.technicians })).not.toBeInTheDocument()
+    unmount()
+
+    account = makeAccount({ permissions: ['centers.view', 'users.view'] })
+    render(<CenterDetail id={5} />)
+    expect(screen.getByRole('tab', { name: t.tabs.technicians })).toBeInTheDocument()
+  })
+```
+
 - [ ] **Paso 2: Ejecutar las pruebas y comprobar que fallan**
 
-Ejecutar: `pnpm test src/features/centers/TechniciansDialog.test.tsx src/features/centers/CenterTechnicians.test.tsx`
+Ejecutar: `pnpm test src/features/centers/TechniciansDialog.test.tsx src/features/centers/CenterTechnicians.test.tsx src/features/centers/CenterDetail.test.tsx`
 Resultado esperado: FAIL (no existen los componentes).
 
 - [ ] **Paso 3: Implementar**
@@ -8100,6 +8260,9 @@ export function TechniciansDialog({ center, onClose }: { center: Center; onClose
   const [search, setSearch] = useState('')
   const [errors, setErrors] = useState<Record<number, string>>({})
   const [general, setGeneral] = useState<string | null>(null)
+  // Técnicos que quien asigna no puede gestionar (techo de privilegios): la API los conserva aunque no vayan en
+  // `user_ids`, así que no se pueden desmarcar (siguen en `selected` y se reenvían).
+  const locked = new Set(center.technicians.filter(technician => !technician.removable).map(technician => technician.id))
 
   const fromApi: Person[] = (candidates.data ?? []).map(user => ({
     id: user.id,
@@ -8176,6 +8339,9 @@ export function TechniciansDialog({ center, onClose }: { center: Center; onClose
             <List dense disablePadding>
               {shown.map(person => {
                 const errorId = `technician-error-${person.id}`
+                const helpId = `technician-help-${person.id}`
+                const isLocked = locked.has(person.id)
+                const describedBy = errors[person.id] ? errorId : isLocked ? helpId : undefined
 
                 return (
                   <ListItem key={person.id} divider disableGutters>
@@ -8194,10 +8360,9 @@ export function TechniciansDialog({ center, onClose }: { center: Center; onClose
                         control={
                           <Checkbox
                             checked={selected.includes(person.id)}
+                            disabled={isLocked}
                             onChange={(_, checked) => toggle(person.id, checked)}
-                            slotProps={{
-                              input: { 'aria-describedby': errors[person.id] ? errorId : undefined },
-                            }}
+                            slotProps={{ input: { 'aria-describedby': describedBy } }}
                           />
                         }
                       />
@@ -8206,6 +8371,7 @@ export function TechniciansDialog({ center, onClose }: { center: Center; onClose
                           {errors[person.id]}
                         </FormHelperText>
                       )}
+                      {isLocked && !errors[person.id] && <FormHelperText id={helpId}>{t.notRemovable}</FormHelperText>}
                     </Stack>
                   </ListItem>
                 )
@@ -8250,17 +8416,18 @@ import { useState } from 'react'
 
 import { es } from '@/i18n/es'
 import type { Center } from '@/lib/api/types'
-import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { TechniciansDialog } from './TechniciansDialog'
 
 const t = es.centers.technicians
 
+/**
+ * Pestaña «Técnicos». `CenterDetail` solo la monta con `users.view`: sin él la API envía `technicians: []`, y los
+ * candidatos del diálogo salen de `GET /users`, que también lo exige.
+ */
 export function CenterTechnicians({ center }: { center: Center }) {
-  const { can } = usePermissions()
   const [assigning, setAssigning] = useState(false)
-  // Los candidatos salen de `GET /users`, que exige `users.view`.
-  const canAssign = center.can.update && can('users.view')
+  const canAssign = center.can.update
 
   return (
     <Card>
@@ -8274,13 +8441,9 @@ export function CenterTechnicians({ center }: { center: Center }) {
                 <ListItem key={technician.id} divider>
                   <ListItemText
                     primary={
-                      can('users.view') ? (
-                        <MuiLink component={NextLink} href={`/usuarios/${technician.id}`}>
-                          {technician.name}
-                        </MuiLink>
-                      ) : (
-                        technician.name
-                      )
+                      <MuiLink component={NextLink} href={`/usuarios/${technician.id}`}>
+                        {technician.name}
+                      </MuiLink>
                     }
                     secondary={technician.email}
                   />
@@ -8311,24 +8474,41 @@ En `web/src/features/centers/CenterDetail.tsx`:
 import { CenterTechnicians } from './CenterTechnicians'
 ```
 
+tras `import { toApiError } from '@/lib/api/errors'`:
+
+```tsx
+import { usePermissions } from '@/lib/auth/usePermissions'
+```
+
+y tras `const [confirming, setConfirming] = useState(false)`:
+
+```tsx
+  const { can } = usePermissions()
+```
+
 2. Sustituir `type CenterTab = 'summary' | 'pharmacies' | 'documents'` por:
 
 ```tsx
 type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'documents'
 ```
 
-3. Tras `<Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('pharmacies')} />`, añadir:
+3. Tras `<Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('center', 'pharmacies')} />`, añadir:
 
 ```tsx
-        <Tab value="technicians" label={t.tabs.technicians} {...tabProps('technicians')} />
+        {/* Sin `users.view` la API envía `technicians: []` y no hay candidatos: la pestaña no existe. */}
+        {can('users.view') && (
+          <Tab value="technicians" label={t.tabs.technicians} {...tabProps('center', 'technicians')} />
+        )}
 ```
 
 4. Tras el `TabPanel` de `pharmacies`, añadir:
 
 ```tsx
-      <TabPanel value="technicians" current={tab}>
-        <CenterTechnicians center={center} />
-      </TabPanel>
+      {can('users.view') && (
+        <TabPanel idPrefix="center" value="technicians" current={tab}>
+          <CenterTechnicians center={center} />
+        </TabPanel>
+      )}
 ```
 
 - [ ] **Paso 4: Ejecutar las pruebas y comprobar que pasan**
@@ -8365,7 +8545,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produce:
   - `type LatLng = { lat: number; lng: number }`, `OSM_TILES`, `OSM_ATTRIBUTION`, `DEFAULT_CENTER`.
   - `<LocationMap position editable onChange? label />`: mapa de OpenStreetMap con atribución; con `editable`, el punto se coloca con un clic y el marcador se arrastra; sigue a `position` cuando cambia. Solo se importa con `next/dynamic` y `ssr: false` (Leaflet usa `window` al cargarse).
-  - `<CenterLocationCard center />`: sin ubicación, mensaje y «Añadir ubicación» (con `center.can.update`); con ella, mapa de solo lectura, coordenadas, «Cambiar ubicación» y «Quitar»; al editar, «Buscar dirección» (`GET /geocode` con la dirección del paso 1, editable), resultados que colocan el punto, mapa editable, «Guardar ubicación» y «Cancelar». Un 503 del geocodificador muestra el mensaje de la API.
+  - `<CenterLocationCard center />`: sin ubicación, mensaje y «Añadir ubicación» (con `center.can.update`); con ella, mapa de solo lectura, coordenadas, «Cambiar ubicación» y «Quitar»; al editar, «Buscar dirección» (`GET /geocode` con la dirección del paso 1, editable y de 200 caracteres como máximo, el límite de `q`), resultados que colocan el punto, mapa editable, «Guardar ubicación» y «Cancelar». Un 503 del geocodificador muestra el mensaje de la API.
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
 
@@ -8722,8 +8902,14 @@ const LocationMap = dynamic(() => import('./LocationMap').then(mod => mod.Locati
 /** La columna es `decimal(10,7)`: se redondea a 7 decimales. */
 const round = (value: number) => Math.round(value * 1e7) / 1e7
 
+/** `GET /geocode` admite 200 caracteres como máximo (si no, 422 en `q`). */
+const MAX_QUERY = 200
+
 const addressOf = (center: Center) =>
-  [center.direccion, center.zip, center.ciudad, center.provincia, center.pais].filter(Boolean).join(', ')
+  [center.direccion, center.zip, center.ciudad, center.provincia, center.pais]
+    .filter(Boolean)
+    .join(', ')
+    .slice(0, MAX_QUERY)
 
 export function CenterLocationCard({ center }: { center: Center }) {
   const { enqueueSnackbar } = useSnackbar()
@@ -8786,6 +8972,7 @@ export function CenterLocationCard({ center }: { center: Center }) {
                 <TextField
                   label={t.searchLabel}
                   value={query}
+                  slotProps={{ htmlInput: { maxLength: MAX_QUERY } }}
                   onChange={event => setQuery(event.target.value)}
                   onKeyDown={event => {
                     if (event.key === 'Enter') {
@@ -8868,7 +9055,7 @@ import { CenterLocationCard } from './CenterLocationCard'
 2. Sustituir el contenido del `TabPanel` de `summary`:
 
 ```tsx
-      <TabPanel value="summary" current={tab}>
+      <TabPanel idPrefix="center" value="summary" current={tab}>
         <Stack spacing={2}>
           <CenterLocationCard center={center} />
           <CenterSummary center={center} options={options.data} />
@@ -8902,8 +9089,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `web/src/features/users/AssignedCentersField.tsx`
 - Modificar:
   - `web/src/features/pharmacies/PharmacyDetail.tsx`
+  - `web/src/features/users/api.ts` (invalida `centerKeys.all` si el cuerpo lleva `center_ids`)
   - `web/src/features/users/schemas.ts`
   - `web/src/features/users/UserForm.tsx`
+  - `web/src/features/users/UserForm.test.tsx` (simula `@/features/centers/api`)
 - Test:
   - `web/src/features/pharmacies/PharmacyDetail.centers.test.tsx`
   - `web/src/features/users/UserForm.centers.test.tsx`
@@ -8915,7 +9104,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `<PharmacyCentersTable pharmacyId />`: los centros visibles que atiende la farmacia (`GET /pharmacies/{id}/centers`), con las columnas del listado.
   - `PharmacyDetail`: pestaña «Centros» (con `centers.view`) y, al borrar, el 409 `RESOURCE_IN_USE` como aviso persistente con el mensaje de la API.
   - `UserInput.center_ids: number[]`; `toUserPayload(values, { includeCenters? })` solo envía `center_ids` con `includeCenters`; `userToForm` lee `user.centers`.
-  - `<AssignedCentersField control current />` y su uso en `UserForm` cuando el rol elegido tiene `centers_assigned_only` y quien edita tiene `centers.view`. Los 422 `center_ids.N` se pintan en el campo.
+  - `<AssignedCentersField control current choices loading />` (no consulta nada: `UserForm` llama a `useCenterChoices(restrictsCenters)` y le pasa las opciones) y su uso en `UserForm` cuando el rol elegido tiene `centers_assigned_only` y quien edita tiene `centers.view`.
+  - `centerErrorMessage(error, centerIds, centers) → string | null` (en `AssignedCentersField.tsx`): los 422 `center_ids.N` llegan todos a la vez y nombran al técnico, no al centro; se pintan juntos en el campo, cada uno con el nombre de su centro delante.
+  - `useCreateUser`/`useUpdateUser` invalidan `centerKeys.all` cuando el cuerpo lleva `center_ids` (la ficha del centro lista sus técnicos y el diálogo «Asignar técnicos» parte de ella). `centers/api.ts` no importa `users/api.ts` (tarea 2), así que no hay ciclo.
 
 - [ ] **Paso 1: Escribir las pruebas que fallan**
 
@@ -9089,8 +9280,31 @@ describe('UserForm: centros asignados', () => {
     await userEvent.click(screen.getByRole('button', { name: es.common.save }))
 
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ center_ids: [5] }))
-    expect(screen.getByText(message)).toBeInTheDocument()
+    expect(screen.getByText(`Residencia Los Olivos: ${message}`)).toBeInTheDocument()
     expect(enqueueSnackbar).not.toHaveBeenCalled()
+  })
+
+  it('si fallan varios centros (llegan todos a la vez) los muestra todos, cada uno con su nombre', async () => {
+    const message = 'Ninguna farmacia de Eva Torres atiende este centro.'
+    save.mockRejectedValue(
+      new ApiError(422, 'VALIDATION_FAILED', 'Datos', { 'center_ids.0': [message], 'center_ids.1': [message] })
+    )
+    render(
+      <UserForm
+        user={makeUser({
+          id: 9,
+          role: 'Técnico',
+          centers: [
+            { id: 5, nombre_centro: 'Residencia Los Olivos' },
+            { id: 6, nombre_centro: 'Centro de Día Sol' },
+          ],
+        })}
+      />
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: es.common.save }))
+
+    expect(screen.getByText(`Residencia Los Olivos: ${message} Centro de Día Sol: ${message}`)).toBeInTheDocument()
   })
 })
 ```
@@ -9198,14 +9412,14 @@ type PharmacyTab = 'summary' | 'users' | 'centers' | 'documents'
 7. Tras la pestaña de usuarios (`{can('users.view') && <Tab value="users" … />}`), añadir:
 
 ```tsx
-        {can('centers.view') && <Tab value="centers" label={t.tabs.centers} {...tabProps('centers')} />}
+        {can('centers.view') && <Tab value="centers" label={t.tabs.centers} {...tabProps('pharmacy', 'centers')} />}
 ```
 
 8. Tras el `TabPanel` de usuarios, añadir:
 
 ```tsx
       {can('centers.view') && (
-        <TabPanel value="centers" current={tab}>
+        <TabPanel idPrefix="pharmacy" value="centers" current={tab}>
           <PharmacyCentersTable pharmacyId={id} />
         </TabPanel>
       )}
@@ -9255,19 +9469,51 @@ export function toUserPayload(values: UserInput, { includeCenters = false }: { i
 import { Autocomplete, TextField } from '@mui/material'
 import { Controller, type Control } from 'react-hook-form'
 
-import { useCenterChoices, type CenterChoice } from '@/features/centers/api'
+import type { CenterChoice } from '@/features/centers/api'
 import { es } from '@/i18n/es'
+import type { ApiError } from '@/lib/api/errors'
 
 import type { UserInput } from './schemas'
 
 /**
- * Centros asignados (`center_user`) de un usuario cuyo rol tiene `centers.view_assigned_only` (spec §4). Los que ya
- * tiene y no están entre los que ve quien edita se muestran igualmente para no quitárselos sin querer.
+ * Los 422 `center_ids.N` de la API (uno por posición del array enviado, todos a la vez) en un solo texto. El mensaje
+ * nombra al técnico, no al centro: se antepone el nombre del centro de esa posición. `null` si no hay ninguno.
  */
-export function AssignedCentersField({ control, current }: { control: Control<UserInput>; current: CenterChoice[] }) {
-  const choices = useCenterChoices(true)
-  const known = choices.data ?? []
-  const options = [...known, ...current.filter(center => !known.some(choice => choice.id === center.id))]
+export function centerErrorMessage(
+  error: ApiError,
+  centerIds: readonly number[],
+  centers: readonly CenterChoice[]
+): string | null {
+  const messages = Object.entries(error.fieldErrors).flatMap(([key, list]) => {
+    const index = /^center_ids\.(\d+)$/.exec(key)?.[1]
+    const message = list[0]
+
+    if (index === undefined || !message) return []
+
+    const name = centers.find(center => center.id === centerIds[Number(index)])?.nombre_centro
+
+    return [name ? `${name}: ${message}` : message]
+  })
+
+  return messages.length > 0 ? messages.join(' ') : null
+}
+
+type Props = {
+  control: Control<UserInput>
+  /** Centros que ya tiene el usuario (`user.centers`: los que ve quien edita). */
+  current: CenterChoice[]
+  /** Centros elegibles (`useCenterChoices`, que pide `UserForm` para nombrarlos también en los errores). */
+  choices: CenterChoice[]
+  loading: boolean
+}
+
+/**
+ * Centros asignados (`center_user`) de un usuario cuyo rol tiene `centers.view_assigned_only` (spec §4). Los que ya
+ * tiene y no están entre los elegibles (se piden 100) se añaden a las opciones para no quitárselos sin querer; los que
+ * quien edita no ve no llegan de la API, y esta los conserva al guardar.
+ */
+export function AssignedCentersField({ control, current, choices, loading }: Props) {
+  const options = [...choices, ...current.filter(center => !choices.some(choice => choice.id === center.id))]
 
   return (
     <Controller
@@ -9277,7 +9523,7 @@ export function AssignedCentersField({ control, current }: { control: Control<Us
         <Autocomplete
           multiple
           options={options}
-          loading={choices.isPending}
+          loading={loading}
           value={options.filter(option => field.value.includes(option.id))}
           onChange={(_, selected) => field.onChange(selected.map(option => option.id))}
           onBlur={field.onBlur}
@@ -9301,10 +9547,16 @@ export function AssignedCentersField({ control, current }: { control: Control<Us
 En `web/src/features/users/UserForm.tsx`:
 
 1. Sustituir `import { Controller, useForm } from 'react-hook-form'` por `import { Controller, useForm, useWatch } from 'react-hook-form'`.
-2. En el bloque de imports locales, tras `import { useCreateUser, useUpdateUser } from './api'`, añadir:
+2. Tras `import { PlanLimitNotice } from '@/features/billing/PlanLimitNotice'`, añadir:
 
 ```tsx
-import { AssignedCentersField } from './AssignedCentersField'
+import { useCenterChoices } from '@/features/centers/api'
+```
+
+y, en el bloque de imports locales, tras `import { useCreateUser, useUpdateUser } from './api'`:
+
+```tsx
+import { AssignedCentersField, centerErrorMessage } from './AssignedCentersField'
 ```
 
 3. Tras la llamada a `useForm<UserInput>(…)`, añadir:
@@ -9314,6 +9566,8 @@ import { AssignedCentersField } from './AssignedCentersField'
   const roleName = useWatch({ control, name: 'role' })
   const restrictsCenters =
     can('centers.view') && (roles.data ?? []).some(role => role.name === roleName && role.centers_assigned_only)
+  // Opciones del campo y nombres de los centros para los errores `center_ids.N`.
+  const centerChoices = useCenterChoices(restrictsCenters)
 ```
 
 4. En `onSubmit`, sustituir `const payload = toUserPayload(values)` por:
@@ -9334,8 +9588,12 @@ por:
 ```tsx
       else {
         const applied = applyFieldErrors(apiError, setError, USER_FIELDS)
-        // Errores por centro (`center_ids.N`, «Ninguna farmacia de … atiende este centro.»): se pintan en el campo.
-        const centerMessage = Object.entries(apiError.fieldErrors).find(([key]) => key.startsWith('center_ids.'))?.[1][0]
+        // Errores por centro (`center_ids.N`, todos a la vez; «Ninguna farmacia de … atiende este centro.» nombra al
+        // técnico): se pintan juntos en el campo, cada uno con el nombre de su centro delante.
+        const centerMessage = centerErrorMessage(apiError, values.center_ids, [
+          ...(centerChoices.data ?? []),
+          ...(user?.centers ?? []),
+        ])
 
         if (centerMessage) setError('center_ids', { type: 'server', message: centerMessage })
         if (!applied && !centerMessage) enqueueSnackbar(apiError.message, { variant: 'error' })
@@ -9347,9 +9605,34 @@ por:
 ```tsx
             {restrictsCenters && (
               <Grid size={{ xs: 12 }}>
-                <AssignedCentersField control={control} current={user?.centers ?? []} />
+                <AssignedCentersField
+                  control={control}
+                  current={user?.centers ?? []}
+                  choices={centerChoices.data ?? []}
+                  loading={centerChoices.isPending}
+                />
               </Grid>
             )}
+```
+
+7. En `web/src/features/users/UserForm.test.tsx`, tras el `vi.mock('@/features/roles/api', …)`, añadir (el formulario pide ahora los centros elegibles con `useCenterChoices`, y esas pruebas no montan un `QueryClientProvider`):
+
+```tsx
+vi.mock('@/features/centers/api', () => ({ useCenterChoices: () => ({ data: [], isPending: false }) }))
+```
+
+En `web/src/features/users/api.ts` (los centros asignados de un usuario cambian `technicians` de la ficha del centro, y el diálogo «Asignar técnicos» parte de ella):
+
+1. Añadir antes de `import { pharmacyKeys } from '@/features/pharmacies/api'`:
+
+```ts
+import { centerKeys } from '@/features/centers/api'
+```
+
+2. En `useCreateUser`, sustituir `onSuccess: () => {` por `onSuccess: (_user, payload) => {`; en `useUpdateUser`, sustituir `onSuccess: user => {` por `onSuccess: (user, payload) => {`. En los dos, añadir al final del callback:
+
+```ts
+      if (payload.center_ids) void queryClient.invalidateQueries({ queryKey: centerKeys.all })
 ```
 
 - [ ] **Paso 4: Ejecutar las pruebas y comprobar que pasan**
@@ -9397,13 +9680,15 @@ y añadir al final de la sección:
 - Centros (`src/features/centers/`): un esquema por paso en `schemas/` (`defineStep`, que valida todo el paso a la vez y no valida lo oculto) y un componente por paso en `steps/`. Cada regla condicional del anexo vive una sola vez en `schemas/visibility.ts` y la usan los pasos, los esquemas, los cuerpos (lo oculto viaja como `null` o `[]`) y el resumen. Los *slugs* que intervienen en condiciones van en `options.ts`; las etiquetas, siempre de `GET /centers/options` (`useCenterOptions`). Los pasos no consultan nada: reciben `mode` (`internal`/`public`), `options` y `pharmacyOptions`, para que la invitación pública los reutilice.
 - React Compiler (lint de `react-hooks`): nada de `watch()` de `useForm` (usar `useWatch`, con `compute` si hace falta el formulario entero, o `subscribe`) ni `setState` síncrono dentro de un `useEffect` (los efectos llaman a `setValue`/`reset` de RHF o a APIs externas).
 - Mapas: `LocationMap` (react-leaflet) solo se importa con `next/dynamic` y `ssr: false`; teselas de OpenStreetMap con su atribución; el geocodificado siempre por `GET /geocode`.
+- Pestañas de las fichas: `TabPanel` y `tabProps(idPrefix, value)` de `src/components/navigation/TabPanel.tsx` (farmacia y centro); no copiar paneles locales.
+- Técnicos del centro: la pestaña solo existe con `users.view` (sin él la API envía `technicians: []`); un técnico con `removable: false` se muestra desactivado y se reenvía (la API lo conserva). Guardar técnicos descarta las fichas de usuario en caché, y guardar un usuario con `center_ids` invalida `centerKeys.all`, porque los dos sustituyen la lista entera.
 - Descargas que exigen el token (informe PDF del centro): pedir el `blob` con `useApi()` y guardarlo con `saveBlob()` (`src/features/files/download.ts`); los documentos siguen yendo por URL firmada.
 - Borradores de formularios largos en `sessionStorage` (`features/centers/draft.ts`): el componente que los lee se monta solo en el cliente (`next/dynamic` con `ssr: false`) y no pisa un borrador anterior hasta que el usuario decide. Aviso de cambios sin guardar con `useUnsavedChangesGuard`.
 ```
 
 - [ ] **Paso 2: Pendientes**
 
-En `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`, añadir al final:
+En `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`, añadir al final, justo después de la sección «## Pulido tras el hito 4» que añadió 4A (hoy la última; 4C añade después la suya con el mismo formato «## Tras el hito 4 (…)»):
 
 ```markdown
 ## Tras el hito 4 (web)
@@ -9449,14 +9734,14 @@ Entrar como `titular@gesfar.test` y comprobar, en este orden:
    - Resumen: siete tarjetas, sin los campos ocultos; cada «Editar» abre su paso.
    - Ubicación: «Añadir ubicación», «Buscar dirección» con la dirección del paso 1, elegir un resultado, arrastrar el marcador, «Guardar ubicación»; recargar y ver el punto; «Quitar». Con el geocodificador caído (sin red en la API), aparece «No se ha podido buscar la dirección…» y el punto se puede colocar a mano. La atribución de OpenStreetMap se ve en el mapa.
    - Farmacias: enlaces a cada farmacia; «Cambiar farmacias» abre el paso 6.
-   - Técnicos: crear antes un usuario con el rol Técnico de una farmacia que no atiende el centro; «Asignar técnicos» lo lista y, al guardarlo, su error aparece junto a su nombre. Con uno de una farmacia que sí lo atiende, se guarda.
+   - Técnicos: crear antes un usuario con el rol Técnico de una farmacia que no atiende el centro; «Asignar técnicos» lo lista y, al guardarlo, su error aparece junto a su nombre. Con uno de una farmacia que sí lo atiende, se guarda. Entrando como un usuario sin rol Titular, con `centers.update` y `users.view`, un técnico asignado que tiene permisos que ese usuario no tiene sale marcado y desactivado con «No puedes quitarlo…», y sigue asignado tras guardar. Con un rol sin `users.view`, la ficha no tiene pestaña «Técnicos».
    - Documentos: subir, descargar y borrar un PDF.
 4. **Edición por pasos.** `/centros/{id}/editar?paso=3`: cambiar camas y «Guardar paso» (solo un `PUT /steps/3`). Con cambios, pulsar otro paso pide confirmación y la URL cambia a `?paso=N`. Pasar a «Activo» sin plazas muestra el aviso del plan.
 5. **Listado y papelera.** Buscar por nombre y ciudad, filtrar por estado y farmacia. Eliminar el centro desde su ficha; «Ver eliminados» lo lista sin enlace; «Restaurar» lo devuelve. Borrar antes su única farmacia (con otro centro de prueba): al restaurar se piden farmacias y se reintenta.
 6. **Integraciones.**
    - La ficha de la farmacia tiene la pestaña «Centros» con sus centros.
    - Borrar una farmacia que es la única de un centro muestra el aviso «Esta farmacia atiende en exclusiva a N centros…» y no se borra.
-   - En «Nuevo usuario», elegir el rol Técnico muestra «Centros asignados»; con Farmacéutico, no. Al entrar como ese técnico, solo ve sus centros asignados atendidos por sus farmacias.
+   - En «Nuevo usuario», elegir el rol Técnico muestra «Centros asignados»; con Farmacéutico, no. Con dos centros que no atiende ninguna de sus farmacias, el error del campo nombra los dos centros. Tras asignar un técnico desde la ficha del centro, editar ese usuario muestra el centro nuevo. Al entrar como ese técnico, solo ve sus centros asignados atendidos por sus farmacias.
 7. **Aislamiento.** Con un segundo cliente, abrir `/centros/{id}` y `/centros/{id}/editar` de ids del primero: error de la API (404) con «Reintentar» y ningún dato ajeno.
 
 Si algún punto falla, se corrige antes del commit siguiendo superpowers:systematic-debugging, con una prueba que lo reproduzca en la tarea dueña del código.
@@ -9504,3 +9789,22 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - **R5 Consentimiento:** `es.centers.validation.consentRequired` pasa a «Debes aceptar la política de privacidad para enviar la ficha.», el mismo texto que el 422 de la API de 4C / 4C usa la casilla del paso 7 en modo `public` de este plan, y web y API dicen lo mismo.
 - **R8 Archivos que toca 4C:** `es.ts` (4C añade `centerInvitations` al final), `CentersTable.tsx` (4C sustituye el bloque `can('centers.create') && <Button … href="/centros/nuevo">`), `CentersTable.test.tsx`, `fixtures.ts` (import type multilínea), `CLAUDE.md` y pendientes quedan con las anclas que 4C cita / 4C se aplica encima de este plan.
 - **R9 Sesión al día tras cambiar centros:** `useCreateCenter`, `useDeleteCenter`, `useRestoreCenter` y `useUpdateCenterStep` (solo en el paso 1, que lleva el estado) llaman a `useSession().update()` al terminar, con pruebas en `api.test.tsx` (`update` simulado), y el punto «Sesión» de CLAUDE.md lo recoge / así `billing.usage.centers` y `centerLimitReached` no esperan al refresco de 5 minutos.
+
+## Rulings de la revisión previa (2026-10-09)
+
+Contra la API real de 4A (b65dc16). Cada cambio ya está escrito en el texto de su tarea.
+
+- **F1** `technicians[].removable`: tipo y `makeCenter` (T1), `es.centers.technicians.notRemovable` (T1), casilla marcada y desactivada con descripción accesible y reenvío en `TechniciansDialog` con su prueba (T11), comprobación en el navegador (T14).
+- **F2** `technicians: []` sin `users.view`: pestaña «Técnicos» solo con `users.view` y prueba en `CenterDetail.test` (T11); `CenterTechnicians` siempre enlaza y asigna con `center.can.update` (T11); comprobación (T14).
+- **F3** 422 `center_ids.N` agrupados: `centerErrorMessage` antepone el nombre de cada centro y los junta en el campo, con prueba de dos errores (T13).
+- **F4** Caché entre usuarios y centros: `useUpdateCenterTechnicians` descarta las consultas de usuarios sin montar e invalida las demás (T2, con prueba); `useCreateUser`/`useUpdateUser` invalidan `centerKeys.all` con `center_ids` (T13).
+- **F5** 422 sin campo visible: el error de `numero_plantas` se pinta bajo «Solo planta baja» (T5, prueba en T8); `toFormPath` lleva una lista de filas sin índice a su `cantidad_*` (T4).
+- **F6** Tabla «Contrato de la API consumido» al día (`removable`, `[]` sin `users.view`, 422 agrupados, 403 con preferencia y mensajes exactos, `center_ids` ya asignados sin revalidar).
+- **F7** Farmacias «ajenas» del paso 6 = sesión desfasada (la API no devuelve las no visibles y las conserva): comentarios y nombre de la prueba corregidos (T5, T8).
+- **F8** `CenterWizard.test` con plazas libres en `beforeEach` y comprobación de que empieza «Activo» (T7).
+- **F9** `TechniciansDialog.test` con el mensaje real del 403 y dos 422 a la vez (T11).
+- **F10** Listas de `CenterFields` como `string[]` / `CenterProfessional[]` (T1), y sus usos sin `?? []` (T3 `form.ts`, T10 `summary.ts`).
+- **F11** Búsqueda de dirección limitada a 200 caracteres (`maxLength` y recorte de la dirección por defecto), el límite de `q` (T12).
+- **F12** `NewCenterView.tsx` en el «Mapa de archivos» (T7); los pendientes web van tras «## Pulido tras el hito 4» (T14).
+- **F13** Teléfono y email de director y supervisor con etiquetas distintas (`contactSummary`) (T6).
+- **F14** `TabPanel`/`tabProps` compartidos en `components/navigation/TabPanel.tsx`, creados en T10 y usados en `CenterDetail` y `PharmacyDetail` (T10), en la pestaña Técnicos (T11), en Resumen (T12) y en la pestaña Centros de la farmacia (T13); `CenterPhoto` repite el flujo de `AvatarCard` a propósito.
