@@ -6,8 +6,10 @@ namespace App\Services\Centers;
 
 use App\Enums\CenterInvitationStatus;
 use App\Exceptions\ApiException;
+use App\Models\Center;
 use App\Models\CenterInvitation;
 use App\Models\User;
+use App\Notifications\Centers\CenterInvitationCompletedMail;
 use App\Notifications\Centers\CenterInvitationMail;
 use App\Support\Api\ErrorCode;
 use App\Support\Tenancy\TenantContext;
@@ -48,7 +50,10 @@ final class CenterInvitationService
         }
     }
 
-    public function __construct(private readonly TenantContext $context) {}
+    public function __construct(
+        private readonly TenantContext $context,
+        private readonly CenterService $centers,
+    ) {}
 
     /**
      * @param  list<int>  $pharmacyIds
@@ -110,6 +115,39 @@ final class CenterInvitationService
         return [$fresh, $token];
     }
 
+    /**
+     * Crea el centro de la invitación pública (§3.5). Se llama dentro del cliente de la invitación.
+     * Bloquea la invitación: de dos envíos simultáneos, el segundo la encuentra usada (410).
+     *
+     * @param  array<string, mixed>  $attributes  columnas de CenterRules::normalizeAll() con status pendiente y
+     *                                            consentimiento aceptado (SubmitCenterInvitationRequest::centerAttributes)
+     */
+    public function complete(CenterInvitation $invitation, array $attributes): Center
+    {
+        $center = DB::transaction(function () use ($invitation, $attributes): Center {
+            $locked = $this->lockFresh($invitation);
+            $this->assertUsable($locked);
+
+            $pharmacyIds = $locked->livePharmacyIds();
+
+            if ($pharmacyIds === []) {
+                throw self::expired();
+            }
+
+            // Pendiente: no consume plaza del plan. Sin autor ($actor = null): created_by queda null.
+            $center = $this->centers->create([...$attributes, 'status' => Center::STATUS_PENDING], $pharmacyIds, null);
+            // Fuera de $fillable: solo los pone este flujo.
+            $center->forceFill(['consent_at' => now(), 'center_invitation_id' => $locked->id])->save();
+            $locked->forceFill(['used_at' => now(), 'center_id' => $center->id])->save();
+
+            return $center;
+        });
+
+        $this->notifyCreator($invitation, $center);
+
+        return $center;
+    }
+
     public function url(string $token): string
     {
         return config('gesfar.app.front_url').'/invitacion-centro/'.$token;
@@ -118,6 +156,17 @@ final class CenterInvitationService
     private function lockFresh(CenterInvitation $invitation): CenterInvitation
     {
         return CenterInvitation::query()->whereKey($invitation->id)->lockForUpdate()->firstOrFail();
+    }
+
+    private function notifyCreator(CenterInvitation $invitation, Center $center): void
+    {
+        if ($invitation->created_by === null) {
+            return;
+        }
+
+        // Sin borrados (scope de SoftDeletes) y solo si sigue activo.
+        $creator = User::query()->inCurrentTenant()->whereKey($invitation->created_by)->where('active', true)->first();
+        $creator?->notify(new CenterInvitationCompletedMail($center->id, $center->nombre_centro));
     }
 
     private function sendEmail(CenterInvitation $invitation, string $token): void

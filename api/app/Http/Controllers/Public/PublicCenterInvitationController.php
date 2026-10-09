@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\ResolveCenterInvitation;
+use App\Http\Requests\Centers\SubmitCenterInvitationRequest;
 use App\Models\Pharmacy;
 use App\Services\Centers\CenterInvitationService;
 use App\Support\Centers\CenterOptions;
@@ -18,7 +19,10 @@ use Illuminate\Http\Request;
  */
 class PublicCenterInvitationController extends Controller
 {
-    public function __construct(private readonly TenantContext $context) {}
+    public function __construct(
+        private readonly CenterInvitationService $invitations,
+        private readonly TenantContext $context,
+    ) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -35,5 +39,12 @@ class PublicCenterInvitationController extends Controller
             'expires_at' => $invitation->expires_at->toIso8601String(),
             'options' => CenterOptions::forApi(),
         ]]);
+    }
+
+    public function store(SubmitCenterInvitationRequest $request): JsonResponse
+    {
+        $center = $this->invitations->complete(ResolveCenterInvitation::from($request), $request->centerAttributes());
+
+        return response()->json(['data' => ['nombre_centro' => $center->nombre_centro]], 201);
     }
 }

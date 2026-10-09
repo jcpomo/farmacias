@@ -133,6 +133,7 @@ Route::middleware(['throttle:center-invitation', ResolveCenterInvitation::class]
     ->controller(PublicCenterInvitationController::class)
     ->group(function (): void {
         Route::get('/{token}', 'show')->where('token', '[A-Za-z0-9]{64}');
+        Route::post('/{token}', 'store')->where('token', '[A-Za-z0-9]{64}');
     });
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
