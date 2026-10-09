@@ -8,6 +8,7 @@ import { useApi } from '@/lib/api/useApi'
 export const fileKeys = {
   all: ['files'] as const,
   list: (endpoint: string) => ['files', endpoint] as const,
+  url: (id: number) => ['files', 'url', id] as const,
 }
 
 export function useFiles(endpoint: string) {
@@ -53,5 +54,23 @@ export function useFileUrl() {
   return useMutation({
     mutationFn: async (id: number) =>
       (await api.get<{ data: { url: string; expires_at: string } }>(`/files/${id}/url`)).data.data.url,
+  })
+}
+
+/** La URL firmada caduca a los 5 minutos: se da por vieja a los 4 y se renueva mientras se muestra. */
+export const SIGNED_URL_STALE_MS = 4 * 60_000
+
+/** URL firmada de un archivo para pintarlo (`<img src>`): fotos y firma de los albaranes. */
+export function useSignedFileUrl(id: number | null) {
+  const api = useApi()
+
+  return useQuery({
+    queryKey: fileKeys.url(id ?? 0),
+    queryFn: async () =>
+      (await api.get<{ data: { url: string; expires_at: string } }>(`/files/${id}/url`)).data.data.url,
+    enabled: id !== null,
+    staleTime: SIGNED_URL_STALE_MS,
+    gcTime: SIGNED_URL_STALE_MS,
+    refetchInterval: SIGNED_URL_STALE_MS,
   })
 }
