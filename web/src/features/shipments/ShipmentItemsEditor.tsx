@@ -29,6 +29,7 @@ export function ShipmentItemsEditor() {
       </Typography>
       {fields.map((row, index) => {
         const error = (name: ItemTextField | 'expiry_date') => fieldError(formState.errors, `items.${index}.${name}`)
+        const named = (label: string) => `${label} (${t.itemTitle(index + 1)})`
         const text = (name: ItemTextField, label: string, numeric = false) => (
           <TextField
             label={label}
@@ -36,7 +37,7 @@ export function ShipmentItemsEditor() {
             {...register(`items.${index}.${name}`)}
             error={error(name) !== undefined}
             helperText={error(name)}
-            slotProps={{ htmlInput: numeric ? { inputMode: 'numeric' } : undefined }}
+            slotProps={{ htmlInput: { 'aria-label': named(label), inputMode: numeric ? 'numeric' : undefined } }}
           />
         )
 
@@ -60,7 +61,10 @@ export function ShipmentItemsEditor() {
                   {...register(`items.${index}.expiry_date`)}
                   error={error('expiry_date') !== undefined}
                   helperText={error('expiry_date')}
-                  slotProps={{ inputLabel: { shrink: true } }}
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                    htmlInput: { 'aria-label': named(ti.expiry_date) },
+                  }}
                 />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>{text('notes', ti.notes)}</Grid>
@@ -77,6 +81,7 @@ export function ShipmentItemsEditor() {
                           onChange={(_, checked) => field.onChange(checked)}
                           onBlur={field.onBlur}
                           inputRef={field.ref}
+                          slotProps={{ input: { 'aria-label': named(ti.requires_cold_chain) } }}
                         />
                       }
                     />

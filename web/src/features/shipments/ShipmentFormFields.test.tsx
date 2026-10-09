@@ -130,7 +130,10 @@ describe('ShipmentFormFields', () => {
     render(<Harness values={emptyShipmentForm(10)} />)
 
     const items = screen.getByRole('region', { name: t.sections.items })
-    await userEvent.type(within(items).getByRole('textbox', { name: t.item.name }), 'Omeprazol')
+    await userEvent.type(
+      within(items).getByRole('textbox', { name: `${t.item.name} (${t.itemTitle(1)})` }),
+      'Omeprazol'
+    )
     await userEvent.click(within(items).getByRole('button', { name: t.addItem }))
     expect(within(items).getByRole('group', { name: t.itemTitle(2) })).toBeInTheDocument()
 

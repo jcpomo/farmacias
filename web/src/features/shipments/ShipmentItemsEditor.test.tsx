@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormProvider, useForm } from 'react-hook-form'
 
@@ -21,6 +21,9 @@ function Harness() {
   return (
     <FormProvider {...form}>
       <ShipmentItemsEditor />
+      <button type="button" onClick={() => form.setError('items.0.name', { message: 'Falta el nombre.' })}>
+        fallar
+      </button>
     </FormProvider>
   )
 }
@@ -34,5 +37,22 @@ describe('ShipmentItemsEditor', () => {
     expect(screen.getAllByRole('group')).toHaveLength(2)
     expect(screen.getByRole('button', { name: t.addItem })).toBeDisabled()
     expect(screen.getByText(t.validation.maxItems)).toBeInTheDocument()
+  })
+
+  it('cada fila tiene controles con nombre propio y el error de una línea sale en ella', async () => {
+    render(<Harness />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.addItem }))
+    const first = screen.getByRole('textbox', { name: `${t.item.name} (${t.itemTitle(1)})` })
+    const second = screen.getByRole('textbox', { name: `${t.item.name} (${t.itemTitle(2)})` })
+    expect(first).not.toBe(second)
+
+    await userEvent.click(screen.getByRole('button', { name: 'fallar' }))
+
+    expect(first).toHaveAttribute('aria-invalid', 'true')
+    expect(second).not.toHaveAttribute('aria-invalid', 'true')
+    expect(
+      within(screen.getByRole('group', { name: t.itemTitle(1) })).getByText('Falta el nombre.')
+    ).toBeInTheDocument()
   })
 })
