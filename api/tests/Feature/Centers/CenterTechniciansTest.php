@@ -81,7 +81,7 @@ it('el titular asigna técnicos y sustituye la lista', function () {
     $url = "/api/centers/{$s['centerA']->id}/technicians";
 
     $this->putJson($url, ['user_ids' => [$s['techA']->id]])->assertOk()
-        ->assertJsonPath('data.technicians', [['id' => $s['techA']->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es']]);
+        ->assertJsonPath('data.technicians', [['id' => $s['techA']->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es', 'removable' => true]]);
     $this->putJson($url, ['user_ids' => []])->assertOk()->assertJsonPath('data.technicians', []);
     $this->putJson($url, [])->assertStatus(422)->assertJsonValidationErrors('user_ids');
 });
@@ -132,7 +132,7 @@ it('conserva los técnicos que quien asigna no ve', function () {
     Sanctum::actingAs($s['pharmacist']);
 
     $this->putJson("/api/centers/{$s['centerAB']->id}/technicians", ['user_ids' => [$s['techA']->id]])->assertOk()
-        ->assertJsonPath('data.technicians', [['id' => $s['techA']->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es']]);
+        ->assertJsonPath('data.technicians', [['id' => $s['techA']->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es', 'removable' => true]]);
     expect(technicianIdsOf($s['tenant'], $s['centerAB']))->toBe([$s['techA']->id, $s['techB']->id]);
 });
 
@@ -310,4 +310,70 @@ it('las restricciones del catálogo son exactamente centers y shipments view_ass
         ->sort()->values()->all();
 
     expect($restrictions)->toBe(['centers.view_assigned_only', 'shipments.view_assigned_only']);
+});
+
+it('reenviar un centro ya asignado que ninguna farmacia atiende ya no falla: quitar una farmacia no borra la asignación', function () {
+    $s = techniciansScenario();
+    $s['centerAB']->technicians()->attach($s['techA']->id);
+    inTenant($s['tenant'], fn () => $s['centerAB']->pharmacies()->detach($s['a']->id));
+    Sanctum::actingAs($s['owner']);
+    $url = "/api/users/{$s['techA']->id}";
+
+    $this->putJson($url, technicianUserPayload($s['a'], ['name' => 'Tomasito', 'center_ids' => [$s['centerAB']->id]]))->assertOk()
+        ->assertJsonPath('data.name', 'Tomasito')
+        ->assertJsonPath('data.centers', [['id' => $s['centerAB']->id, 'nombre_centro' => 'Centro AB']]);
+    expect(assignedCenterIdsOf($s['tenant'], $s['techA']))->toBe([$s['centerAB']->id]);
+
+    // Un centro nuevo que no atiende ninguna farmacia suya sigue rechazado.
+    $this->putJson($url, technicianUserPayload($s['a'], ['center_ids' => [$s['centerAB']->id, $s['centerB']->id]]))->assertStatus(422)
+        ->assertJsonValidationErrors(['center_ids.1' => 'Ninguna farmacia de Tomás Técnico atiende este centro.']);
+});
+
+it('quitar la farmacia al técnico en el mismo envío que reenvía su centro conserva la asignación', function () {
+    $s = techniciansScenario();
+    $s['centerA']->technicians()->attach($s['techA']->id);
+    Sanctum::actingAs($s['owner']);
+
+    $this->putJson("/api/users/{$s['techA']->id}", technicianUserPayload($s['b'], ['center_ids' => [$s['centerA']->id]]))->assertOk()
+        ->assertJsonPath('data.centers', [['id' => $s['centerA']->id, 'nombre_centro' => 'Centro A']]);
+    expect(assignedCenterIdsOf($s['tenant'], $s['techA']))->toBe([$s['centerA']->id]);
+});
+
+it('devuelve todos los errores de asignación de una vez, por posición', function () {
+    $s = techniciansScenario();
+    $techC = makeTenantUser($s['tenant'], role: BaseRole::TECHNICIAN, attributes: ['name' => 'Carla', 'last_name' => 'Técnica', 'email' => 'carla@farmacia.es']);
+    $techC->pharmacies()->attach($s['b']->id);
+    $centerB2 = makeCenter($s['tenant'], [$s['b']], ['nombre_centro' => 'Centro B2']);
+    Sanctum::actingAs($s['owner']);
+
+    $this->putJson("/api/centers/{$s['centerA']->id}/technicians", ['user_ids' => [$s['techB']->id, $s['techA']->id, $techC->id]])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['user_ids.0' => 'Ninguna farmacia de Berta Técnica atiende este centro.', 'user_ids.2' => 'Ninguna farmacia de Carla Técnica atiende este centro.'])
+        ->assertJsonMissingValidationErrors('user_ids.1');
+
+    $this->putJson("/api/users/{$s['techA']->id}", technicianUserPayload($s['a'], ['center_ids' => [$s['centerB']->id, $centerB2->id]]))
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['center_ids.0', 'center_ids.1']);
+});
+
+it('cada técnico de la ficha indica si quien la pide puede quitarlo', function () {
+    $s = techniciansScenario();
+    $s['centerA']->technicians()->attach([$s['techA']->id, $s['owner']->id]);
+    Sanctum::actingAs($s['pharmacist']);
+
+    $this->getJson("/api/centers/{$s['centerA']->id}")->assertOk()
+        ->assertJsonPath('data.technicians.*.removable', [false, true]);
+    Sanctum::actingAs($s['owner']);
+    $this->getJson("/api/centers/{$s['centerA']->id}")->assertOk()
+        ->assertJsonPath('data.technicians.*.removable', [true, true]);
+});
+
+it('sin users.view la ficha del centro no trae técnicos (sus emails son datos personales), pero sí las farmacias', function () {
+    $s = techniciansScenario();
+    $s['centerA']->technicians()->attach($s['techA']->id);
+    Sanctum::actingAs($s['techA']);
+
+    $this->getJson("/api/centers/{$s['centerA']->id}")->assertOk()
+        ->assertJsonPath('data.technicians', [])
+        ->assertJsonPath('data.pharmacies', [['id' => $s['a']->id, 'name' => 'Farmacia A']]);
 });

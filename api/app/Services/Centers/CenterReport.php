@@ -162,10 +162,8 @@ final class CenterReport
             $sections[] = ['title' => self::STEP_TITLES[$step], 'rows' => $rows];
         }
 
-        $pharmacies = $viewer->checkPermissionTo('pharmacies.view')
-            ? $center->pharmacies()->visibleTo($viewer)->orderBy('pharmacies.name')->pluck('pharmacies.name')
-                ->map(fn ($name): string => (string) $name)->values()->all()
-            : null;
+        $pharmacies = $center->pharmacies()->visibleTo($viewer)->orderBy('pharmacies.name')->pluck('pharmacies.name')
+            ->map(fn ($name): string => (string) $name)->values()->all();
 
         $technicians = $viewer->checkPermissionTo('users.view')
             ? $center->technicians()->visibleTo($viewer)->orderBy('users.name')->get()

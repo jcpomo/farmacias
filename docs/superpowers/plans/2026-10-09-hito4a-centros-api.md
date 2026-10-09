@@ -124,6 +124,8 @@ Mensajes propios de validación (texto exacto en `errors`):
 | `user_ids.N` / `center_ids.N` | «Ninguna farmacia de {nombre y apellidos del técnico} atiende este centro.» |
 | `pharmacy_ids.N`, `user_ids.N`, `center_ids.N` (id de otro cliente o no visible para quien guarda) | el `validation.exists` de Laravel en español («El campo … seleccionado no existe.») |
 
+Los 422 de asignación (`user_ids.N` en `PUT /centers/{id}/technicians`, `center_ids.N` en `POST/PUT /users`) se devuelven todos a la vez, uno por posición. Reenviar un centro ya asignado no se revalida: quitar una farmacia no borra la asignación; solo se exige que atienda los centros nuevos.
+
 Techo de privilegios en `PUT /centers/{id}/technicians` (403 `FORBIDDEN`, con el `message` exacto): «Solo un Titular puede gestionar a otro Titular.» y «No puedes gestionar a un usuario con permisos que tú no tienes.». Las restricciones `*_assigned_only` no cuentan para el techo.
 
 Plazas del plan (422 `PLAN_LIMIT_REACHED`): «Has alcanzado el máximo de centros de tu plan. Amplía tu plan en Mi suscripción.»
@@ -196,7 +198,7 @@ type Center = CenterSteps & {
   latitude: number | null; longitude: number | null;
   avatar_url: string | null;                 // URL firmada, caduca a los 5 minutos
   pharmacies: { id: number; name: string }[];                 // solo las que ve quien consulta, por nombre
-  technicians: { id: number; name: string; email: string }[]; // solo los que ve quien consulta; name = nombre y apellidos
+  technicians: { id: number; name: string; email: string; removable: boolean }[]; // [] sin users.view; si no, solo los que ve quien consulta; name = nombre y apellidos; removable = quien consulta puede quitarlo (si es false, PUT /centers/{id}/technicians lo conserva)
   created_at: string; updated_at: string; deleted_at: string | null;
   can: { update: boolean; delete: boolean; manage_documents: boolean; download_report: boolean };
 };

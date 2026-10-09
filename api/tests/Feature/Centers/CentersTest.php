@@ -146,7 +146,7 @@ it('la ficha trae las farmacias y los técnicos visibles y lo que puede hacer qu
     $this->getJson("/api/centers/{$center->id}")->assertOk()
         ->assertJsonPath('data.id', $center->id)
         ->assertJsonPath('data.pharmacies', [['id' => $s['a']->id, 'name' => 'Farmacia A']])
-        ->assertJsonPath('data.technicians', [['id' => $technician->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es']])
+        ->assertJsonPath('data.technicians', [['id' => $technician->id, 'name' => 'Tomás Técnico', 'email' => 'tomas@farmacia.es', 'removable' => true]])
         ->assertJsonPath('data.can', ['update' => true, 'delete' => false, 'manage_documents' => true, 'download_report' => true])
         ->assertJsonPath('data.horario', ['lunes' => ['inicio' => '09:00', 'fin' => '14:00'], 'miercoles' => ['inicio' => '16:00', 'fin' => '19:00']]);
 });

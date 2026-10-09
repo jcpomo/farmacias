@@ -27,6 +27,7 @@ final class TechnicianAssignments
         DB::transaction(function () use ($center, $userIds, $actor): void {
             $current = $center->technicians()->with('roles')->get()->keyBy('id');
             $technicians = User::query()->inCurrentTenant()->whereKey($userIds)->get()->keyBy('id');
+            $added = [];
 
             // El techo y el acceso por farmacias gobiernan los cambios, no lo que ya estaba asignado.
             foreach ($userIds as $index => $id) {
@@ -42,8 +43,16 @@ final class TechnicianAssignments
                     throw ApiException::forbidden($denial);
                 }
 
-                $this->assertServes($center, $technician, "user_ids.{$index}");
+                $added[$index] = $technician;
             }
+
+            $errors = [];
+
+            foreach ($added as $index => $technician) {
+                $errors = [...$errors, ...$this->servesError($center, $technician, "user_ids.{$index}")];
+            }
+
+            $this->throwIfAny($errors);
 
             // Se conservan los técnicos que quien asigna no ve o no puede gestionar: no puede quitarlos.
             $visible = User::query()->visibleTo($actor)->whereIn('users.id', $current->keys())->pluck('users.id')->map(fn ($id): int => (int) $id)->all();
@@ -68,12 +77,21 @@ final class TechnicianAssignments
         // El rol y las farmacias del técnico pueden haber cambiado en esta misma transacción.
         $technician->unsetRelation('roles')->unsetRelation('permissions');
         $centers = Center::query()->whereKey($centerIds)->get()->keyBy('id');
+        // Quitar una farmacia no borra center_user (§3.4): solo se exige atender los centros nuevos.
+        $assigned = $technician->centers()->withTrashed()->pluck('centers.id')->map(fn ($id): int => (int) $id)->all();
+        $errors = [];
 
         foreach ($centerIds as $index => $id) {
+            if (in_array($id, $assigned, true)) {
+                continue;
+            }
+
             $center = $centers->get($id);
             assert($center instanceof Center);
-            $this->assertServes($center, $technician, "center_ids.{$index}");
+            $errors = [...$errors, ...$this->servesError($center, $technician, "center_ids.{$index}")];
         }
+
+        $this->throwIfAny($errors);
 
         // withTrashed: las asignaciones a centros en la papelera se conservan (reaparecen al restaurar).
         $hidden = $technician->centers()->withTrashed()
@@ -87,15 +105,27 @@ final class TechnicianAssignments
 
     /**
      * El técnico tiene que poder ver el centro por sus farmacias (sin contar la asignación que se está escribiendo).
+     *
+     * @return array<string, list<string>>
      */
-    private function assertServes(Center $center, User $technician, string $key): void
+    private function servesError(Center $center, User $technician, string $key): array
     {
         if ($center->isVisibleTo($technician, ignoreAssignment: true)) {
-            return;
+            return [];
         }
 
         $name = trim($technician->name.' '.$technician->last_name);
 
-        throw ValidationException::withMessages([$key => ["Ninguna farmacia de {$name} atiende este centro."]]);
+        return [$key => ["Ninguna farmacia de {$name} atiende este centro."]];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $errors
+     */
+    private function throwIfAny(array $errors): void
+    {
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 }

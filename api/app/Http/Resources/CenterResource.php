@@ -11,6 +11,8 @@ use App\Services\Files\FileStorage;
 use App\Support\Centers\CenterFields;
 use App\Support\Centers\CenterFloors;
 use App\Support\Centers\CenterOptions;
+use App\Support\Permissions\RoleCeiling;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,10 +31,16 @@ class CenterResource extends JsonResource
             'pharmacies' => fn ($q) => $q
                 ->whereIn('pharmacies.id', Pharmacy::query()->visibleTo($viewer)->select('pharmacies.id'))
                 ->orderBy('pharmacies.name'),
-            'technicians' => fn ($q) => $q
-                ->whereIn('users.id', User::query()->visibleTo($viewer)->select('users.id'))
-                ->orderBy('users.name'),
         ]);
+
+        // Los emails son datos personales: los técnicos solo los ve quien puede ver usuarios.
+        if ($viewer->checkPermissionTo('users.view')) {
+            $center->load(['technicians' => fn ($q) => $q
+                ->whereIn('users.id', User::query()->visibleTo($viewer)->select('users.id'))
+                ->orderBy('users.name')->with('roles')]);
+        } else {
+            $center->setRelation('technicians', new Collection);
+        }
 
         return new self($center);
     }
@@ -66,6 +74,7 @@ class CenterResource extends JsonResource
                 'id' => $u->id,
                 'name' => trim($u->name.' '.$u->last_name),
                 'email' => $u->email,
+                'removable' => RoleCeiling::manageDenial($viewer, $u) === null,
             ])->values()->all(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

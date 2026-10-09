@@ -93,7 +93,7 @@ it('pinta los 7 pasos con sus etiquetas, las opciones por su nombre y los sí/no
         ->not->toContain('<th>Especificar otros medios</th>');
 });
 
-it('pinta las farmacias y los técnicos solo a quien puede ver farmacias y usuarios', function () {
+it('pinta los técnicos solo a quien puede ver usuarios; las farmacias visibles, a todos', function () {
     $s = centerReportScenario();
 
     expect(centerReportHtml($s['tenant'], $s['center'], $s['owner']))
@@ -102,11 +102,19 @@ it('pinta las farmacias y los técnicos solo a quien puede ver farmacias y usuar
         ->toContain('<h2>Técnicos asignados</h2>')
         ->toContain('Tomás Técnico')
         ->and(centerReportHtml($s['tenant'], $s['center'], $s['technician']))
-        ->not->toContain('Farmacias que atienden al centro')
+        ->toContain('Farmacias que atienden al centro')
         ->not->toContain('Técnicos asignados');
 });
 
 it('tiene una etiqueta para cada columna de la ficha', function () {
     expect(array_keys(CenterReport::LABELS))->toEqualCanonicalizing(CenterFields::COLUMNS)
         ->and(array_keys(CenterReport::STEP_TITLES))->toBe(array_keys(CenterFields::STEPS));
+});
+
+it('el informe lista las farmacias sin exigir pharmacies.view, pero los técnicos sí exigen users.view', function () {
+    $s = centerReportScenario();
+    $html = centerReportHtml($s['tenant'], $s['center'], $s['viewer']);
+
+    expect($html)->toContain('Farmacia A')->not->toContain('Tomás Técnico');
+    expect(centerReportHtml($s['tenant'], $s['center'], $s['owner']))->toContain('Farmacia A')->toContain('Tomás Técnico');
 });
