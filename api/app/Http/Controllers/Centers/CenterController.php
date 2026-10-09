@@ -31,6 +31,14 @@ class CenterController extends Controller
         return $this->listing($request, null);
     }
 
+    /**
+     * Centros visibles que atiende una farmacia (pestaña «Centros» de la ficha de farmacia).
+     */
+    public function forPharmacy(Request $request, Pharmacy $pharmacy): JsonResponse
+    {
+        return $this->listing($request, $pharmacy);
+    }
+
     public function store(StoreCenterRequest $request): JsonResponse
     {
         $actor = $this->actor($request);

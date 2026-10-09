@@ -58,6 +58,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
 
     Route::get('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'index'])->can('view', 'pharmacy');
     Route::post('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'store'])->can('update', 'pharmacy');
+    Route::get('/pharmacies/{pharmacy}/centers', [CenterController::class, 'forPharmacy'])
+        ->can('view', 'pharmacy')
+        ->can('viewAny', Center::class);
     Route::get('/files/{file}/url', [FileController::class, 'url'])->can('view', 'file');
     Route::delete('/files/{file}', [FileController::class, 'destroy'])->can('delete', 'file');
 
