@@ -11,6 +11,7 @@ use App\Http\Controllers\Centers\CenterAvatarController;
 use App\Http\Controllers\Centers\CenterController;
 use App\Http\Controllers\Centers\CenterLocationController;
 use App\Http\Controllers\Centers\CenterOptionsController;
+use App\Http\Controllers\Centers\CenterReportController;
 use App\Http\Controllers\Centers\CenterTechnicianController;
 use App\Http\Controllers\Files\CenterFileController;
 use App\Http\Controllers\Files\FileController;
@@ -98,6 +99,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/centers/{center}/avatar', [CenterAvatarController::class, 'store'])->can('update', 'center');
     Route::delete('/centers/{center}/avatar', [CenterAvatarController::class, 'destroy'])->can('update', 'center');
     Route::put('/centers/{center}/location', [CenterLocationController::class, 'update'])->can('update', 'center');
+    Route::get('/centers/{center}/report', CenterReportController::class)->can('downloadReport', 'center');
     Route::get('/geocode', GeocodeController::class)->middleware('throttle:30,1')->can('centers.update');
     Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');
 });
