@@ -63,14 +63,39 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(10)->by('signup-hour|'.$request->ip()),
         ]);
         // Invitaciones a centros: 20 por hora y cliente entre altas y reenvíos (spec del hito 4, §3.5).
-        RateLimiter::for('center-invitations-create', fn (Request $request) => Limit::perHour(20)
-            ->by('center-invitations-create|'.self::tenantKey($request)));
+        // Sin centers.create la petición acaba en 403: no consume el cupo compartido del cliente.
+        RateLimiter::for('center-invitations-create', fn (Request $request) => self::canCreateCenters($request)
+            ? Limit::perHour(20)->by('center-invitations-create|'.self::tenantKey($request))
+            : Limit::none());
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
         PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
         // Plazas de «centros»: solo los centros activos no borrados (hito 4, §2).
         PlanUsage::registerCounter('centers', fn (): int => Center::query()->where('status', Center::STATUS_ACTIVE)->count());
+    }
+
+    /**
+     * El limitador corre antes que ResolveTenant: se fija el equipo de permisos de forma transitoria y se descartan
+     * las relaciones cargadas para no dejar en el usuario roles de un equipo equivocado.
+     */
+    private static function canCreateCenters(Request $request): bool
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User || $user->tenant_id === null) {
+            return false;
+        }
+
+        $previous = getPermissionsTeamId();
+        setPermissionsTeamId($user->tenant_id);
+
+        try {
+            return $user->checkPermissionTo('centers.create');
+        } finally {
+            setPermissionsTeamId($previous);
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+        }
     }
 
     private static function tenantKey(Request $request): string

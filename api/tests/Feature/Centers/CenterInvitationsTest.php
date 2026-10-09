@@ -239,6 +239,19 @@ it('limita a 20 invitaciones por hora y cliente, contando los reenvíos; otro cl
     $this->postJson('/api/center-invitations', ['pharmacy_ids' => [$otherPharmacy->id]])->assertCreated();
 });
 
+it('las peticiones sin centers.create (403) no consumen el cupo de invitaciones del cliente', function () {
+    $s = invitationsScenario();
+    $s['technician']->pharmacies()->attach($s['a']->id);
+
+    Sanctum::actingAs($s['technician']);
+    foreach (range(1, 25) as $i) {
+        $this->postJson('/api/center-invitations', ['pharmacy_ids' => [$s['a']->id]])->assertForbidden();
+    }
+
+    Sanctum::actingAs($s['owner']);
+    $this->postJson('/api/center-invitations', ['pharmacy_ids' => [$s['a']->id]])->assertCreated();
+});
+
 it('aísla las invitaciones entre clientes', function () {
     Notification::fake();
     $s = invitationsScenario();
