@@ -87,6 +87,16 @@ class User extends Authenticatable
     }
 
     /**
+     * Centros asignados como técnico (center_user).
+     *
+     * @return BelongsToMany<Center, $this>
+     */
+    public function centers(): BelongsToMany
+    {
+        return $this->belongsToMany(Center::class, 'center_user')->withTimestamps();
+    }
+
+    /**
      * Un único avatar por usuario (FileStorage::replaceAvatar borra el anterior).
      *
      * @return MorphOne<File, $this>
