@@ -270,9 +270,6 @@ final class UserService
     }
 
     /**
-     * Se llama con el cliente bloqueado (TenantLock): dos cambios simultáneos no pueden dejar la cuenta sin Titular.
-     */
-    /**
      * Un conductor con albaranes pendientes o en ruta no se borra ni se desactiva (hito 5, §2). Se llama con el cliente
      * bloqueado (TenantLock): publicar y reasignar albaranes también lo bloquean.
      */
@@ -289,6 +286,9 @@ final class UserService
             : "Es el conductor de {$count} albaranes pendientes o en ruta. Reasígnalos antes.", 409);
     }
 
+    /**
+     * Se llama con el cliente bloqueado (TenantLock): dos cambios simultáneos no pueden dejar la cuenta sin Titular.
+     */
     private function assertNotLastOwner(User $target): void
     {
         if (! $target->active || ! $target->isOwner()) {
