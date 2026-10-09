@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { StatusChip } from '@/components/data/StatusChip'
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
 import { LoadError } from '@/components/feedback/LoadError'
+import { ShipmentsTable } from '@/features/shipments/ShipmentsTable'
 import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
 import { saveBlob } from '@/features/files/download'
 import { FileList } from '@/features/files/FileList'
@@ -29,7 +30,7 @@ import { optionLabel, STATUS_COLORS } from './options'
 
 const t = es.centers
 
-type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'documents'
+type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'shipments' | 'documents'
 
 const places = (value: number | null) => (value === null ? es.common.empty : String(value))
 
@@ -124,6 +125,9 @@ export function CenterDetail({ id }: { id: number }) {
         {can('users.view') && (
           <Tab value="technicians" label={t.tabs.technicians} {...tabProps('center', 'technicians')} />
         )}
+        {can('shipments.view') && (
+          <Tab value="shipments" label={t.tabs.shipments} {...tabProps('center', 'shipments')} />
+        )}
         <Tab value="documents" label={t.tabs.documents} {...tabProps('center', 'documents')} />
       </Tabs>
       <TabPanel idPrefix="center" value="summary" current={tab}>
@@ -138,6 +142,11 @@ export function CenterDetail({ id }: { id: number }) {
       {can('users.view') && (
         <TabPanel idPrefix="center" value="technicians" current={tab}>
           <CenterTechnicians center={center} />
+        </TabPanel>
+      )}
+      {can('shipments.view') && (
+        <TabPanel idPrefix="center" value="shipments" current={tab}>
+          <ShipmentsTable fixed={{ centerId: id }} />
         </TabPanel>
       )}
       <TabPanel idPrefix="center" value="documents" current={tab}>

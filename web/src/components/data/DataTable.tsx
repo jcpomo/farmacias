@@ -47,7 +47,7 @@ export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
   return (
     <Card sx={{ p: 2 }}>
       {(searchable || toolbar) && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mb={2}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mb={2} flexWrap="wrap" useFlexGap>
           {searchable && (
             <TextField
               type="search"

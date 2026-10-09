@@ -34,6 +34,10 @@ vi.mock('@/features/users/UsersTable', () => ({
 
 const t = es.pharmacies
 
+vi.mock('@/features/shipments/ShipmentsTable', () => ({
+  ShipmentsTable: ({ fixed }: { fixed?: { pharmacyId?: number } }) => <div>{`shipments:${fixed?.pharmacyId}`}</div>,
+}))
+
 describe('PharmacyDetail', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -130,5 +134,20 @@ describe('PharmacyDetail', () => {
     render(<PharmacyDetail id={10} />)
 
     expect(screen.queryByRole('tab', { name: t.tabs.users })).not.toBeInTheDocument()
+  })
+
+  it('con shipments.view tiene la pestaña «Albaranes» con el filtro de la farmacia', async () => {
+    account = makeAccount({ permissions: ['pharmacies.view', 'shipments.view'] })
+    render(<PharmacyDetail id={10} />)
+
+    await userEvent.click(screen.getByRole('tab', { name: t.tabs.shipments }))
+
+    expect(screen.getByText('shipments:10')).toBeInTheDocument()
+  })
+
+  it('sin shipments.view no hay pestaña «Albaranes»', () => {
+    render(<PharmacyDetail id={10} />)
+
+    expect(screen.queryByRole('tab', { name: t.tabs.shipments })).not.toBeInTheDocument()
   })
 })
