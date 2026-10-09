@@ -8,6 +8,7 @@ use App\Models\Concerns\HasFiles;
 use App\Support\Centers\CenterFields;
 use App\Support\Tenancy\BelongsToTenant;
 use Database\Factories\CenterFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -115,5 +116,32 @@ class Center extends Model
     public function avatar(): MorphOne
     {
         return $this->morphOne(File::class, 'fileable')->where('category', File::CATEGORY_AVATAR);
+    }
+
+    /**
+     * Visibilidad (§3.2 del hito 4): sin pharmacies.access_all, los centros que atiende alguna farmacia visible (viva);
+     * con centers.view_assigned_only, además, solo los asignados en center_user. El Titular tiene todos los permisos,
+     * también esta restricción, y la especificación pide que vea todo: a él no se le aplica.
+     * `$ignoreAssignment` omite la condición de center_user (para saber si un técnico podría ver el centro al asignarlo).
+     *
+     * @param  Builder<Center>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user, bool $ignoreAssignment = false): void
+    {
+        if (! $user->hasAllPharmacies()) {
+            $query->whereHas('pharmacies', fn (Builder $pharmacies) => $pharmacies->visibleTo($user));
+        }
+
+        if (! $ignoreAssignment && ! $user->isOwner() && $user->checkPermissionTo('centers.view_assigned_only')) {
+            $query->whereHas('technicians', fn (Builder $technicians) => $technicians->whereKey($user->id));
+        }
+    }
+
+    /**
+     * El mismo scope sobre esta fila, también si está en la papelera (lo usan la Policy, restaurar y la asignación de técnicos).
+     */
+    public function isVisibleTo(User $user, bool $ignoreAssignment = false): bool
+    {
+        return self::withTrashed()->visibleTo($user, $ignoreAssignment)->whereKey($this->id)->exists();
     }
 }
