@@ -30,6 +30,7 @@ use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\Shipments\DriverCandidatesController;
 use App\Http\Controllers\Shipments\ShipmentController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
@@ -37,6 +38,7 @@ use App\Models\Center;
 use App\Models\CenterInvitation;
 use App\Models\Pharmacy;
 use App\Models\Role;
+use App\Models\Shipment;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -114,6 +116,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         ->can('delete', 'centerInvitation');
     Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
         ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
+    Route::get('/shipments/driver-candidates', DriverCandidatesController::class)->can('assignDriver', Shipment::class);
     Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
 });
 
