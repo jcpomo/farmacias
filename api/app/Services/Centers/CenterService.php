@@ -134,4 +134,14 @@ final class CenterService
 
         return array_values(array_unique([...$requested, ...$hidden]));
     }
+
+    /**
+     * Ubicación en el mapa; las dos coordenadas a null la quitan.
+     */
+    public function updateLocation(Center $center, ?float $latitude, ?float $longitude): Center
+    {
+        $center->forceFill(['latitude' => $latitude, 'longitude' => $longitude])->save();
+
+        return $center;
+    }
 }

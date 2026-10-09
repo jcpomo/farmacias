@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
+use App\Contracts\Geocoder;
 use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
@@ -13,6 +14,7 @@ use Database\Factories\CenterFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Tests\Support\FakeBillingGateway;
+use Tests\Support\FakeGeocoder;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');
@@ -63,6 +65,12 @@ function billing(): FakeBillingGateway
 {
     /** @var FakeBillingGateway */
     return app(BillingGateway::class);
+}
+
+function geocoder(): FakeGeocoder
+{
+    /** @var FakeGeocoder */
+    return app(Geocoder::class);
 }
 
 /**

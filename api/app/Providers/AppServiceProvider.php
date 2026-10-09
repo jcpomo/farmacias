@@ -3,11 +3,13 @@
 namespace App\Providers;
 
 use App\Contracts\BillingGateway;
+use App\Contracts\Geocoder;
 use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
+use App\Services\Geocoding\NominatimGeocoder;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\FilesPurger;
 use App\Services\Purge\TenantPurger;
@@ -31,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class);
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
+        $this->app->bind(Geocoder::class, NominatimGeocoder::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
         $this->app->tag([FilesPurger::class, CoreTenantPurger::class], 'gesfar.purgers');

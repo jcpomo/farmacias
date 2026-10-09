@@ -23,6 +23,7 @@ enum ErrorCode: string
     case SubscriptionRequired = 'SUBSCRIPTION_REQUIRED';
     case PlanLimitReached = 'PLAN_LIMIT_REACHED';
     case PlanBelowUsage = 'PLAN_BELOW_USAGE';
+    case GeocoderUnavailable = 'GEOCODER_UNAVAILABLE';
     case HttpError = 'HTTP_ERROR';
     case ServerError = 'SERVER_ERROR';
 }
