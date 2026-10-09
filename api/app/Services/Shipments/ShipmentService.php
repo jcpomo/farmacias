@@ -27,6 +27,7 @@ final class ShipmentService
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
         private readonly ShipmentWorkflow $workflow,
+        private readonly DriverNotifier $notifier,
     ) {}
 
     /**
@@ -76,6 +77,8 @@ final class ShipmentService
             }
 
             $this->assertDriver($attributes, $locked, $actor);
+            // Solo un pendiente avisa al cambiar de conductor; un borrador avisa al publicarse.
+            $reassigned = $locked->status === Shipment::STATUS_PENDING && $locked->driver_id !== $attributes['driver_id'];
             $locked->fill($attributes)->forceFill(['updated_by' => $actor->id])->save();
             $this->syncItems($locked, $items);
 
@@ -83,7 +86,13 @@ final class ShipmentService
                 return $this->workflow->publish($locked, $actor);
             }
 
-            return $locked->refresh();
+            $locked->refresh();
+
+            if ($reassigned) {
+                $this->notifier->assigned($locked);
+            }
+
+            return $locked;
         });
     }
 

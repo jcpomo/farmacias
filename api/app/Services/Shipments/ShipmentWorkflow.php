@@ -27,18 +27,19 @@ final class ShipmentWorkflow
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
         private readonly ShipmentEvidence $evidence,
+        private readonly DriverNotifier $notifier,
     ) {}
 
     /**
      * Borrador → pendiente. Exige un conductor que pueda hacer el reparto (activo, con shipments.deliver y con la
-     * farmacia). Bloquea antes el cliente: desactivar o borrar al conductor (UserService) también lo bloquea.
+     * farmacia) y le envía el email (en cola, después del commit). Bloquea antes el cliente: desactivar o borrar al conductor (UserService) también lo bloquea.
      */
     public function publish(Shipment $shipment, User $actor): Shipment
     {
         return DB::transaction(function () use ($shipment, $actor): Shipment {
             $this->lock->acquire();
 
-            return $this->transition($shipment, 'publish', $actor, null, function (Shipment $locked): void {
+            $published = $this->transition($shipment, 'publish', $actor, null, function (Shipment $locked): void {
                 if ($locked->driver_id === null) {
                     throw ValidationException::withMessages(['driver_id' => [DriverEligibility::MISSING]]);
                 }
@@ -47,6 +48,10 @@ final class ShipmentWorkflow
                     throw ValidationException::withMessages(['driver_id' => [DriverEligibility::NOT_ASSIGNABLE]]);
                 }
             });
+
+            $this->notifier->assigned($published);
+
+            return $published;
         });
     }
 
