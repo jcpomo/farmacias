@@ -50,7 +50,7 @@ export function CenterWizard() {
 function WizardForm({ options }: { options: CenterOptions }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
-  const { data: session } = useSession()
+  const { data: session, update } = useSession()
   const account = session?.account
   const pharmacies = account?.pharmacies ?? []
   const key = account?.tenant ? draftKey(account.tenant.id, account.user.id) : null
@@ -70,12 +70,12 @@ function WizardForm({ options }: { options: CenterOptions }) {
 
   // Sin plazas de centros activos, el alta empieza como «Pendiente», que no ocupa plaza (spec §4).
   useEffect(() => {
-    if (limitReached && getValues('status') === 'active') setValue('status', 'pending')
-  }, [limitReached, getValues, setValue])
+    if (!created && limitReached && getValues('status') === 'active') setValue('status', 'pending')
+  }, [created, limitReached, getValues, setValue])
 
   // El borrador se guarda en cada cambio, pero no antes de decidir qué hacer con uno anterior (no se pisa).
   useEffect(() => {
-    if (!key || foundDraft) return
+    if (!key || foundDraft || created) return
 
     return subscribe({
       formState: { values: true, isDirty: true },
@@ -83,7 +83,7 @@ function WizardForm({ options }: { options: CenterOptions }) {
         if (isDirty) saveDraft(key, { step, values })
       },
     })
-  }, [key, foundDraft, step, subscribe])
+  }, [key, foundDraft, created, step, subscribe])
 
   const goTo = (next: CenterStep) => {
     setStep(next)
@@ -101,7 +101,14 @@ function WizardForm({ options }: { options: CenterOptions }) {
   const restore = () => {
     if (!foundDraft) return
 
-    reset(foundDraft.values)
+    // Sin plazas, un borrador con el centro «Activo» también pasa a «Pendiente».
+    const values =
+      limitReached && foundDraft.values.status === 'active'
+        ? { ...foundDraft.values, status: 'pending' as const }
+        : foundDraft.values
+
+    // `keepDefaultValues`: el formulario sigue «sucio» (el aviso de salida y el guardado del paso siguen activos).
+    reset(values, { keepDefaultValues: true })
     setStep(foundDraft.step)
     setFoundDraft(null)
   }
@@ -139,6 +146,7 @@ function WizardForm({ options }: { options: CenterOptions }) {
 
       if (apiError.code === 'PLAN_LIMIT_REACHED') {
         setPlanLimitError(true)
+        void update()
         goTo(1)
         setError('status', { type: 'server', message: t.validation.statusLimit })
 

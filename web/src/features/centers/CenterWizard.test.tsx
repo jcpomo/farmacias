@@ -8,17 +8,18 @@ import { makeAccount, makeCenter, makeCenterOptions } from '@/test/fixtures'
 import { startsWith } from '@/test/queries'
 
 import { CenterWizard } from './CenterWizard'
-import { draftKey } from './draft'
+import { draftKey, parseDraft } from './draft'
 import { toCenterPayload } from './schemas'
 import { centerToForm } from './schemas/form'
 
 const create = vi.fn()
 const push = vi.fn()
 const enqueueSnackbar = vi.fn()
+const update = vi.fn()
 let account: SessionData = makeAccount()
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
-vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account } }) }))
+vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account }, update }) }))
 vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar }) }))
 vi.mock('./api', () => ({
   useCenterOptions: () => ({ data: makeCenterOptions(), isPending: false, error: null, refetch: vi.fn() }),
@@ -150,6 +151,7 @@ describe('CenterWizard', () => {
     expect(title(1)).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(es.plan.centersReached)
     expect(screen.getByText(t.validation.statusLimit)).toBeInTheDocument()
+    expect(update).toHaveBeenCalled()
   })
 
   it('sin plazas de centros activos empieza como «Pendiente» y lo explica', () => {
@@ -179,5 +181,82 @@ describe('CenterWizard', () => {
 
     expect(confirm).toHaveBeenCalledWith(t.unsavedConfirm)
     confirm.mockRestore()
+  })
+
+  it('no vuelve a guardar el borrador tras crear, aunque la sesión se quede sin plazas', async () => {
+    storeDraft(7)
+    create.mockResolvedValue(makeCenter({ id: 9 }))
+    const { rerender } = render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.draftRestore }))
+    await userEvent.click(screen.getByRole('button', { name: t.create }))
+    expect(sessionStorage.getItem(KEY)).toBeNull()
+
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 3, users: 5 },
+        usage: { pharmacies: 1, centers: 3, users: 1 },
+      },
+    })
+    rerender(<CenterWizard />)
+
+    expect(sessionStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('guarda el borrador al escribir y al cambiar de paso', async () => {
+    render(<CenterWizard />)
+
+    await fillStep1()
+    await userEvent.click(screen.getByRole('button', { name: t.next }))
+
+    const saved = parseDraft(sessionStorage.getItem(KEY))
+    expect(saved?.step).toBe(2)
+    expect(saved?.values.nombre_centro).toBe('Residencia Sol')
+  })
+
+  it('no pisa un borrador anterior mientras se decide qué hacer con él', async () => {
+    storeDraft(4)
+    const before = sessionStorage.getItem(KEY)
+    render(<CenterWizard />)
+
+    await userEvent.type(screen.getByRole('textbox', { name: startsWith(f.nombre_centro) }), 'Nuevo')
+
+    expect(sessionStorage.getItem(KEY)).toBe(before)
+  })
+
+  it('tras recuperar el borrador el aviso de salida sigue activo', async () => {
+    storeDraft(4)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.draftRestore }))
+    await userEvent.click(screen.getByRole('link', { name: es.common.cancel }))
+
+    expect(confirm).toHaveBeenCalledWith(t.unsavedConfirm)
+    confirm.mockRestore()
+  })
+
+  it('sin plazas, un borrador recuperado «Activo» pasa a «Pendiente»', async () => {
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 2, users: 5 },
+        usage: { pharmacies: 1, centers: 2, users: 1 },
+      },
+    })
+    storeDraft(1)
+    render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.draftRestore }))
+
+    expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Pendiente')
+    expect(screen.getByText(t.limitStartsPending)).toBeInTheDocument()
   })
 })
