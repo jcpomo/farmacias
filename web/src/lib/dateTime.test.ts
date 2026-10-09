@@ -1,0 +1,30 @@
+import { fromDateTimeLocal, toDateTimeLocal } from './dateTime'
+
+describe('fechas de los campos datetime-local', () => {
+  it('convierte la hora local del campo a ISO en UTC', () => {
+    expect(fromDateTimeLocal('2026-10-10T08:30')).toBe(new Date(2026, 9, 10, 8, 30).toISOString())
+    expect(fromDateTimeLocal('2026-10-10T08:30:15')).toBe(new Date(2026, 9, 10, 8, 30, 15).toISOString())
+  })
+
+  it('ida y vuelta sin mover la hora, también el día del cambio de hora', () => {
+    for (const value of ['2026-10-10T08:30', '2026-03-29T03:15', '2026-10-25T02:45', '2026-12-31T23:59']) {
+      expect(toDateTimeLocal(fromDateTimeLocal(value))).toBe(value)
+    }
+  })
+
+  it('un ISO de la API se pinta en la hora local y vuelve al mismo instante', () => {
+    const iso = '2026-10-10T06:00:00+00:00'
+
+    expect(toDateTimeLocal(iso)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    expect(new Date(fromDateTimeLocal(toDateTimeLocal(iso)) ?? '').getTime()).toBe(new Date(iso).getTime())
+  })
+
+  it('vacío o inválido', () => {
+    expect(fromDateTimeLocal('')).toBeNull()
+    expect(fromDateTimeLocal('mañana')).toBeNull()
+    expect(fromDateTimeLocal('2026-02-31T10:00')).toBeNull()
+    expect(toDateTimeLocal(null)).toBe('')
+    expect(toDateTimeLocal(undefined)).toBe('')
+    expect(toDateTimeLocal('no es una fecha')).toBe('')
+  })
+})
