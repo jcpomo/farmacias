@@ -9,6 +9,7 @@ use App\Exceptions\ApiException;
 use App\Models\CenterInvitation;
 use App\Models\User;
 use App\Notifications\Centers\CenterInvitationMail;
+use App\Support\Api\ErrorCode;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -19,6 +20,34 @@ use Illuminate\Support\Facades\Notification;
  */
 final class CenterInvitationService
 {
+    public const EXPIRED_MESSAGE = 'Esta invitación ya no es válida. Pide a la farmacia un enlace nuevo.';
+
+    public static function notFound(): ApiException
+    {
+        return new ApiException(ErrorCode::NotFound, 'Esta invitación no existe o se ha anulado.', 404);
+    }
+
+    public static function expired(): ApiException
+    {
+        return new ApiException(ErrorCode::InvitationExpired, self::EXPIRED_MESSAGE, 410);
+    }
+
+    /**
+     * Revocada → 404 (como si no existiera); usada o caducada → 410 (spec §3.5).
+     */
+    public function assertUsable(CenterInvitation $invitation): void
+    {
+        $status = $invitation->status();
+
+        if ($status === CenterInvitationStatus::Revoked) {
+            throw self::notFound();
+        }
+
+        if ($status !== CenterInvitationStatus::Pending) {
+            throw self::expired();
+        }
+    }
+
     public function __construct(private readonly TenantContext $context) {}
 
     /**

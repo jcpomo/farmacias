@@ -27,9 +27,11 @@ use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
+use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
 use App\Models\CenterInvitation;
 use App\Models\Pharmacy;
@@ -125,6 +127,13 @@ Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook']
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
 Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
 Route::post('/public/signup', [SignupController::class, 'store'])->middleware('throttle:signup');
+
+Route::middleware(['throttle:center-invitation', ResolveCenterInvitation::class])
+    ->prefix('public/center-invitations')
+    ->controller(PublicCenterInvitationController::class)
+    ->group(function (): void {
+        Route::get('/{token}', 'show')->where('token', '[A-Za-z0-9]{64}');
+    });
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);

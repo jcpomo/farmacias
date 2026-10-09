@@ -67,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('center-invitations-create', fn (Request $request) => self::canCreateCenters($request)
             ? Limit::perHour(20)->by('center-invitations-create|'.self::tenantKey($request))
             : Limit::none());
+        RateLimiter::for('center-invitation', fn (Request $request) => Limit::perMinute(30)->by('center-invitation|'.$request->ip()));
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
