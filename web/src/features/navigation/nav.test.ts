@@ -17,8 +17,10 @@ describe('navegación', () => {
   it('el menú de cliente enseña cada módulo solo con su permiso', () => {
     expect(filterNav(tenantNav, []).map(i => i.href)).toEqual(['/'])
     expect(
-      filterNav(tenantNav, ['pharmacies.view', 'users.view', 'roles.manage', 'billing.manage']).map(i => i.href)
-    ).toEqual(['/', '/farmacias', '/usuarios', '/roles', '/suscripcion'])
+      filterNav(tenantNav, ['pharmacies.view', 'centers.view', 'users.view', 'roles.manage', 'billing.manage']).map(
+        i => i.href
+      )
+    ).toEqual(['/', '/farmacias', '/centros', '/usuarios', '/roles', '/suscripcion'])
   })
 
   it('filtra por permisos', () => {
