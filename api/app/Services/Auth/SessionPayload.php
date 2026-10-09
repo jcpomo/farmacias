@@ -6,11 +6,15 @@ namespace App\Services\Auth;
 
 use App\Models\Pharmacy;
 use App\Models\User;
+use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 
 final class SessionPayload
 {
-    public function __construct(private readonly TenantContext $context) {}
+    public function __construct(
+        private readonly TenantContext $context,
+        private readonly PlanUsage $usage,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -51,6 +55,8 @@ final class SessionPayload
                     'trial_ends_at' => $tenant->trial_ends_at?->toIso8601String(),
                     'purge_scheduled_at' => $tenant->purge_scheduled_at?->toIso8601String(),
                     'limits' => $tenant->limits()->toArray(),
+                    // Uso actual del plan (todo el cliente, no lo que ve el usuario): la web adelanta los límites.
+                    'usage' => $this->usage->for($tenant)->toArray(),
                 ],
             ];
         });

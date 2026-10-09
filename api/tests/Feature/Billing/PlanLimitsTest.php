@@ -10,17 +10,23 @@ use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PlanUsage;
 use App\Support\Permissions\BaseRole;
 
-it('cuenta farmacias y usuarios activos no eliminados del cliente, y 0 centros sin contador', function () {
+it('cuenta farmacias, usuarios activos y centros activos no eliminados del cliente', function () {
     $tenant = makeTenant();
     makeTenantUser($tenant, role: BaseRole::OWNER);
     makeTenantUser($tenant)->delete();
     makeTenantUser($tenant, attributes: ['active' => false]);
     inTenant($tenant, fn () => Pharmacy::factory()->count(2)->create());
+    makeCenter($tenant);
+    makeCenter($tenant, attributes: ['status' => 'pending']);
+    makeCenter($tenant, attributes: ['status' => 'inactive']);
+    $deleted = makeCenter($tenant);
+    inTenant($tenant, fn () => $deleted->delete());
     $other = makeTenant();
     makeTenantUser($other);
     inTenant($other, fn () => Pharmacy::factory()->create());
+    makeCenter($other);
 
-    expect(app(PlanUsage::class)->for($tenant)->toArray())->toBe(['pharmacies' => 2, 'centers' => 0, 'users' => 1]);
+    expect(app(PlanUsage::class)->for($tenant)->toArray())->toBe(['pharmacies' => 2, 'centers' => 1, 'users' => 1]);
 });
 
 it('permite añadir mientras quede margen y bloquea al llegar al límite', function () {

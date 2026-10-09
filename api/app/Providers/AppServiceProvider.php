@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\BillingGateway;
+use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
@@ -61,6 +62,8 @@ class AppServiceProvider extends ServiceProvider
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
         PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
+        // Plazas de «centros»: solo los centros activos no borrados (hito 4, §2).
+        PlanUsage::registerCounter('centers', fn (): int => Center::query()->where('status', Center::STATUS_ACTIVE)->count());
     }
 
     private static function loginKey(mixed $email): string

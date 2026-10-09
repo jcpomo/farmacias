@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Centers;
+
+use App\Models\Center;
+use App\Models\Pharmacy;
+use App\Models\User;
+use App\Support\Billing\PlanLimits;
+use App\Support\Tenancy\TenantLock;
+use Illuminate\Support\Facades\DB;
+
+final class CenterService
+{
+    public function __construct(
+        private readonly TenantLock $lock,
+        private readonly PlanLimits $limits,
+    ) {}
+
+    /**
+     * Alta. Un centro activo ocupa una plaza del plan; pendiente o inactivo, no. Sin $actor (invitación pública, 4C)
+     * el centro queda sin autor.
+     *
+     * @param  array<string, mixed>  $attributes  columnas normalizadas de los 7 pasos
+     * @param  list<int>  $pharmacyIds
+     */
+    public function create(array $attributes, array $pharmacyIds, ?User $actor): Center
+    {
+        return DB::transaction(function () use ($attributes, $pharmacyIds, $actor): Center {
+            $tenant = $this->lock->acquire();
+
+            if (($attributes['status'] ?? null) === Center::STATUS_ACTIVE) {
+                $this->limits->assertCanAdd($tenant, 'centers');
+            }
+
+            $center = new Center($attributes);
+            $center->forceFill(['created_by' => $actor?->id])->save();
+            $center->pharmacies()->sync($pharmacyIds);
+
+            return $center->refresh();
+        });
+    }
+
+    /**
+     * Guarda los campos de un paso. Paso 1: pasar a activo desde otro estado exige plaza. Paso 6: sustituye las farmacias.
+     *
+     * @param  array<string, mixed>  $attributes  columnas normalizadas del paso
+     * @param  list<int>|null  $pharmacyIds
+     */
+    public function updateStep(Center $center, int $step, array $attributes, ?array $pharmacyIds, User $actor): Center
+    {
+        return DB::transaction(function () use ($center, $step, $attributes, $pharmacyIds, $actor): Center {
+            $tenant = $this->lock->acquire();
+            // Con el cliente bloqueado se decide sobre el estado actual, no sobre el cargado antes.
+            $center->refresh();
+
+            if ($step === 1 && $attributes['status'] === Center::STATUS_ACTIVE && $center->status !== Center::STATUS_ACTIVE) {
+                $this->limits->assertCanAdd($tenant, 'centers');
+            }
+
+            $center->fill($attributes)->save();
+
+            if ($pharmacyIds !== null) {
+                $center->pharmacies()->sync($this->withHiddenPharmacies($center, $pharmacyIds, $actor));
+            }
+
+            return $center;
+        });
+    }
+
+    /**
+     * Quien no ve todas las farmacias solo cambia las suyas: las que el centro tiene fuera de su alcance se conservan.
+     *
+     * @param  list<int>  $requested
+     * @return list<int>
+     */
+    private function withHiddenPharmacies(Center $center, array $requested, User $actor): array
+    {
+        if ($actor->hasAllPharmacies()) {
+            return $requested;
+        }
+
+        $hidden = $center->pharmacies()
+            ->whereNotIn('pharmacies.id', Pharmacy::query()->visibleTo($actor)->select('pharmacies.id'))
+            ->pluck('pharmacies.id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        return array_values(array_unique([...$requested, ...$hidden]));
+    }
+}

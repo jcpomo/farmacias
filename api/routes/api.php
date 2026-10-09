@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\Centers\CenterController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
+use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Role;
 use App\Models\User;
@@ -74,6 +76,10 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::put('/roles/{role}', [RoleController::class, 'update'])->can('update', 'role');
     Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->can('delete', 'role');
     Route::get('/permissions', PermissionController::class)->can('roles.manage');
+
+    Route::post('/centers', [CenterController::class, 'store'])->can('create', Center::class);
+    Route::get('/centers/{center}', [CenterController::class, 'show'])->can('view', 'center');
+    Route::put('/centers/{center}/steps/{step}', [CenterController::class, 'updateStep'])->where('step', '[1-7]')->can('update', 'center');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
