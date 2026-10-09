@@ -914,6 +914,7 @@ export const es = {
       `Se enviará ${code} a la papelera. Quien tenga permiso podrá restaurarlo desde «Ver eliminados». ¿Continuar?`,
     deleted: 'Albarán enviado a la papelera.',
     pdfError: 'No se ha podido descargar el PDF. Inténtalo de nuevo.',
+    trashedNotice: 'Este albarán está en la papelera. Solo puedes consultarlo y descargar su PDF.',
     route: (pharmacy: string, center: string) => `${pharmacy} → ${center}`,
     headerMeta: (driver: string, scheduled: string) => `Conductor: ${driver} · Programado: ${scheduled}`,
     tabs: {
