@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Shipments;
 
+use App\Exceptions\ApiException;
 use App\Models\File;
 use App\Models\Shipment;
 use App\Models\ShipmentSignature;
 use App\Models\ShipmentTemperatureLog;
 use App\Models\User;
 use App\Services\Files\FileStorage;
+use App\Support\Shipments\OccurredAt;
+use App\Support\Shipments\ShipmentStateMachine;
 use App\Support\Shipments\TemperatureRanges;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -128,5 +132,62 @@ final class ShipmentEvidence
         $this->assertCanAddPhoto($shipment);
 
         return $this->files->store($shipment, $photo, File::CATEGORY_PHOTO, $actor);
+    }
+
+    /**
+     * Lectura suelta (POST /shipments/{id}/temperature-logs): en estados no finales y para una nevera que lleve.
+     */
+    public function addTemperature(Shipment $shipment, User $actor, string $cooler, float $celsius, ?string $recordedAt, ?string $notes): Shipment
+    {
+        return DB::transaction(function () use ($shipment, $actor, $cooler, $celsius, $recordedAt, $notes): Shipment {
+            $locked = $this->lockOpen($shipment, 'No se pueden registrar temperaturas en un albarán cerrado.');
+
+            if (! self::carries($locked, $cooler)) {
+                throw ValidationException::withMessages(['cooler_type' => [self::NOT_CARRIED[$cooler]]]);
+            }
+
+            $this->logTemperature($locked, $cooler, $celsius, OccurredAt::resolve($recordedAt, 'recorded_at'), $actor, $notes);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Foto suelta (POST /shipments/{id}/photos): en estados no finales, hasta el máximo. Si la transacción se
+     * deshace después de escribir el fichero (p. ej. falla el commit), el fichero se borra.
+     */
+    public function addPhoto(Shipment $shipment, User $actor, UploadedFile $photo): Shipment
+    {
+        $stored = null;
+
+        try {
+            return DB::transaction(function () use ($shipment, $actor, $photo, &$stored): Shipment {
+                $locked = $this->lockOpen($shipment, 'No se pueden añadir fotos a un albarán cerrado.');
+                $stored = $this->storePhoto($locked, $photo, $actor);
+
+                return $locked;
+            });
+        } catch (Throwable $e) {
+            if ($stored instanceof File) {
+                Storage::disk($stored->disk)->delete($stored->path);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Fila bloqueada (las fotos se cuentan sin carreras) y estado no final, comprobado sobre la fila bloqueada
+     * (si no, 422 INVALID_TRANSITION).
+     */
+    private function lockOpen(Shipment $shipment, string $message): Shipment
+    {
+        $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+
+        if (ShipmentStateMachine::isFinal($locked->status)) {
+            throw ApiException::invalidTransition($message);
+        }
+
+        return $locked;
     }
 }

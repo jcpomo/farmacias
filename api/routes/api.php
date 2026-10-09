@@ -33,6 +33,7 @@ use App\Http\Controllers\RoleController;
 use App\Http\Controllers\Shipments\DriverCandidatesController;
 use App\Http\Controllers\Shipments\ShipmentActionController;
 use App\Http\Controllers\Shipments\ShipmentController;
+use App\Http\Controllers\Shipments\ShipmentEvidenceController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
@@ -128,6 +129,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/shipments/{shipment}/fail', [ShipmentActionController::class, 'fail'])->can('fail', 'shipment');
     Route::post('/shipments/{shipment}/return', [ShipmentActionController::class, 'registerReturn'])->can('registerReturn', 'shipment');
     Route::post('/shipments/{shipment}/cancel', [ShipmentActionController::class, 'cancel'])->can('cancel', 'shipment');
+    Route::post('/shipments/{shipment}/temperature-logs', [ShipmentEvidenceController::class, 'temperature'])->can('addTemperature', 'shipment');
+    Route::post('/shipments/{shipment}/photos', [ShipmentEvidenceController::class, 'photo'])->can('addPhoto', 'shipment');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
