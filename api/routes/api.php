@@ -118,7 +118,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
         ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
     Route::get('/shipments/driver-candidates', DriverCandidatesController::class)->can('assignDriver', Shipment::class);
+    Route::post('/shipments', [ShipmentController::class, 'store'])->can('create', Shipment::class);
     Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
+    Route::put('/shipments/{shipment}', [ShipmentController::class, 'update'])->can('update', 'shipment');
     Route::post('/shipments/{shipment}/publish', [ShipmentActionController::class, 'publish'])->can('publish', 'shipment');
     Route::post('/shipments/{shipment}/fail', [ShipmentActionController::class, 'fail'])->can('fail', 'shipment');
     Route::post('/shipments/{shipment}/return', [ShipmentActionController::class, 'registerReturn'])->can('registerReturn', 'shipment');
