@@ -75,12 +75,16 @@ export function ShipmentForm({ defaultValues, pharmacies, shipment }: Props) {
         const apiError = toApiError(error)
 
         // Las mismas `itemRows` de este envío: las filas vacías no viajaron y `items.N` cuenta solo las enviadas.
-        if (applyShipmentErrors(apiError, setError, itemRows)) focusFirstError()
-        else enqueueSnackbar(apiError.message, { variant: 'error' })
+        const allPainted = applyShipmentErrors(apiError, setError, itemRows)
+
+        // También con un mapeo parcial: lo pintado se enfoca y el resto se avisa. Sin campos inválidos no hace nada.
+        focusFirstError()
+        if (!allPainted) enqueueSnackbar(apiError.message, { variant: 'error' })
       }
     }, focusFirstError)
 
-  const busy = formState.isSubmitting
+  // Tras guardar, hasta que termina la navegación, no se puede volver a enviar (duplicaría el alta).
+  const busy = formState.isSubmitting || saved
 
   return (
     <FormProvider {...form}>

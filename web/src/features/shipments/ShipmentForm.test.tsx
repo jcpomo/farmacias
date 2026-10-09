@@ -118,6 +118,36 @@ describe('ShipmentForm', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('tras guardar los botones siguen desactivados y no se crea dos veces', async () => {
+    renderNew()
+
+    await pick(f.center_id, 'Residencia Los Olivos')
+    const draft = screen.getByRole('button', { name: t.saveDraft })
+    await userEvent.click(draft)
+    await userEvent.click(draft, { pointerEventsCheck: 0 })
+
+    expect(draft).toBeDisabled()
+    expect(screen.getByRole('button', { name: t.saveAndPublish })).toBeDisabled()
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('con un 422 a medias enfoca el campo pintado y avisa del resto', async () => {
+    create.mockRejectedValue(
+      new ApiError(422, 'VALIDATION_FAILED', 'Datos no válidos', {
+        notes: ['Las observaciones no valen.'],
+        'items.9.name': ['Línea desconocida.'],
+      })
+    )
+    renderNew()
+
+    await pick(f.center_id, 'Residencia Los Olivos')
+    await userEvent.click(screen.getByRole('button', { name: t.saveDraft }))
+
+    expect(await screen.findByText('Las observaciones no valen.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: f.notes })).toHaveFocus())
+    expect(enqueueSnackbar).toHaveBeenCalledWith('Datos no válidos', { variant: 'error' })
+  })
+
   it('un 422 en un campo del albarán se pinta en él', async () => {
     create.mockRejectedValue(
       new ApiError(422, 'VALIDATION_FAILED', 'Datos no válidos', { driver_id: ['Este conductor no ve la farmacia.'] })
