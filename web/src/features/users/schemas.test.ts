@@ -38,4 +38,12 @@ describe('esquema de usuario', () => {
       pharmacy_ids: [10],
     })
   })
+
+  it('los centros asignados solo viajan si el rol los usa', () => {
+    const form = userToForm(makeUser({ centers: [{ id: 5, nombre_centro: 'Residencia Los Olivos' }] }))
+
+    expect(form.center_ids).toEqual([5])
+    expect(toUserPayload(form)).not.toHaveProperty('center_ids')
+    expect(toUserPayload(form, { includeCenters: true })).toMatchObject({ center_ids: [5] })
+  })
 })

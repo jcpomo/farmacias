@@ -7,9 +7,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
 import { useMemo, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 
 import { PlanLimitNotice } from '@/features/billing/PlanLimitNotice'
+import { useCenterChoices } from '@/features/centers/api'
 import { useRoles } from '@/features/roles/api'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
@@ -18,6 +19,7 @@ import type { TenantUser } from '@/lib/api/types'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { useCreateUser, useUpdateUser } from './api'
+import { AssignedCentersField, centerErrorMessage } from './AssignedCentersField'
 import { inactiveUserFrom, type InactiveUser } from './inactive'
 import { ReactivateDialog } from './ReactivateDialog'
 import {
@@ -66,6 +68,13 @@ export function UserForm({ user }: { user?: TenantUser }) {
     defaultValues: user ? userToForm(user) : emptyUser,
   })
 
+  // El campo «Centros asignados» solo tiene sentido si el rol elegido limita a centros asignados (técnicos).
+  const roleName = useWatch({ control, name: 'role' })
+  const restrictsCenters =
+    can('centers.view') && (roles.data ?? []).some(role => role.name === roleName && role.centers_assigned_only)
+  // Opciones del campo y nombres de los centros para los errores `center_ids.N`.
+  const centerChoices = useCenterChoices(restrictsCenters)
+
   // Solo los roles que la API deja asignar (rol Titular y techo de privilegios, spec §3.2); el rol actual del usuario
   // editado se deja visible aunque no sea asignable, para que el campo muestre su valor.
   const roleOptions = (roles.data ?? []).filter(role => role.assignable || role.name === user?.role)
@@ -86,7 +95,7 @@ export function UserForm({ user }: { user?: TenantUser }) {
     setLimitReached(false)
 
     try {
-      const payload = toUserPayload(values)
+      const payload = toUserPayload(values, { includeCenters: restrictsCenters })
       const saved = user ? await save.mutateAsync(payload) : await create.mutateAsync(payload)
       if (isSelf) void update()
       enqueueSnackbar(user ? t.updated : t.created, { variant: 'success' })
@@ -97,8 +106,18 @@ export function UserForm({ user }: { user?: TenantUser }) {
 
       if (existing) setInactive(existing)
       else if (apiError.code === 'PLAN_LIMIT_REACHED') setLimitReached(true)
-      else if (!applyFieldErrors(apiError, setError, USER_FIELDS))
-        enqueueSnackbar(apiError.message, { variant: 'error' })
+      else {
+        const applied = applyFieldErrors(apiError, setError, USER_FIELDS)
+        // Errores por centro (`center_ids.N`, todos a la vez; «Ninguna farmacia de … atiende este centro.» nombra al
+        // técnico): se pintan juntos en el campo, cada uno con el nombre de su centro delante.
+        const centerMessage = centerErrorMessage(apiError, values.center_ids, [
+          ...(centerChoices.data ?? []),
+          ...(user?.centers ?? []),
+        ])
+
+        if (centerMessage) setError('center_ids', { type: 'server', message: centerMessage })
+        if (!applied && !centerMessage) enqueueSnackbar(apiError.message, { variant: 'error' })
+      }
     }
   })
 
@@ -193,6 +212,16 @@ export function UserForm({ user }: { user?: TenantUser }) {
                 )}
               />
             </Grid>
+            {restrictsCenters && (
+              <Grid size={{ xs: 12 }}>
+                <AssignedCentersField
+                  control={control}
+                  current={user?.centers ?? []}
+                  choices={centerChoices.data ?? []}
+                  loading={centerChoices.isPending}
+                />
+              </Grid>
+            )}
           </Grid>
         </CardContent>
       </Card>

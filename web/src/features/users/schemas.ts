@@ -21,6 +21,7 @@ export function buildUserSchema({ requirePharmacy }: { requirePharmacy: boolean 
     zip_code: optionalString(10),
     role: z.string().min(1, es.validation.required),
     pharmacy_ids: requirePharmacy ? pharmacies.min(1, es.users.pharmacyRequired) : pharmacies,
+    center_ids: z.array(z.number().int().positive()),
   })
 }
 export type UserInput = z.infer<ReturnType<typeof buildUserSchema>>
@@ -40,6 +41,7 @@ export const emptyUser: UserInput = {
   zip_code: '',
   role: '',
   pharmacy_ids: [],
+  center_ids: [],
 }
 
 export const USER_FIELDS = [
@@ -54,6 +56,7 @@ export const USER_FIELDS = [
   'zip_code',
   'role',
   'pharmacy_ids',
+  'center_ids',
 ] as const satisfies readonly Path<UserInput>[]
 
 export function userToForm(user: TenantUser): UserInput {
@@ -69,10 +72,18 @@ export function userToForm(user: TenantUser): UserInput {
     zip_code: user.zip_code ?? '',
     role: user.role ?? '',
     pharmacy_ids: user.pharmacies.map(pharmacy => pharmacy.id),
+    center_ids: (user.centers ?? []).map(center => center.id),
   }
 }
 
-export function toUserPayload(values: UserInput): UserPayload {
+/**
+ * `center_ids` solo se envía si el rol elegido tiene `centers.view_assigned_only` (`includeCenters`); si no, la API
+ * conserva los centros asignados (quitar el rol no borra `center_user`, spec del hito 4 §3.4).
+ */
+export function toUserPayload(
+  values: UserInput,
+  { includeCenters = false }: { includeCenters?: boolean } = {}
+): UserPayload {
   return {
     name: values.name.trim(),
     last_name: emptyToNull(values.last_name),
@@ -85,5 +96,6 @@ export function toUserPayload(values: UserInput): UserPayload {
     zip_code: emptyToNull(values.zip_code),
     role: values.role,
     pharmacy_ids: values.pharmacy_ids,
+    ...(includeCenters ? { center_ids: values.center_ids } : {}),
   }
 }

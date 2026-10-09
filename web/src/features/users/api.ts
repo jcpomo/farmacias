@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { centerKeys } from '@/features/centers/api'
 import { pharmacyKeys } from '@/features/pharmacies/api'
 import { toListQuery, type ListParams } from '@/lib/api/list'
 import type { Paginated, TenantUser, UserPayload } from '@/lib/api/types'
@@ -45,10 +46,11 @@ export function useCreateUser() {
 
   return useMutation({
     mutationFn: async (payload: UserPayload) => (await api.post<{ data: TenantUser }>('/users', payload)).data.data,
-    onSuccess: () => {
+    onSuccess: (_user, payload) => {
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
       // El listado de farmacias muestra cuántos usuarios tiene cada una.
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
+      if (payload.center_ids) void queryClient.invalidateQueries({ queryKey: centerKeys.all })
     },
   })
 }
@@ -60,10 +62,11 @@ export function useUpdateUser(id: number) {
   return useMutation({
     mutationFn: async (payload: UserPayload) =>
       (await api.put<{ data: TenantUser }>(`/users/${id}`, payload)).data.data,
-    onSuccess: user => {
+    onSuccess: (user, payload) => {
       queryClient.setQueryData(userKeys.detail(id), user)
       void queryClient.invalidateQueries({ queryKey: userKeys.lists })
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
+      if (payload.center_ids) void queryClient.invalidateQueries({ queryKey: centerKeys.all })
     },
   })
 }
