@@ -16,12 +16,13 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 ## Hito 4 (centros y albaranes)
 
 ### API
-- Al asignar usuarios a centros (`center_user`), comprobar que los dos lados son del mismo cliente con la regla `TenantExists`. La tabla pivote no lo impide.
+Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md`): `center_user` se escribe con `TenantExists` + `VisibleTo` y comprobando que el centro es visible para el técnico (`TechnicianAssignments`).
 
 ## Hito 7 (despliegue; antes llamado hito 6)
 
 ### API
 - `trustProxies` para Dokploy/Traefik (los limitadores de rate dependen de la IP del cliente).
+- Geocodificado: en producción, la caché y el limitador global de 1 petición/segundo a Nominatim necesitan un almacén compartido entre procesos (redis o database), no `file`/`array`.
 - CAPTCHA (Turnstile) en registro, solicitud de demostración y envío de la invitación pública de centros (`POST /public/center-invitations/{token}`, hito 4).
 - `afterCommit` en las notificaciones de facturación encoladas dentro de transacciones.
 - Eventos Stripe fuera de orden.
