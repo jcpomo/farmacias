@@ -758,7 +758,7 @@ export const es = {
       notFoundBody: 'Este enlace no existe o se ha anulado. Pide a la farmacia un enlace nuevo.',
       expiredTitle: 'Invitación caducada',
       expiredBody: 'Esta invitación ya no es válida. Pide a la farmacia un enlace nuevo.',
-      tooMany: 'Demasiadas peticiones desde tu conexión. Espera un minuto e inténtalo de nuevo.',
+      tooMany: 'Has hecho demasiados intentos. Espera un minuto y vuelve a enviarla.',
     },
   },
 } as const
