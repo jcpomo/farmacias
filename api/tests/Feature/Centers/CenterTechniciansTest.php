@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Permissions\BaseRole;
+use App\Support\Permissions\PermissionCatalog;
 use App\Support\Permissions\RoleCeiling;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -263,4 +264,50 @@ it('sin centers.view, center_ids se ignora: no se valida y los centros asignados
         ->assertJsonPath('data.centers', []);
     $this->putJson("/api/users/{$driver->id}", $payload + ['center_ids' => 'basura'])->assertOk();
     expect(assignedCenterIdsOf($s['tenant'], $driver))->toBe([$s['centerA']->id]);
+});
+
+it('el techo gobierna los cambios, no mantener: un técnico que quien asigna no puede gestionar se conserva', function () {
+    $s = techniciansScenario();
+    $s['centerA']->technicians()->attach([$s['techA']->id, $s['owner']->id]);
+    Sanctum::actingAs($s['pharmacist']);
+    $url = "/api/centers/{$s['centerA']->id}/technicians";
+    $both = [$s['techA']->id, $s['owner']->id];
+    $expected = [$s['owner']->id, $s['techA']->id];
+    sort($expected);
+
+    $this->putJson($url, ['user_ids' => $both])->assertOk();
+    expect(technicianIdsOf($s['tenant'], $s['centerA']))->toBe($expected);
+
+    $this->putJson($url, ['user_ids' => [$s['techA']->id]])->assertOk();
+    expect(technicianIdsOf($s['tenant'], $s['centerA']))->toBe($expected);
+
+    // Omitirlos todos quita al técnico gestionable, pero el Titular se queda.
+    $this->putJson($url, ['user_ids' => []])->assertOk();
+    expect(technicianIdsOf($s['tenant'], $s['centerA']))->toBe([$s['owner']->id]);
+
+    // Añadir a un Titular nuevo sigue prohibido.
+    $s['centerA']->technicians()->detach($s['owner']->id);
+    $this->putJson($url, ['user_ids' => [$s['techA']->id, $s['owner']->id]])->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+});
+
+it('editar a un técnico conserva sus asignaciones a centros en la papelera', function () {
+    $s = techniciansScenario();
+    $s['centerA']->technicians()->attach($s['techA']->id);
+    inTenant($s['tenant'], fn () => $s['centerA']->delete());
+    Sanctum::actingAs($s['owner']);
+
+    $this->putJson("/api/users/{$s['techA']->id}", technicianUserPayload($s['a'], ['center_ids' => [$s['centerAB']->id]]))->assertOk();
+    expect(DB::table('center_user')->where('user_id', $s['techA']->id)->pluck('center_id')->map(fn ($id): int => (int) $id)->sort()->values()->all())
+        ->toBe(collect([$s['centerA']->id, $s['centerAB']->id])->sort()->values()->all());
+
+    $this->postJson("/api/centers/{$s['centerA']->id}/restore")->assertOk();
+    expect(technicianIdsOf($s['tenant'], $s['centerA']))->toBe([$s['techA']->id]);
+});
+
+it('las restricciones del catálogo son exactamente centers y shipments view_assigned_only', function () {
+    $restrictions = collect(app(PermissionCatalog::class)->all())
+        ->filter(fn (string $name): bool => PermissionCatalog::isRestriction($name))
+        ->sort()->values()->all();
+
+    expect($restrictions)->toBe(['centers.view_assigned_only', 'shipments.view_assigned_only']);
 });

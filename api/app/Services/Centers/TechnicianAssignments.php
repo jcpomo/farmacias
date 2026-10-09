@@ -17,17 +17,23 @@ use Illuminate\Validation\ValidationException;
 final class TechnicianAssignments
 {
     /**
-     * Sustituye los técnicos del centro. Por cada uno: quien asigna puede gestionarlo (techo de privilegios, 403) y alguna
-     * farmacia del técnico atiende el centro (422). Los técnicos que quien asigna no ve se conservan.
+     * Sustituye los técnicos del centro. Por cada nuevo: quien asigna puede gestionarlo (techo de privilegios, 403) y alguna
+     * farmacia del técnico atiende el centro (422). Los técnicos que quien asigna no ve o no puede gestionar se conservan.
      *
      * @param  list<int>  $userIds  ya validados: del cliente y visibles para quien asigna
      */
     public function syncForCenter(Center $center, array $userIds, User $actor): void
     {
         DB::transaction(function () use ($center, $userIds, $actor): void {
+            $current = $center->technicians()->with('roles')->get()->keyBy('id');
             $technicians = User::query()->inCurrentTenant()->whereKey($userIds)->get()->keyBy('id');
 
+            // El techo y el acceso por farmacias gobiernan los cambios, no lo que ya estaba asignado.
             foreach ($userIds as $index => $id) {
+                if ($current->has($id)) {
+                    continue;
+                }
+
                 $technician = $technicians->get($id);
                 assert($technician instanceof User);
                 $denial = RoleCeiling::manageDenial($actor, $technician);
@@ -39,13 +45,15 @@ final class TechnicianAssignments
                 $this->assertServes($center, $technician, "user_ids.{$index}");
             }
 
-            $hidden = $center->technicians()
-                ->whereNotIn('users.id', User::query()->visibleTo($actor)->select('users.id'))
-                ->pluck('users.id')
+            // Se conservan los técnicos que quien asigna no ve o no puede gestionar: no puede quitarlos.
+            $visible = User::query()->visibleTo($actor)->whereIn('users.id', $current->keys())->pluck('users.id')->map(fn ($id): int => (int) $id)->all();
+            $kept = $current
+                ->filter(fn (User $u): bool => ! in_array($u->id, $visible, true) || RoleCeiling::manageDenial($actor, $u) !== null)
+                ->keys()
                 ->map(fn ($id): int => (int) $id)
                 ->all();
 
-            $center->technicians()->sync(array_values(array_unique([...$userIds, ...$hidden])));
+            $center->technicians()->sync(array_values(array_unique([...$userIds, ...$kept])));
         });
     }
 
@@ -67,7 +75,8 @@ final class TechnicianAssignments
             $this->assertServes($center, $technician, "center_ids.{$index}");
         }
 
-        $hidden = $technician->centers()
+        // withTrashed: las asignaciones a centros en la papelera se conservan (reaparecen al restaurar).
+        $hidden = $technician->centers()->withTrashed()
             ->whereNotIn('centers.id', Center::query()->visibleTo($actor)->select('centers.id'))
             ->pluck('centers.id')
             ->map(fn ($id): int => (int) $id)
