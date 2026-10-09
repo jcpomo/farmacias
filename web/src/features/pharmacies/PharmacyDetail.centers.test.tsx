@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
 import type { SessionData } from '@/lib/api/types'
-import { makeAccount, makePharmacy } from '@/test/fixtures'
+import { makeAccount, makeCenterListItem, makeCenterOptions, makePharmacy } from '@/test/fixtures'
 
 import { PharmacyDetail } from './PharmacyDetail'
 
@@ -21,8 +21,14 @@ vi.mock('./api', () => ({
 }))
 vi.mock('@/features/files/FileList', () => ({ FileList: () => null }))
 vi.mock('@/features/users/UsersTable', () => ({ UsersTable: () => null }))
-vi.mock('@/features/centers/PharmacyCentersTable', () => ({
-  PharmacyCentersTable: ({ pharmacyId }: { pharmacyId: number }) => <div>{`centros:${pharmacyId}`}</div>,
+vi.mock('@/features/centers/api', () => ({
+  useCenterOptions: () => ({ data: makeCenterOptions() }),
+  usePharmacyCenters: () => ({
+    data: { data: [makeCenterListItem()], meta: { current_page: 1, per_page: 25, total: 1, last_page: 1 } },
+    isFetching: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
 }))
 
 const t = es.pharmacies
@@ -36,7 +42,11 @@ describe('PharmacyDetail y centros', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: t.tabs.centers }))
 
-    expect(screen.getByText('centros:10')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Residencia Los Olivos' })).toBeInTheDocument()
+    // La columna de ordenación por defecto (`created_at`) no se pinta: no debe haber una «Fecha de alta» vacía.
+    const fields = screen.getAllByRole('columnheader').map(header => header.getAttribute('data-field'))
+    expect(fields).not.toContain('created_at')
+    expect(screen.queryByText(es.common.createdAt)).not.toBeInTheDocument()
   })
 
   it('sin centers.view no hay pestaña «Centros»', () => {

@@ -7,6 +7,7 @@ import { makeCenterOptions } from '@/test/fixtures'
 import { startsWith } from '@/test/queries'
 
 import { emptyCenterForm } from '../schemas/form'
+import { step4Payload } from '../schemas/step4'
 
 import { Step4Fields } from './Step4Fields'
 
@@ -90,20 +91,27 @@ describe('Step4Fields', () => {
 })
 
 describe('Step4Fields: filas al desmarcar', () => {
-  it('desmarcar una profesión descarta sus filas', async () => {
+  it('desmarcar una profesión oculta sus filas sin perderlas y el payload la envía vacía', async () => {
     render(
       <CenterFormHarness values={emptyCenterForm()}>
         <Step4Fields mode="internal" options={makeCenterOptions()} />
       </CenterFormHarness>
     )
+    const rowName = () =>
+      screen.getByRole('textbox', { name: startsWith(f.row(medico.singular, 1, f.rowParts.nombre)) })
 
     await userEvent.click(professionals().getByRole('checkbox', { name: 'Médico' }))
-    await userEvent.type(screen.getByRole('textbox', { name: f.cantidad(medico.plural) }), '2')
-    expect(formValues().medicos).toHaveLength(2)
+    await userEvent.type(screen.getByRole('textbox', { name: f.cantidad(medico.plural) }), '1')
+    await userEvent.type(rowName(), 'Dra. Sanz')
 
     await userEvent.click(professionals().getByRole('checkbox', { name: 'Médico' }))
 
-    expect(formValues().medicos).toEqual([])
-    expect(formValues().cantidad_medicos).toBe('')
+    expect(screen.queryByRole('textbox', { name: f.cantidad(medico.plural) })).not.toBeInTheDocument()
+    expect(formValues().medicos).toHaveLength(1)
+    expect(step4Payload(formValues())).toMatchObject({ cantidad_medicos: null, medicos: [] })
+
+    await userEvent.click(professionals().getByRole('checkbox', { name: 'Médico' }))
+
+    expect(rowName()).toHaveValue('Dra. Sanz')
   })
 })

@@ -457,6 +457,7 @@ export const es = {
       '6. Recursos disponibles para el servicio de atención farmacéutica',
       '7. Procedimientos relacionados con los medicamentos y el material sanitario',
     ],
+    stepCaption: (step: number, total: number, title: string) => `Paso ${step} de ${total} · ${title}`,
     next: 'Continuar',
     back: 'Atrás',
     create: 'Crear centro',

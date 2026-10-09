@@ -32,6 +32,7 @@ import { firstInvalidStep, showIssues, stepIssues, toCenterPayload, type StepCon
 import { applyCenterErrors } from './schemas/errors'
 import { newCenterForm, type CenterForm, type CenterStep } from './schemas/form'
 import { CenterStepFields } from './steps/CenterStepFields'
+import { useStepFocus } from './useStepFocus'
 import { useUnsavedChangesGuard } from './useUnsavedChangesGuard'
 
 const t = es.centers
@@ -62,6 +63,7 @@ function WizardForm({ options }: { options: CenterOptions }) {
   const form = useForm<CenterForm>({ defaultValues: newCenterForm(pharmacies) })
   const { getValues, setValue, reset, setError, clearErrors, subscribe, formState } = form
   const create = useCreateCenter()
+  const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
 
   // Uso del plan de la sesión (`billing.usage.centers`: activos de todo el cliente).
   const limitReached = centerLimitReached(account)
@@ -70,8 +72,12 @@ function WizardForm({ options }: { options: CenterOptions }) {
 
   // Sin plazas de centros activos, el alta empieza como «Pendiente», que no ocupa plaza (spec §4).
   useEffect(() => {
-    if (!created && limitReached && getValues('status') === 'active') setValue('status', 'pending')
-  }, [created, limitReached, getValues, setValue])
+    if (created || !limitReached || getValues('status') !== 'active') return
+
+    setValue('status', 'pending')
+    // El error de «sin plazas» (422 anterior) ya no aplica: el centro pasa a «Pendiente», que no ocupa plaza.
+    clearErrors('status')
+  }, [created, limitReached, getValues, setValue, clearErrors])
 
   // El borrador se guarda en cada cambio, pero no antes de decidir qué hacer con uno anterior (no se pisa).
   useEffect(() => {
@@ -87,6 +93,7 @@ function WizardForm({ options }: { options: CenterOptions }) {
 
   const goTo = (next: CenterStep) => {
     setStep(next)
+    focusStep()
     if (key && !foundDraft && formState.isDirty) saveDraft(key, { step: next, values: getValues() })
   }
 
@@ -94,6 +101,7 @@ function WizardForm({ options }: { options: CenterOptions }) {
     clearErrors()
     const issues = stepIssues(target, getValues(), CTX)
     showIssues(issues, setError)
+    if (issues.length > 0) focusFirstError()
 
     return issues.length === 0
   }
@@ -149,14 +157,17 @@ function WizardForm({ options }: { options: CenterOptions }) {
         void update()
         goTo(1)
         setError('status', { type: 'server', message: t.validation.statusLimit })
+        focusFirstError()
 
         return
       }
 
       // Un único POST con los 7 pasos: se vuelve al primer paso con errores y se pintan en su campo.
       const first = applyCenterErrors(apiError, setError)
-      if (first !== null) goTo(first)
-      else enqueueSnackbar(apiError.message, { variant: 'error' })
+      if (first !== null) {
+        goTo(first)
+        focusFirstError()
+      } else enqueueSnackbar(apiError.message, { variant: 'error' })
     }
   }
 
@@ -199,6 +210,9 @@ function WizardForm({ options }: { options: CenterOptions }) {
             )}
           </Stack>
         )}
+        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', md: 'none' } }}>
+          {t.stepCaption(step, t.steps.length, t.steps[step - 1])}
+        </Typography>
         <Stepper activeStep={step - 1} alternativeLabel sx={{ display: { xs: 'none', md: 'flex' } }}>
           {t.steps.map(label => (
             <Step key={label}>
@@ -209,8 +223,12 @@ function WizardForm({ options }: { options: CenterOptions }) {
         <Card>
           <CardContent>
             <Stack spacing={3}>
-              <Typography variant="h2">{t.stepTitles[step - 1]}</Typography>
-              <CenterStepFields step={step} mode="internal" options={options} pharmacyOptions={pharmacies} />
+              <Typography variant="h2" component="h2" tabIndex={-1} ref={headingRef} sx={{ outline: 'none' }}>
+                {t.stepTitles[step - 1]}
+              </Typography>
+              <div ref={fieldsRef}>
+                <CenterStepFields step={step} mode="internal" options={options} pharmacyOptions={pharmacies} />
+              </div>
             </Stack>
           </CardContent>
         </Card>

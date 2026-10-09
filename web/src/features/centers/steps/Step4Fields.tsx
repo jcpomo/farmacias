@@ -1,13 +1,10 @@
 'use client'
 
 import { Grid, Stack } from '@mui/material'
-import { useEffect } from 'react'
-import { useFormContext } from 'react-hook-form'
 
 import { es } from '@/i18n/es'
 
 import { PROFESSIONS } from '../options'
-import type { CenterForm } from '../schemas/form'
 import { visible } from '../schemas/visibility'
 
 import { CenterTextField, ChoiceRadios, OptionCheckboxes, SectionTitle, useCenterValues } from './controls'
@@ -19,19 +16,7 @@ const CONTACTS = ['director', 'supervisor'] as const
 
 /** Paso 4 — Recursos Humanos y Equipo Interdisciplinar (reglas 4 a 7). */
 export function Step4Fields({ options }: StepFieldsProps) {
-  const { getValues, setValue } = useFormContext<CenterForm>()
   const values = useCenterValues()
-  const checkedKey = values.miembros_equipo_profesional.join(',')
-
-  // Desmarcar una profesión descarta sus filas y su cantidad.
-  useEffect(() => {
-    for (const profession of PROFESSIONS) {
-      if (visible.profession(getValues(), profession.slug)) continue
-
-      if (getValues(profession.rows).length > 0) setValue(profession.rows, [], { shouldDirty: true })
-      if (getValues(profession.count) !== '') setValue(profession.count, '', { shouldDirty: true })
-    }
-  }, [checkedKey, getValues, setValue])
 
   return (
     <Stack spacing={3}>

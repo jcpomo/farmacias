@@ -18,7 +18,7 @@ import type { CenterListItem } from '@/lib/api/types'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { useCenterOptions, useCenters, useRestoreCenter, type CenterFilters } from './api'
-import { centerColumns, HIDDEN_CENTER_FIELDS } from './columns'
+import { centerColumns } from './columns'
 import { RestorePharmaciesDialog } from './RestorePharmaciesDialog'
 
 const t = es.centers
@@ -60,7 +60,7 @@ export function CentersTable() {
     }
   }
 
-  const columns = centerColumns({
+  const { columns, hiddenFields } = centerColumns({
     options: options.data,
     trashed,
     onRestore: center => void runRestore(center),
@@ -83,7 +83,7 @@ export function CentersTable() {
         list={list}
         query={query}
         columns={columns}
-        hiddenFields={HIDDEN_CENTER_FIELDS}
+        hiddenFields={hiddenFields}
         onRowClick={trashed ? undefined : row => router.push(`/centros/${row.id}`)}
         toolbar={
           <>

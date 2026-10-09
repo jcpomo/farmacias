@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -136,5 +136,39 @@ describe('CenterStepEditor', () => {
       step: 6,
       payload: expect.objectContaining({ pharmacy_ids: [10, 12] }),
     })
+  })
+
+  it('muestra «Paso N de 7» y nombra cada botón de paso sin depender de su etiqueta visible', () => {
+    render(<CenterStepEditor id={5} initialStep={3} />)
+
+    expect(screen.getByText(t.stepCaption(3, 7, t.steps[2]))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t.steps[0] })).toHaveAttribute('aria-label', t.steps[0])
+  })
+
+  it('al guardar con un campo inválido enfoca el primer campo con error', async () => {
+    render(<CenterStepEditor id={5} initialStep={1} />)
+
+    const name = screen.getByRole('textbox', { name: startsWith(f.nombre_centro) })
+    await userEvent.clear(name)
+    await saveStep()
+
+    await waitFor(() => expect(name).toHaveFocus())
+  })
+
+  it('un 422 de la API enfoca el campo con error', async () => {
+    save.mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'x', { zip: ['El código postal no es válido.'] }))
+    render(<CenterStepEditor id={5} initialStep={1} />)
+
+    await saveStep()
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: startsWith(f.zip) })).toHaveFocus())
+  })
+
+  it('al cambiar de paso el foco pasa al título del paso', async () => {
+    render(<CenterStepEditor id={5} initialStep={1} />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.steps[1] }))
+
+    await waitFor(() => expect(title(2)).toHaveFocus())
   })
 })

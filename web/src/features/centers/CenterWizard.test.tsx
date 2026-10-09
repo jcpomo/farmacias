@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -258,5 +258,73 @@ describe('CenterWizard', () => {
 
     expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Pendiente')
     expect(screen.getByText(t.limitStartsPending)).toBeInTheDocument()
+  })
+
+  it('muestra «Paso N de 7» donde el Stepper está oculto', async () => {
+    render(<CenterWizard />)
+
+    expect(screen.getByText(t.stepCaption(1, 7, t.steps[0]))).toBeInTheDocument()
+
+    await fillStep1()
+    await userEvent.click(screen.getByRole('button', { name: t.next }))
+
+    expect(screen.getByText(t.stepCaption(2, 7, t.steps[1]))).toBeInTheDocument()
+  })
+
+  it('con un campo obligatorio vacío, «Continuar» enfoca el primer campo con error', async () => {
+    render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.next }))
+
+    const name = screen.getByRole('textbox', { name: startsWith(f.nombre_centro) })
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('al cambiar de paso el foco pasa al título del paso nuevo', async () => {
+    render(<CenterWizard />)
+
+    await fillStep1()
+    await userEvent.click(screen.getByRole('button', { name: t.next }))
+    await waitFor(() => expect(title(2)).toHaveFocus())
+
+    await userEvent.click(screen.getByRole('button', { name: t.back }))
+    await waitFor(() => expect(title(1)).toHaveFocus())
+  })
+
+  it('un 422 enfoca el campo con error del paso al que vuelve', async () => {
+    storeDraft(7)
+    create.mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'x', { zip: ['El código postal no es válido.'] }))
+    render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.draftRestore }))
+    await userEvent.click(screen.getByRole('button', { name: t.create }))
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: startsWith(f.zip) })).toHaveFocus())
+  })
+
+  it('si la sesión se queda sin plazas tras el aviso de límite, pasa a «Pendiente» y quita ese error', async () => {
+    storeDraft(7)
+    create.mockRejectedValue(new ApiError(422, 'PLAN_LIMIT_REACHED', 'Límite'))
+    const { rerender } = render(<CenterWizard />)
+
+    await userEvent.click(screen.getByRole('button', { name: t.draftRestore }))
+    await userEvent.click(screen.getByRole('button', { name: t.create }))
+    expect(screen.getByText(t.validation.statusLimit)).toBeInTheDocument()
+
+    account = makeAccount({
+      permissions: ['centers.view', 'centers.create'],
+      billing: {
+        status: 'active',
+        trial_ends_at: null,
+        purge_scheduled_at: null,
+        limits: { pharmacies: 2, centers: 3, users: 5 },
+        usage: { pharmacies: 1, centers: 3, users: 1 },
+      },
+    })
+    rerender(<CenterWizard />)
+
+    expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Pendiente')
+    expect(screen.queryByText(t.validation.statusLimit)).not.toBeInTheDocument()
   })
 })

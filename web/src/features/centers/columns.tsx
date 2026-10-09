@@ -21,16 +21,18 @@ type ColumnOptions = {
   restoring?: boolean
 }
 
-/** Columnas de los listados de centros. Solo son ordenables las que admite la API (spec §3.3). */
 /** Campos que `DataTable` no pinta (`hiddenFields`). */
-export const HIDDEN_CENTER_FIELDS = ['created_at']
+const HIDDEN_CENTER_FIELDS = ['created_at']
 
-export function centerColumns({
-  options,
-  trashed = false,
-  onRestore,
-  restoring = false,
-}: ColumnOptions): GridColDef<CenterListItem>[] {
+/**
+ * Columnas de los listados de centros junto con los campos que no se pintan. Se devuelven juntos para que ningún
+ * listado olvide pasar `hiddenFields` (`<DataTable {...centerColumns(...)} />`). Solo son ordenables las columnas
+ * que admite la API (spec §3.3).
+ */
+export function centerColumns({ options, trashed = false, onRestore, restoring = false }: ColumnOptions): {
+  columns: GridColDef<CenterListItem>[]
+  hiddenFields: string[]
+} {
   const columns: GridColDef<CenterListItem>[] = [
     {
       field: 'nombre_centro',
@@ -105,5 +107,5 @@ export function centerColumns({
     })
   }
 
-  return columns
+  return { columns, hiddenFields: HIDDEN_CENTER_FIELDS }
 }

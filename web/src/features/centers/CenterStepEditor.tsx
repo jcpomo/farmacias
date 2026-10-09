@@ -30,6 +30,7 @@ import { applyCenterErrors } from './schemas/errors'
 import { CENTER_STEPS, centerToForm, type CenterForm, type CenterStep } from './schemas/form'
 import { CenterStepFields } from './steps/CenterStepFields'
 import type { PharmacyOption } from './steps/types'
+import { useStepFocus } from './useStepFocus'
 import { useUnsavedChangesGuard } from './useUnsavedChangesGuard'
 
 const t = es.centers
@@ -64,6 +65,7 @@ function StepEditorForm({
   const form = useForm<CenterForm>({ defaultValues: centerToForm(center) })
   const { getValues, reset, setError, clearErrors, formState } = form
   const save = useUpdateCenterStep(center.id)
+  const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
 
   useUnsavedChangesGuard(formState.isDirty, t.unsavedConfirm)
 
@@ -84,6 +86,7 @@ function StepEditorForm({
     reset(centerToForm(center))
     setPlanLimit(false)
     setStep(next)
+    focusStep()
     router.replace(`/centros/${center.id}/editar?paso=${next}`, { scroll: false })
   }
 
@@ -94,6 +97,7 @@ function StepEditorForm({
 
     if (issues.length > 0) {
       showIssues(issues, setError)
+      focusFirstError()
 
       return
     }
@@ -110,11 +114,13 @@ function StepEditorForm({
       if (apiError.code === 'PLAN_LIMIT_REACHED') {
         setPlanLimit(true)
         setError('status', { type: 'server', message: t.validation.statusLimit })
+        focusFirstError()
 
         return
       }
 
       if (applyCenterErrors(apiError, setError, step) === null) enqueueSnackbar(apiError.message, { variant: 'error' })
+      else focusFirstError()
     }
   }
 
@@ -141,18 +147,33 @@ function StepEditorForm({
           </Button>
         </Stack>
         {planLimit && <PlanLimitNotice resource="centers" />}
-        <Stepper nonLinear activeStep={step - 1} alternativeLabel>
+        <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'block', sm: 'none' } }}>
+          {t.stepCaption(step, t.steps.length, t.steps[step - 1])}
+        </Typography>
+        {/* Por debajo de `sm` los siete pasos no caben con su etiqueta: solo el icono (la etiqueta pasa a aria-label). */}
+        <Stepper
+          nonLinear
+          activeStep={step - 1}
+          alternativeLabel
+          sx={{ '& .MuiStepLabel-label': { display: { xs: 'none', sm: 'block' } } }}
+        >
           {CENTER_STEPS.map(candidate => (
             <Step key={candidate}>
-              <StepButton onClick={() => goTo(candidate)}>{t.steps[candidate - 1]}</StepButton>
+              <StepButton aria-label={t.steps[candidate - 1]} onClick={() => goTo(candidate)}>
+                {t.steps[candidate - 1]}
+              </StepButton>
             </Step>
           ))}
         </Stepper>
         <Card>
           <CardContent>
             <Stack spacing={3}>
-              <Typography variant="h2">{t.stepTitles[step - 1]}</Typography>
-              <CenterStepFields step={step} mode="internal" options={options} pharmacyOptions={pharmacyOptions} />
+              <Typography variant="h2" component="h2" tabIndex={-1} ref={headingRef} sx={{ outline: 'none' }}>
+                {t.stepTitles[step - 1]}
+              </Typography>
+              <div ref={fieldsRef}>
+                <CenterStepFields step={step} mode="internal" options={options} pharmacyOptions={pharmacyOptions} />
+              </div>
             </Stack>
           </CardContent>
         </Card>
