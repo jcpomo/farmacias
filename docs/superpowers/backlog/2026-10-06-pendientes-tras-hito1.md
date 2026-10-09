@@ -73,3 +73,12 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 ## Pulido tras el hito 4
 
 - `RoleCeiling`: quien tiene una restricción (`*_assigned_only`) puede asignar un rol sin ella (más alcance que el suyo). Exigir que las restricciones del actor estén también en el rol destino, salvo el Titular.
+
+## Tras el hito 4 (web)
+
+- Candidatos a técnico (`useTechnicianCandidates`) y opciones de «Centros asignados» (`useCenterChoices`): se piden 100 como máximo. Con más, buscar en el servidor desde el propio campo. En el formulario de usuario, el resto de centros se asigna desde «Asignar técnicos» del centro.
+- `useUnsavedChangesGuard` no intercepta el botón «Atrás» del navegador (no hay evento de navegación en el App Router); el borrador del asistente evita perder el alta.
+- El borrador del asistente de centros (datos de contacto) queda en `sessionStorage` hasta cerrar la pestaña; borrarlo al cerrar sesión.
+- Informe PDF: si la API responde con error, el cuerpo llega como `blob` y se muestra un aviso genérico; leer el JSON del blob para enseñar el mensaje de la API.
+- Pestaña activa de la ficha del centro en la URL (`?tab=`), como la de farmacias.
+- Confirmar antes de quitar la ubicación o la foto del centro.
