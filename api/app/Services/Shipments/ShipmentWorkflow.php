@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services\Shipments;
 
+use App\Models\File;
 use App\Models\Shipment;
 use App\Models\ShipmentItem;
 use App\Models\ShipmentStatusHistory;
 use App\Models\User;
+use App\Support\Shipments\OccurredAt;
 use App\Support\Shipments\ShipmentStateMachine;
 use App\Support\Tenancy\TenantLock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Acciones sobre el estado de un albarán (hito 5, §3.2). Cada una vuelve a leer la fila con lockForUpdate dentro de la
@@ -22,6 +26,7 @@ final class ShipmentWorkflow
     public function __construct(
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
+        private readonly ShipmentEvidence $evidence,
     ) {}
 
     /**
@@ -43,6 +48,53 @@ final class ShipmentWorkflow
                 }
             });
         });
+    }
+
+    /**
+     * Pendiente → en ruta. departed_at = occurred_at (o ahora); una lectura por cada nevera que lleva.
+     */
+    public function depart(Shipment $shipment, User $actor, ?string $occurredAt, ?float $roomTemp, ?float $coldChainTemp): Shipment
+    {
+        return $this->transition($shipment, 'depart', $actor, null, function (Shipment $locked) use ($actor, $occurredAt, $roomTemp, $coldChainTemp): void {
+            $at = OccurredAt::resolve($occurredAt, 'occurred_at');
+            $this->evidence->logCoolerReadings($locked, $roomTemp, $coldChainTemp, $at, $actor);
+            $locked->departed_at = $at;
+        });
+    }
+
+    /**
+     * En ruta → entregado. arrived_at y completed_at = occurred_at (no antes de la salida); firma en files, lecturas de
+     * las neveras y foto opcional. Las filas se deshacen con la transacción; los ficheros ya escritos se borran aquí.
+     */
+    public function deliver(Shipment $shipment, User $actor, Delivery $delivery): Shipment
+    {
+        /** @var list<File> $stored */
+        $stored = [];
+
+        try {
+            return $this->transition($shipment, 'deliver', $actor, null, function (Shipment $locked) use ($actor, $delivery, &$stored): void {
+                $at = OccurredAt::resolve($delivery->occurredAt, 'occurred_at', $locked->departed_at, 'La entrega no puede ser anterior a la salida.');
+                $this->evidence->logCoolerReadings($locked, $delivery->roomTemp, $delivery->coldChainTemp, $at, $actor);
+
+                if ($delivery->photo !== null) {
+                    $this->evidence->assertCanAddPhoto($locked);
+                }
+
+                $stored[] = $this->evidence->storeSignature($locked, $delivery->signaturePng, $delivery->signerName, $delivery->signerIdDocument, $at, $actor);
+
+                if ($delivery->photo !== null) {
+                    $stored[] = $this->evidence->storePhoto($locked, $delivery->photo, $actor);
+                }
+
+                $locked->forceFill(['arrived_at' => $at, 'completed_at' => $at]);
+            });
+        } catch (Throwable $e) {
+            foreach ($stored as $file) {
+                Storage::disk($file->disk)->delete($file->path);
+            }
+
+            throw $e;
+        }
     }
 
     public function fail(Shipment $shipment, User $actor, string $reason): Shipment

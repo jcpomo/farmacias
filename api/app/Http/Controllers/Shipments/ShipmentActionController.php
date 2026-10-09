@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Shipments;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shipments\CancelShipmentRequest;
+use App\Http\Requests\Shipments\DeliverShipmentRequest;
+use App\Http\Requests\Shipments\DepartShipmentRequest;
 use App\Http\Requests\Shipments\FailShipmentRequest;
 use App\Http\Requests\Shipments\ReturnShipmentRequest;
 use App\Http\Resources\ShipmentResource;
@@ -24,6 +26,22 @@ class ShipmentActionController extends Controller
     public function publish(Request $request, Shipment $shipment): ShipmentResource
     {
         return ShipmentResource::detail($this->workflow->publish($shipment, $this->actor($request)));
+    }
+
+    public function depart(DepartShipmentRequest $request, Shipment $shipment): ShipmentResource
+    {
+        return ShipmentResource::detail($this->workflow->depart(
+            $shipment,
+            $this->actor($request),
+            $request->occurredAt(),
+            $request->roomTemp(),
+            $request->coldChainTemp(),
+        ));
+    }
+
+    public function deliver(DeliverShipmentRequest $request, Shipment $shipment): ShipmentResource
+    {
+        return ShipmentResource::detail($this->workflow->deliver($shipment, $this->actor($request), $request->delivery()));
     }
 
     public function fail(FailShipmentRequest $request, Shipment $shipment): ShipmentResource

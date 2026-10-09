@@ -7,6 +7,7 @@ namespace App\Services\Files;
 use App\Models\Center;
 use App\Models\File;
 use App\Models\Pharmacy;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -53,7 +54,7 @@ final class FileStorage
     /**
      * Ruta: tenants/{tenant_id}/{tabla del dueño}/{id del dueño}/{uuid}.{ext}. La extensión sale del contenido, no del nombre.
      */
-    public function store(Pharmacy|User|Center $owner, UploadedFile $upload, string $category, ?User $uploader): File
+    public function store(Pharmacy|User|Center|Shipment $owner, UploadedFile $upload, string $category, ?User $uploader): File
     {
         $directory = sprintf('tenants/%d/%s/%d', $this->context->id(), $owner->getTable(), $owner->id);
         $mime = self::detectMime($upload);
@@ -71,6 +72,40 @@ final class FileStorage
                 'original_name' => self::cleanName($upload->getClientOriginalName()),
                 'mime' => $mime,
                 'size' => (int) $upload->getSize(),
+                'uploaded_by' => $uploader?->id,
+            ]);
+        } catch (Throwable $e) {
+            $this->disk()->delete($path);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Guarda un contenido ya en memoria (la firma PNG decodificada) con la misma ruta y fila que store().
+     * La extensión y el MIME los fija quien llama, que ya ha validado el contenido.
+     */
+    public function storeContents(
+        Pharmacy|User|Center|Shipment $owner,
+        string $contents,
+        string $originalName,
+        string $mime,
+        string $extension,
+        string $category,
+        ?User $uploader,
+    ): File {
+        $path = sprintf('tenants/%d/%s/%d/%s.%s', $this->context->id(), $owner->getTable(), $owner->id, Str::uuid()->toString(), $extension);
+
+        $this->disk()->put($path, $contents);
+
+        try {
+            return $owner->files()->create([
+                'category' => $category,
+                'disk' => self::DISK,
+                'path' => $path,
+                'original_name' => self::cleanName($originalName),
+                'mime' => $mime,
+                'size' => strlen($contents),
                 'uploaded_by' => $uploader?->id,
             ]);
         } catch (Throwable $e) {

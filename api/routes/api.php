@@ -123,6 +123,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
     Route::put('/shipments/{shipment}', [ShipmentController::class, 'update'])->can('update', 'shipment');
     Route::post('/shipments/{shipment}/publish', [ShipmentActionController::class, 'publish'])->can('publish', 'shipment');
+    Route::post('/shipments/{shipment}/depart', [ShipmentActionController::class, 'depart'])->can('depart', 'shipment');
+    Route::post('/shipments/{shipment}/deliver', [ShipmentActionController::class, 'deliver'])->can('deliver', 'shipment');
     Route::post('/shipments/{shipment}/fail', [ShipmentActionController::class, 'fail'])->can('fail', 'shipment');
     Route::post('/shipments/{shipment}/return', [ShipmentActionController::class, 'registerReturn'])->can('registerReturn', 'shipment');
     Route::post('/shipments/{shipment}/cancel', [ShipmentActionController::class, 'cancel'])->can('cancel', 'shipment');
