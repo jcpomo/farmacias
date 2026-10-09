@@ -37,6 +37,11 @@ function fullTenant(array $attributes = []): Tenant
     DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
     Storage::disk('files')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
     inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $center = makeCenter($tenant, [$pharmacy]);
+    $center->technicians()->attach($owner->id);
+    inTenant($tenant, fn () => app(FileStorage::class)->store($center, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $trashed = makeCenter($tenant, [$pharmacy]);
+    inTenant($tenant, fn () => $trashed->delete());
 
     return $tenant;
 }
@@ -69,7 +74,10 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('subscriptions'))->toBe(1)
-        ->and($survivor('files'))->toBe(1)
+        ->and($survivor('files'))->toBe(2)
+        ->and($survivor('centers'))->toBe(2)
+        ->and(DB::table('center_pharmacy')->count())->toBe(2)
+        ->and(DB::table('center_user')->count())->toBe(1)
         ->and(DB::table('pharmacy_user')->count())->toBe(1)
         ->and(DB::table('password_reset_tokens')->count())->toBe(1)
         ->and(DB::table('password_set_tokens')->count())->toBe(1);
