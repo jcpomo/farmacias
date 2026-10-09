@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Auth\PasswordLinks;
+use App\Services\Centers\TechnicianAssignments;
 use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanLimits;
 use App\Support\Permissions\BaseRole;
@@ -34,17 +35,19 @@ final class UserService
         private readonly PlanLimits $limits,
         private readonly UserAssignmentRules $rules,
         private readonly PasswordLinks $passwordLinks,
+        private readonly TechnicianAssignments $technicians,
     ) {}
 
     /**
-     * Alta: email libre → plaza en el plan → reglas de asignación → crear → invitación después del commit.
+     * Alta: email libre → plaza en el plan → reglas de asignación → crear → centros → invitación después del commit.
      *
      * @param  array<string, mixed>  $data  datos validados por SaveUserRequest (email ya normalizado)
      * @param  list<int>  $pharmacyIds
+     * @param  list<int>|null  $centerIds  null: sin centros asignados
      */
-    public function create(array $data, array $pharmacyIds, User $actor): User
+    public function create(array $data, array $pharmacyIds, User $actor, ?array $centerIds = null): User
     {
-        $user = DB::transaction(function () use ($data, $pharmacyIds, $actor): User {
+        $user = DB::transaction(function () use ($data, $pharmacyIds, $actor, $centerIds): User {
             $tenant = $this->lock->acquire();
             $this->assertEmailAvailable((string) $data['email'], null, $actor);
             $this->limits->assertCanAdd($tenant, 'users');
@@ -58,6 +61,10 @@ final class UserService
             $user->assignRole($role);
             $user->pharmacies()->sync($pharmacies);
 
+            if ($centerIds !== null) {
+                $this->technicians->syncForUser($user, $centerIds, $actor);
+            }
+
             return $user;
         });
 
@@ -69,10 +76,11 @@ final class UserService
     /**
      * @param  array<string, mixed>  $data  datos validados por SaveUserRequest
      * @param  list<int>  $pharmacyIds
+     * @param  list<int>|null  $centerIds  null: los centros asignados no cambian
      */
-    public function update(User $target, array $data, array $pharmacyIds, User $actor): User
+    public function update(User $target, array $data, array $pharmacyIds, User $actor, ?array $centerIds = null): User
     {
-        return DB::transaction(function () use ($target, $data, $pharmacyIds, $actor): User {
+        return DB::transaction(function () use ($target, $data, $pharmacyIds, $actor, $centerIds): User {
             $this->lock->acquire();
             // Con el cliente bloqueado se decide sobre el estado actual, no sobre el cargado antes.
             $target->refresh();
@@ -90,6 +98,10 @@ final class UserService
             $this->saveOrRejectEmail($target);
             $target->syncRoles([$role]);
             $target->pharmacies()->sync($pharmacies);
+
+            if ($centerIds !== null) {
+                $this->technicians->syncForUser($target, $centerIds, $actor);
+            }
 
             return $target;
         });
@@ -158,6 +170,7 @@ final class UserService
             $target->tokens()->delete();
             $target->syncRoles([]);
             $target->pharmacies()->detach();
+            $target->centers()->detach();
             // Un enlace pendiente no debe servir para quien reciba este email en otra cuenta.
             DB::table('password_set_tokens')->where('email', $target->email)->delete();
             DB::table('password_reset_tokens')->where('email', $target->email)->delete();

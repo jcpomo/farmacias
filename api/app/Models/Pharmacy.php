@@ -106,6 +106,16 @@ class Pharmacy extends Model
     }
 
     /**
+     * Centros que atiende la farmacia.
+     *
+     * @return BelongsToMany<Center, $this>
+     */
+    public function centers(): BelongsToMany
+    {
+        return $this->belongsToMany(Center::class, 'center_pharmacy')->withTimestamps();
+    }
+
+    /**
      * Visibilidad (§4.5 de fase 1): con pharmacies.access_all, todas las del cliente; si no, solo las asignadas.
      *
      * @param  Builder<Pharmacy>  $query

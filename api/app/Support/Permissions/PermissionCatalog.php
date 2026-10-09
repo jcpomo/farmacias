@@ -32,6 +32,14 @@ final class PermissionCatalog
     }
 
     /**
+     * Los permisos `*_assigned_only` son restricciones («Solo asignados»): tenerlos resta alcance.
+     */
+    public static function isRestriction(string $permission): bool
+    {
+        return str_ends_with($permission, '_assigned_only');
+    }
+
+    /**
      * Catálogo para la pantalla de roles. Los permisos `*_assigned_only` son restricciones («Solo asignados»).
      *
      * @return list<array{module: string, label: string, permissions: list<array{name: string, label: string, restriction: bool}>}>
@@ -44,7 +52,7 @@ final class PermissionCatalog
             $permissions = [];
 
             foreach ($group['permissions'] as $name => $label) {
-                $permissions[] = ['name' => $name, 'label' => $label, 'restriction' => str_ends_with($name, '_assigned_only')];
+                $permissions[] = ['name' => $name, 'label' => $label, 'restriction' => self::isRestriction($name)];
             }
 
             $modules[] = ['module' => $module, 'label' => $group['label'], 'permissions' => $permissions];

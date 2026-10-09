@@ -6,10 +6,11 @@ import Link from 'next/link'
 import { es } from '@/i18n/es'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
-export type PlanLimitResource = 'pharmacies' | 'users'
+export type PlanLimitResource = 'pharmacies' | 'centers' | 'users'
 
 const REACHED: Record<PlanLimitResource, string> = {
   pharmacies: es.plan.pharmaciesReached,
+  centers: es.plan.centersReached,
   users: es.plan.usersReached,
 }
 

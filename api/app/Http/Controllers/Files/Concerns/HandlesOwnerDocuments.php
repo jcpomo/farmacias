@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Files\Concerns;
 
 use App\Http\Requests\Files\StoreFileRequest;
 use App\Http\Resources\FileResource;
+use App\Models\Center;
 use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\User;
@@ -17,7 +18,7 @@ use Illuminate\Http\JsonResponse;
  */
 trait HandlesOwnerDocuments
 {
-    protected function listDocuments(Pharmacy|User $owner): JsonResponse
+    protected function listDocuments(Pharmacy|User|Center $owner): JsonResponse
     {
         $files = $owner->files()
             ->where('category', File::CATEGORY_DOCUMENT)
@@ -29,7 +30,7 @@ trait HandlesOwnerDocuments
         return response()->json(['data' => FileResource::collection($files)->resolve()]);
     }
 
-    protected function storeDocument(StoreFileRequest $request, Pharmacy|User $owner, FileStorage $storage): JsonResponse
+    protected function storeDocument(StoreFileRequest $request, Pharmacy|User|Center $owner, FileStorage $storage): JsonResponse
     {
         $uploader = $request->user();
         assert($uploader instanceof User);

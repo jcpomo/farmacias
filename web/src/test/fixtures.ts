@@ -1,4 +1,13 @@
-import type { Pharmacy, SessionData, TenantUser } from '@/lib/api/types'
+import type {
+  Center,
+  CenterInvitationWithUrl,
+  CenterListItem,
+  CenterOptions,
+  OptionItem,
+  Pharmacy,
+  SessionData,
+  TenantUser,
+} from '@/lib/api/types'
 
 export function makeAccount(overrides: Partial<SessionData> = {}): SessionData {
   return {
@@ -12,6 +21,7 @@ export function makeAccount(overrides: Partial<SessionData> = {}): SessionData {
       trial_ends_at: null,
       purge_scheduled_at: null,
       limits: { pharmacies: 2, centers: 0, users: 5 },
+      usage: { pharmacies: 1, centers: 0, users: 1 },
     },
     ...overrides,
   }
@@ -85,6 +95,342 @@ export function makeUser(overrides: Partial<TenantUser> = {}): TenantUser {
     avatar_url: null,
     has_password: true,
     created_at: '2026-10-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function makeCenter(overrides: Partial<Center> = {}): Center {
+  return {
+    id: 5,
+    nombre_centro: 'Residencia Los Olivos',
+    status: 'active',
+    direccion: 'Calle Mayor 10',
+    ciudad: 'Valencia',
+    provincia: 'Valencia',
+    zip: '46001',
+    pais: 'España',
+    tipos_centro: ['residencia'],
+    gestion: 'privada',
+    titularidad: 'privada',
+    plazas_autorizadas: 50,
+    media_ocupacion: 45,
+    plazas_ocupadas: 40,
+    actividad_sanitaria: true,
+    deposito_medicamentos: true,
+    servicio_farmacia: false,
+    tipologia: ['mayores_autonomos'],
+    tipologia_especificar: null,
+    numero_plantas: 1,
+    camas_por_planta: { planta_baja: 20, planta_1: 30 },
+    numero_comedores: 1,
+    ubicacion_comedores: ['planta_baja'],
+    director: { nombre: 'Marta Ruiz', telefono: '960000001', email: 'direccion@olivos.es' },
+    supervisor: { nombre: 'Pedro Gil', telefono: '960000002', email: 'supervision@olivos.es' },
+    miembros_equipo_profesional: ['medico'],
+    cantidad_medicos: 1,
+    medicos: [{ nombre: 'Dra. Sanz', telefono: null, email: null }],
+    cantidad_enfermeros: null,
+    enfermeros: [],
+    cantidad_fisioterapeutas: null,
+    fisioterapeutas: [],
+    cantidad_terapeutas: null,
+    terapeutas: [],
+    cantidad_trabajadores_sociales: null,
+    trabajadores_sociales: [],
+    cantidad_dietistas: null,
+    dietistas: [],
+    cantidad_otros: null,
+    otros: [],
+    otros_profesionales_descripcion: null,
+    miembros_equipo: ['medico', 'farmaceutico'],
+    otros_miembros: null,
+    periodicidad_reuniones: 'semanal',
+    periodicidad_otras: null,
+    dias_semana: ['lunes'],
+    horario: { lunes: { inicio: '09:00', fin: '14:00' } },
+    sistema_informatico_recetas: true,
+    recetas_centro_salud: false,
+    nombre_centro_salud: null,
+    nivel_coordinacion: 'bueno',
+    tiene_espacio_farmacia: true,
+    ubicacion_farmacia: ['planta_baja'],
+    superficie_farmacia: 12,
+    acceso_sanitario: true,
+    senalizado: false,
+    nevera: true,
+    estanterias: true,
+    armario_estupefacientes: true,
+    libro_estupefacientes: true,
+    termometro_ambiente: true,
+    termometro_nevera: true,
+    mesa_preparacion: true,
+    ordenador: true,
+    carros_medicacion: false,
+    custodia: ['farmacia'],
+    sistema_distribucion: ['blisters_sellados'],
+    otro_almacen: false,
+    donde_otro_almacen: null,
+    periodicidad_solicitud: 'semanal',
+    cada_cuantos_dias: null,
+    urgencia_medicacion: true,
+    nombre_responsable_pedidos: 'Lucía Martín',
+    cargo_responsable_pedidos: 'Enfermera jefe',
+    facturacion_prestacion: 'a_los_usuarios',
+    solicitud_oficina: 'correo_electronico',
+    especificar_solicitud: null,
+    entrega_medicamentos: 'diaria',
+    cuantos_dias_entrega: null,
+    control_medicacion: ['revisa_conforma'],
+    especificar_control_medicacion: null,
+    almacenamiento: 'paciente_alfabetico',
+    descripcion_almacenamiento: null,
+    distribucion_descripcion: null,
+    distribucion_sistema_correcto: true,
+    medicamentos_identificados: true,
+    medicacion_prepara: 'semanal',
+    dias_especificar: ['lunes'],
+    quien_prepara: 'enfermeria',
+    revision_medicacion: 'persona_distinta',
+    sistemas_liquidas: false,
+    admin_realiza: ['enfermeria'],
+    registro_admin: true,
+    especificar_registro_admin: 'paciente_toma',
+    especificar_registro_admin_valor: null,
+    info_registro_admin: ['persona', 'fecha'],
+    auto_admin: false,
+    especificar_auto_admin: null,
+    especificar_auto_admin_valor: null,
+    destruccion_medicacion: 'devuelve_farmacia',
+    procedimiento: 'archiva_documentacion',
+    tiempo_meses: null,
+    doc_archivo: ['obtencion'],
+    consentimiento: false,
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    technicians: [{ id: 3, name: 'Eva Torres', email: 'eva@farmacia.com', removable: true }],
+    avatar_url: null,
+    latitude: null,
+    longitude: null,
+    consent_at: null,
+    created_at: '2026-10-01T10:00:00Z',
+    updated_at: '2026-10-01T10:00:00Z',
+    deleted_at: null,
+    can: { update: true, delete: true, manage_documents: true, download_report: true },
+    ...overrides,
+  }
+}
+
+export function makeCenterListItem(overrides: Partial<CenterListItem> = {}): CenterListItem {
+  return {
+    id: 5,
+    nombre_centro: 'Residencia Los Olivos',
+    ciudad: 'Valencia',
+    provincia: 'Valencia',
+    status: 'active',
+    plazas_autorizadas: 50,
+    plazas_ocupadas: 40,
+    avatar_url: null,
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    deleted_at: null,
+    ...overrides,
+  }
+}
+
+const list = (...pairs: [string, string][]): OptionItem[] => pairs.map(([value, label]) => ({ value, label }))
+
+const DIAS: [string, string][] = [
+  ['lunes', 'Lunes'],
+  ['martes', 'Martes'],
+  ['miercoles', 'Miércoles'],
+  ['jueves', 'Jueves'],
+  ['viernes', 'Viernes'],
+  ['sabado', 'Sábado'],
+  ['domingo', 'Domingo'],
+]
+
+/** El catálogo de `GET /centers/options` tal como lo define el anexo. */
+export function makeCenterOptions(): CenterOptions {
+  return {
+    estados_centro: list(['active', 'Activo'], ['pending', 'Pendiente'], ['inactive', 'Inactivo']),
+    tipos_centro: list(
+      ['residencia', 'Residencia'],
+      ['centro_dia', 'Centro de Día'],
+      ['centro_sociosanitario', 'Centro Sociosanitario']
+    ),
+    publica_privada: list(['publica', 'Pública'], ['privada', 'Privada']),
+    tipologias: list(
+      ['mayores_autonomos', 'Personas mayores autónomas'],
+      ['mayores_diversidad_funcional', 'Personas mayores con diversidad funcional'],
+      ['dano_cerebral_adquirido', 'Personas con daño cerebral adquirido'],
+      ['menores_65_diversidad_funcional', 'Personas menores de 65 con diversidad funcional intelectual o DCA'],
+      ['otros', 'Otros']
+    ),
+    plantas: list(
+      ['planta_baja', 'Planta Baja'],
+      ...Array.from({ length: 10 }, (_, index): [string, string] => [`planta_${index + 1}`, `Planta ${index + 1}`])
+    ),
+    profesiones_centro: list(
+      ['medico', 'Médico'],
+      ['enfermero', 'Enfermero'],
+      ['fisioterapeuta', 'Fisioterapeuta'],
+      ['terapeuta_ocupacional', 'Terapeuta Ocupacional'],
+      ['trabajador_social', 'Trabajador/a Social'],
+      ['dietista', 'Dietista'],
+      ['otros', 'Otros']
+    ),
+    miembros_equipo_interdisciplinar: list(
+      ['medico', 'Médico'],
+      ['farmaceutico', 'Farmacéutico'],
+      ['enfermero', 'Enfermero'],
+      ['psicologo', 'Psicólogo'],
+      ['trabajador_social', 'Trabajador social'],
+      ['dietista', 'Dietista'],
+      ['auxiliar_enfermeria', 'Auxiliar de enfermería'],
+      ['fisioterapeuta', 'Fisioterapeuta'],
+      ['otros', 'Otros']
+    ),
+    periodicidades_reunion: list(
+      ['semanal', 'Semanal'],
+      ['quincenal', 'Quincenal'],
+      ['mensual', 'Mensual'],
+      ['otras', 'Otras']
+    ),
+    dias_laborables: list(...DIAS.slice(0, 5)),
+    dias_semana: list(...DIAS),
+    niveles_coordinacion: list(
+      ['muy_bueno', 'Muy Bueno'],
+      ['bueno', 'Bueno'],
+      ['regular', 'Regular'],
+      ['malo', 'Malo']
+    ),
+    lugares_custodia: list(
+      ['farmacia', 'Farmacia'],
+      ['enfermeria', 'Enfermería'],
+      ['comedor', 'Comedor'],
+      ['en_planta', 'En planta'],
+      ['otros', 'Otros']
+    ),
+    sistemas_distribucion: list(
+      ['dosis_unitarias_24h', 'Dosis Unitarias c/24 horas'],
+      ['dosis_unitarias_semanal', 'Dosis Unitarias semanal'],
+      ['blisters_sellados', 'Blisters de medicación sellados (sistema Venalink)'],
+      ['estuches', 'Estuches de medicación'],
+      ['bandejas', 'Bandejas de medicación']
+    ),
+    periodicidades_solicitud: list(
+      ['varias_veces_dia', 'Varias veces al día'],
+      ['diaria', 'Diaria'],
+      ['semanal', 'Semanal'],
+      ['cada_cierta_cantidad_dias', 'Cada cierta cantidad de días']
+    ),
+    facturaciones_prestacion: list(
+      ['al_centro', 'Se facturan como tal al centro'],
+      ['a_los_usuarios', 'Se facturan como tal a los usuarios']
+    ),
+    medios_solicitud: list(
+      ['telefono', 'Se realiza por teléfono'],
+      ['correo_electronico', 'Correo electrónico'],
+      ['sistema_informatico', 'Sistema informático'],
+      ['otros_medios', 'Otros medios']
+    ),
+    frecuencias_entrega: list(
+      ['varias_veces_dia', 'Varias veces al día'],
+      ['diaria', 'Diaria'],
+      ['semanal', 'Semanal'],
+      ['varios_dias_semana', 'Varios días a la semana']
+    ),
+    controles_medicacion: list(
+      ['revisa_conforma', 'El centro revisa y conforma la medicación recibida'],
+      [
+        'responsable_asignado',
+        'Existe un responsable asignado a la función de revisión y validación de la medicación recibida',
+      ],
+      ['registra_incidencias', 'Se registran por escrito las incidencias en el proceso de obtención de medicamentos'],
+      ['sistema_archivo', 'Existe un sistema de archivo de pedidos emitidos y recibidos con la oficina de farmacia'],
+      ['otros_medios', 'Otros medios']
+    ),
+    criterios_almacenamiento: list(
+      ['especialidades_alfabetico', 'Especialidades farmacéuticas, orden alfabético'],
+      [
+        'paciente_alfabetico',
+        'Paciente, por orden alfabético y especialidades farmacéuticas (cajas individuales por paciente)',
+      ],
+      ['otro', 'Otro']
+    ),
+    frecuencias_preparacion: list(
+      ['varias_veces_dia', 'Varias veces al día'],
+      ['diaria', 'Diaria'],
+      ['semanal', 'Semanal'],
+      ['varias_veces_semana', 'Varias veces a la semana']
+    ),
+    preparadores_medicacion: list(
+      ['enfermeria', 'Enfermería'],
+      ['auxiliar_enfermeria', 'Auxiliar de enfermería'],
+      ['tecnico_farmacia', 'Técnico en farmacia']
+    ),
+    revisiones_medicacion: list(
+      [
+        'persona_distinta',
+        'La medicación se revisa previamente a la distribución por una persona distinta a la que la prepara',
+      ],
+      ['misma_persona', 'La medicación se revisa previamente a la distribución por la misma persona que la prepara'],
+      ['no_se_revisa', 'No se revisa la medicación preparada']
+    ),
+    administradores_medicacion: list(['enfermeria', 'Enfermería'], ['auxiliar_enfermeria', 'Auxiliar de enfermería']),
+    tipos_registro_admin: list(
+      ['paciente_toma_medicamento', 'El registro es por paciente, toma y medicamento'],
+      ['paciente_toma', 'El registro es por paciente y toma'],
+      ['general_por_toma', 'El registro es general por toma'],
+      ['otros', 'Otros']
+    ),
+    info_registro_admin: list(
+      ['persona', 'Persona que la ha realizado'],
+      ['fecha', 'Fecha'],
+      ['hora', 'Hora de la administración'],
+      ['dosis_no_administradas', 'Dosis no administradas'],
+      ['dosis_no_administradas_causa', 'Dosis no administradas especificando causa o razón']
+    ),
+    tipos_auto_admin: list(
+      ['registro', 'Existe un registro de pacientes en esta situación'],
+      ['dispositivo', 'La medicación se prepara en algún dispositivo especial de dosis unitarias'],
+      ['orden', 'El médico indica en la orden esta situación'],
+      ['otro', 'Otro']
+    ),
+    destinos_caducada: list(
+      ['devuelve_farmacia', 'Se devuelve a la oficina de farmacia'],
+      ['tira_directamente', 'Se tira directamente'],
+      ['procedimientos_destruccion', 'Existen procedimientos para la destrucción de medicamentos caducados'],
+      [
+        'empresa_especializada',
+        'El centro tiene contratada con empresa especializada la recogida de residuos sanitarios y medicación caducada',
+      ]
+    ),
+    procedimientos_archivo: list(
+      ['no_se_archivan', 'No se archivan los registros generados en los procedimientos en relación al medicamento'],
+      ['archivan_ordenes_meses', 'Se archivan las órdenes médicas durante cierta cantidad de meses'],
+      ['archiva_documentacion', 'Se archiva la documentación generada en los procedimientos de:']
+    ),
+    documentacion_archivo: list(
+      ['obtencion', 'Obtención (hojas de pedido, incidencias, ...)'],
+      ['almacenamiento', 'Almacenamiento (gestión de stocks)'],
+      ['distribucion', 'Distribución (hojas de elaboración de dosis unitarias, hojas de revisión)'],
+      ['administracion', 'Administración (hojas de registro de la administración)']
+    ),
+  }
+}
+
+export function makeCenterInvitation(overrides: Partial<CenterInvitationWithUrl> = {}): CenterInvitationWithUrl {
+  return {
+    id: 3,
+    status: 'pending',
+    email: 'direccion@resi.es',
+    pharmacies: [{ id: 10, name: 'Farmacia Centro' }],
+    expires_at: '2026-10-23T10:00:00+00:00',
+    used_at: null,
+    revoked_at: null,
+    created_at: '2026-10-09T10:00:00+00:00',
+    created_by: { id: 1, name: 'Ana López' },
+    center: null,
+    url: `http://localhost:3000/invitacion-centro/${'a'.repeat(64)}`,
     ...overrides,
   }
 }

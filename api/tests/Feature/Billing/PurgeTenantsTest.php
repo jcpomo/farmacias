@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
 use App\Exceptions\TenantHasLiveSubscription;
+use App\Models\CenterInvitation;
 use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
@@ -37,6 +38,16 @@ function fullTenant(array $attributes = []): Tenant
     DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
     Storage::disk('files')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
     inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $center = makeCenter($tenant, [$pharmacy]);
+    $center->technicians()->attach($owner->id);
+
+    inTenant($tenant, function () use ($pharmacy, $owner, $center): void {
+        $invitation = CenterInvitation::factory()->used()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id, 'center_id' => $center->id]);
+        $center->forceFill(['center_invitation_id' => $invitation->id])->save();
+    });
+    inTenant($tenant, fn () => app(FileStorage::class)->store($center, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $trashed = makeCenter($tenant, [$pharmacy]);
+    inTenant($tenant, fn () => $trashed->delete());
 
     return $tenant;
 }
@@ -66,10 +77,14 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
     }
     $survivor = fn (string $table, string $column = 'tenant_id') => DB::table($table)->where($column, $other->id)->count();
     expect($survivor('pharmacies'))->toBe(1)
+        ->and($survivor('center_invitations'))->toBe(1)
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('subscriptions'))->toBe(1)
-        ->and($survivor('files'))->toBe(1)
+        ->and($survivor('files'))->toBe(2)
+        ->and($survivor('centers'))->toBe(2)
+        ->and(DB::table('center_pharmacy')->count())->toBe(2)
+        ->and(DB::table('center_user')->count())->toBe(1)
         ->and(DB::table('pharmacy_user')->count())->toBe(1)
         ->and(DB::table('password_reset_tokens')->count())->toBe(1)
         ->and(DB::table('password_set_tokens')->count())->toBe(1);

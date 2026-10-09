@@ -18,6 +18,7 @@ const role: Role = {
   protected: false,
   users_count: 0,
   assignable: true,
+  centers_assigned_only: false,
   permissions: [],
 }
 

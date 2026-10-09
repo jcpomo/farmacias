@@ -44,6 +44,7 @@ const pharmacist: Role = {
   protected: false,
   users_count: 3,
   assignable: true,
+  centers_assigned_only: false,
   permissions: ['pharmacies.view'],
 }
 const submit = () => userEvent.click(screen.getByRole('button', { name: es.common.save }))
@@ -63,6 +64,7 @@ describe('RoleForm', () => {
           protected: true,
           users_count: 1,
           assignable: true,
+          centers_assigned_only: false,
           permissions: ['pharmacies.view', 'pharmacies.create'],
         }}
       />

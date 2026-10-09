@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Pharmacies;
 
 use App\Exceptions\ApiException;
+use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\User;
 use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanLimits;
 use App\Support\Tenancy\TenantLock;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class PharmacyService
@@ -57,8 +59,33 @@ final class PharmacyService
                 throw new ApiException(ErrorCode::LastPharmacy, 'No se puede eliminar la única farmacia de la cuenta.', 422);
             }
 
+            $this->assertNotExclusiveForCenters($pharmacy);
+
             $pharmacy->users()->detach();
+            // También de los centros en la papelera: al restaurarlos, si no les queda farmacia, se pide otra.
+            $pharmacy->centers()->detach();
             $pharmacy->delete();
         });
+    }
+
+    /**
+     * Todo centro no borrado debe conservar al menos una farmacia viva (hito 4, §2).
+     */
+    private function assertNotExclusiveForCenters(Pharmacy $pharmacy): void
+    {
+        $exclusive = Center::query()
+            ->whereHas('pharmacies', fn (Builder $q) => $q->whereKey($pharmacy->id))
+            ->whereDoesntHave('pharmacies', fn (Builder $q) => $q->whereKeyNot($pharmacy->id))
+            ->count();
+
+        if ($exclusive === 0) {
+            return;
+        }
+
+        $message = $exclusive === 1
+            ? 'Esta farmacia atiende en exclusiva a 1 centro. Asígnale otra farmacia o bórralo antes.'
+            : "Esta farmacia atiende en exclusiva a {$exclusive} centros. Asígnales otra farmacia o bórralos antes.";
+
+        throw new ApiException(ErrorCode::ResourceInUse, $message, 409);
     }
 }

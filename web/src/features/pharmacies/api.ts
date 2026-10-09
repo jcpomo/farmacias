@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { centerKeys } from '@/features/centers/api'
 import { toListQuery, type ListParams } from '@/lib/api/list'
 import type { Paginated, Pharmacy, PharmacyPayload } from '@/lib/api/types'
 import { useApi } from '@/lib/api/useApi'
@@ -41,7 +42,11 @@ export function useCreatePharmacy() {
   return useMutation({
     mutationFn: async (payload: PharmacyPayload) =>
       (await api.post<{ data: Pharmacy }>('/pharmacies', payload)).data.data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: pharmacyKeys.lists }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: centerKeys.all })
+
+      return queryClient.invalidateQueries({ queryKey: pharmacyKeys.lists })
+    },
   })
 }
 
@@ -55,6 +60,8 @@ export function useUpdatePharmacy(id: number) {
     onSuccess: pharmacy => {
       queryClient.setQueryData(pharmacyKeys.detail(id), pharmacy)
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.lists })
+      // Los centros muestran los nombres de sus farmacias.
+      void queryClient.invalidateQueries({ queryKey: centerKeys.all })
     },
   })
 }
@@ -70,6 +77,7 @@ export function useDeletePharmacy(id: number) {
     onSuccess: () => {
       // No se elimina la query de la ficha: seguiría montada y volvería a pedir una farmacia que ya no existe.
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.lists })
+      void queryClient.invalidateQueries({ queryKey: centerKeys.all })
     },
   })
 }

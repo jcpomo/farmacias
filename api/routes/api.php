@@ -7,9 +7,18 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
+use App\Http\Controllers\Centers\CenterAvatarController;
+use App\Http\Controllers\Centers\CenterController;
+use App\Http\Controllers\Centers\CenterInvitationController;
+use App\Http\Controllers\Centers\CenterLocationController;
+use App\Http\Controllers\Centers\CenterOptionsController;
+use App\Http\Controllers\Centers\CenterReportController;
+use App\Http\Controllers\Centers\CenterTechnicianController;
+use App\Http\Controllers\Files\CenterFileController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
+use App\Http\Controllers\GeocodeController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
@@ -18,9 +27,13 @@ use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\PricingController;
+use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\ResolveCenterInvitation;
+use App\Models\Center;
+use App\Models\CenterInvitation;
 use App\Models\Pharmacy;
 use App\Models\Role;
 use App\Models\User;
@@ -55,6 +68,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
 
     Route::get('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'index'])->can('view', 'pharmacy');
     Route::post('/pharmacies/{pharmacy}/files', [PharmacyFileController::class, 'store'])->can('update', 'pharmacy');
+    Route::get('/pharmacies/{pharmacy}/centers', [CenterController::class, 'forPharmacy'])
+        ->can('view', 'pharmacy')
+        ->can('viewAny', Center::class);
     Route::get('/files/{file}/url', [FileController::class, 'url'])->can('view', 'file');
     Route::delete('/files/{file}', [FileController::class, 'destroy'])->can('delete', 'file');
 
@@ -74,6 +90,29 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::put('/roles/{role}', [RoleController::class, 'update'])->can('update', 'role');
     Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->can('delete', 'role');
     Route::get('/permissions', PermissionController::class)->can('roles.manage');
+
+    Route::get('/centers', [CenterController::class, 'index'])->can('viewAny', Center::class);
+    Route::get('/centers/options', CenterOptionsController::class)->can('viewAny', Center::class);
+    Route::post('/centers', [CenterController::class, 'store'])->can('create', Center::class);
+    Route::get('/centers/{center}', [CenterController::class, 'show'])->can('view', 'center');
+    Route::put('/centers/{center}/steps/{step}', [CenterController::class, 'updateStep'])->where('step', '[1-7]')->can('update', 'center');
+    Route::delete('/centers/{center}', [CenterController::class, 'destroy'])->can('delete', 'center');
+    Route::put('/centers/{center}/technicians', [CenterTechnicianController::class, 'update'])->can('update', 'center');
+    Route::get('/centers/{center}/files', [CenterFileController::class, 'index'])->can('view', 'center');
+    Route::post('/centers/{center}/files', [CenterFileController::class, 'store'])->can('manageDocuments', 'center');
+    Route::post('/centers/{center}/avatar', [CenterAvatarController::class, 'store'])->can('update', 'center');
+    Route::delete('/centers/{center}/avatar', [CenterAvatarController::class, 'destroy'])->can('update', 'center');
+    Route::put('/centers/{center}/location', [CenterLocationController::class, 'update'])->can('update', 'center');
+    Route::get('/centers/{center}/report', CenterReportController::class)->can('downloadReport', 'center');
+    Route::get('/geocode', GeocodeController::class)->middleware('throttle:30,1')->can('centers.update');
+    Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');
+    Route::get('/center-invitations', [CenterInvitationController::class, 'index'])->can('viewAny', CenterInvitation::class);
+    Route::post('/center-invitations', [CenterInvitationController::class, 'store'])
+        ->can('create', CenterInvitation::class)->middleware('throttle:center-invitations-create');
+    Route::delete('/center-invitations/{centerInvitation}', [CenterInvitationController::class, 'destroy'])
+        ->can('delete', 'centerInvitation');
+    Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
+        ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
@@ -88,6 +127,14 @@ Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook']
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
 Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
 Route::post('/public/signup', [SignupController::class, 'store'])->middleware('throttle:signup');
+
+Route::middleware(['throttle:center-invitation', ResolveCenterInvitation::class])
+    ->prefix('public/center-invitations')
+    ->controller(PublicCenterInvitationController::class)
+    ->group(function (): void {
+        Route::get('/{token}', 'show')->where('token', '[A-Za-z0-9]{64}');
+        Route::post('/{token}', 'store')->where('token', '[A-Za-z0-9]{64}');
+    });
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);

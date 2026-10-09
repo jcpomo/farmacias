@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Users;
 
+use App\Models\Center;
 use App\Models\Pharmacy;
+use App\Models\User;
 use App\Rules\TenantExists;
+use App\Rules\VisibleTo;
 use App\Support\Permissions\PermissionCatalog;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Foundation\Http\FormRequest;
@@ -39,7 +42,7 @@ class SaveUserRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
@@ -59,6 +62,17 @@ class SaveUserRequest extends FormRequest
             'pharmacy_ids' => ['present', 'array'],
             'pharmacy_ids.*' => ['integer', 'distinct', new TenantExists(Pharmacy::class)],
         ];
+
+        $actor = $this->user();
+
+        // Centros asignados como técnico: si se envía, sustituye la lista (los que quien edita no ve se conservan).
+        // Sin centers.view se ignora (ni se valida ni cambia nada).
+        if ($actor instanceof User && $actor->checkPermissionTo('centers.view')) {
+            $rules['center_ids'] = ['sometimes', 'list'];
+            $rules['center_ids.*'] = ['bail', 'integer', 'distinct', new TenantExists(Center::class), new VisibleTo(Center::class, $actor)];
+        }
+
+        return $rules;
     }
 
     /**
@@ -75,5 +89,25 @@ class SaveUserRequest extends FormRequest
     public function pharmacyIds(): array
     {
         return array_values(array_map('intval', (array) $this->validated('pharmacy_ids', [])));
+    }
+
+    /**
+     * Centros asignados (center_user). null si no se envían o si quien edita no tiene centers.view: no cambian.
+     *
+     * @return list<int>|null
+     */
+    public function centerIds(): ?array
+    {
+        $actor = $this->user();
+
+        if (! $actor instanceof User || ! $actor->checkPermissionTo('centers.view')) {
+            return null;
+        }
+
+        $validated = $this->validated();
+
+        return array_key_exists('center_ids', $validated)
+            ? array_values(array_map('intval', (array) $validated['center_ids']))
+            : null;
     }
 }

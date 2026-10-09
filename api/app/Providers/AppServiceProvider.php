@@ -3,10 +3,14 @@
 namespace App\Providers;
 
 use App\Contracts\BillingGateway;
+use App\Contracts\Geocoder;
+use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Billing\StripeBillingGateway;
+use App\Services\Geocoding\NominatimGeocoder;
+use App\Services\Purge\CentersPurger;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\FilesPurger;
 use App\Services\Purge\TenantPurger;
@@ -14,6 +18,7 @@ use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -30,9 +35,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class);
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
+        $this->app->bind(Geocoder::class, NominatimGeocoder::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
-        $this->app->tag([FilesPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
+        $this->app->tag([FilesPurger::class, CentersPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')
             ->giveTagged('gesfar.purgers');
@@ -46,6 +52,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Los textos de usuario interpolados en emails (nombres, mensajes) no pueden formar enlaces markdown.
+        Markdown::withSecuredEncoding();
+
         // Política única de contraseña: alta, recuperación y cambio desde el perfil.
         PasswordRule::defaults(fn () => PasswordRule::min(8)->letters()->numbers());
 
@@ -57,10 +66,48 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(3)->by('signup-min|'.$request->ip()),
             Limit::perHour(10)->by('signup-hour|'.$request->ip()),
         ]);
+        // Invitaciones a centros: 20 por hora y cliente entre altas y reenvíos (spec del hito 4, §3.5).
+        // Sin centers.create la petición acaba en 403: no consume el cupo compartido del cliente.
+        RateLimiter::for('center-invitations-create', fn (Request $request) => self::canCreateCenters($request)
+            ? Limit::perHour(20)->by('center-invitations-create|'.self::tenantKey($request))
+            : Limit::none());
+        RateLimiter::for('center-invitation', fn (Request $request) => Limit::perMinute(30)->by('center-invitation|'.$request->ip()));
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
         PlanUsage::registerCounter('users', fn (): int => User::query()->inCurrentTenant()->where('active', true)->count());
+        // Plazas de «centros»: solo los centros activos no borrados (hito 4, §2).
+        PlanUsage::registerCounter('centers', fn (): int => Center::query()->where('status', Center::STATUS_ACTIVE)->count());
+    }
+
+    /**
+     * El limitador corre antes que ResolveTenant: se fija el equipo de permisos de forma transitoria y se descartan
+     * las relaciones cargadas para no dejar en el usuario roles de un equipo equivocado.
+     */
+    private static function canCreateCenters(Request $request): bool
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User || $user->tenant_id === null) {
+            return false;
+        }
+
+        $previous = getPermissionsTeamId();
+        setPermissionsTeamId($user->tenant_id);
+
+        try {
+            return $user->checkPermissionTo('centers.create');
+        } finally {
+            setPermissionsTeamId($previous);
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+        }
+    }
+
+    private static function tenantKey(Request $request): string
+    {
+        $user = $request->user();
+
+        return $user instanceof User && $user->tenant_id !== null ? 'tenant:'.$user->tenant_id : 'ip:'.$request->ip();
     }
 
     private static function loginKey(mixed $email): string

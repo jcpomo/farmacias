@@ -2,15 +2,17 @@
 
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import EditOutlined from '@mui/icons-material/EditOutlined'
-import { Button, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/material'
+import { Alert, Button, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/material'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useSnackbar } from 'notistack'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 
 import { ConfirmDialog } from '@/components/feedback/ConfirmDialog'
 import { LoadError } from '@/components/feedback/LoadError'
+import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
+import { PharmacyCentersTable } from '@/features/centers/PharmacyCentersTable'
 import { FileList } from '@/features/files/FileList'
 import { UsersTable } from '@/features/users/UsersTable'
 import { es } from '@/i18n/es'
@@ -22,26 +24,7 @@ import { PharmacySummary } from './PharmacySummary'
 
 const t = es.pharmacies
 
-type PharmacyTab = 'summary' | 'users' | 'documents'
-
-const tabProps = (value: PharmacyTab) => ({
-  id: `pharmacy-tab-${value}`,
-  'aria-controls': `pharmacy-tabpanel-${value}`,
-})
-
-/** Todos los paneles existen (para que `aria-controls` apunte a algo), pero solo el activo monta su contenido. */
-function TabPanel({ value, current, children }: { value: PharmacyTab; current: PharmacyTab; children: ReactNode }) {
-  return (
-    <div
-      role="tabpanel"
-      id={`pharmacy-tabpanel-${value}`}
-      aria-labelledby={`pharmacy-tab-${value}`}
-      hidden={value !== current}
-    >
-      {value === current && children}
-    </div>
-  )
-}
+type PharmacyTab = 'summary' | 'users' | 'centers' | 'documents'
 
 export function PharmacyDetail({ id }: { id: number }) {
   const router = useRouter()
@@ -53,19 +36,25 @@ export function PharmacyDetail({ id }: { id: number }) {
   const remove = useDeletePharmacy(id)
   const [tab, setTab] = useState<PharmacyTab>('summary')
   const [confirming, setConfirming] = useState(false)
+  const [inUse, setInUse] = useState<string | null>(null)
 
   if (isPending) return <CircularProgress />
   if (error || !pharmacy) return <LoadError error={error} onRetry={refetch} />
 
   const onDelete = async () => {
     try {
+      setInUse(null)
       await remove.mutateAsync()
       setDeleted(true)
       router.push('/farmacias')
       void update()
       enqueueSnackbar(t.deleted, { variant: 'success' })
     } catch (e) {
-      enqueueSnackbar(toApiError(e).message, { variant: 'error' })
+      const apiError = toApiError(e)
+
+      // 409 RESOURCE_IN_USE: atiende en exclusiva algún centro. El mensaje de la API dice cuántos y qué hacer.
+      if (apiError.status === 409) setInUse(apiError.message)
+      else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(false)
     }
@@ -93,25 +82,36 @@ export function PharmacyDetail({ id }: { id: number }) {
           )}
         </Stack>
       </Stack>
+      {inUse && (
+        <Alert severity="error" onClose={() => setInUse(null)}>
+          {inUse}
+        </Alert>
+      )}
       <Tabs
         value={tab}
         onChange={(_, value: PharmacyTab) => setTab(value)}
         variant="scrollable"
         allowScrollButtonsMobile
       >
-        <Tab value="summary" label={t.tabs.summary} {...tabProps('summary')} />
-        {can('users.view') && <Tab value="users" label={t.tabs.users} {...tabProps('users')} />}
-        <Tab value="documents" label={t.tabs.documents} {...tabProps('documents')} />
+        <Tab value="summary" label={t.tabs.summary} {...tabProps('pharmacy', 'summary')} />
+        {can('users.view') && <Tab value="users" label={t.tabs.users} {...tabProps('pharmacy', 'users')} />}
+        {can('centers.view') && <Tab value="centers" label={t.tabs.centers} {...tabProps('pharmacy', 'centers')} />}
+        <Tab value="documents" label={t.tabs.documents} {...tabProps('pharmacy', 'documents')} />
       </Tabs>
-      <TabPanel value="summary" current={tab}>
+      <TabPanel idPrefix="pharmacy" value="summary" current={tab}>
         <PharmacySummary pharmacy={pharmacy} />
       </TabPanel>
       {can('users.view') && (
-        <TabPanel value="users" current={tab}>
+        <TabPanel idPrefix="pharmacy" value="users" current={tab}>
           <UsersTable pharmacyId={id} />
         </TabPanel>
       )}
-      <TabPanel value="documents" current={tab}>
+      {can('centers.view') && (
+        <TabPanel idPrefix="pharmacy" value="centers" current={tab}>
+          <PharmacyCentersTable pharmacyId={id} />
+        </TabPanel>
+      )}
+      <TabPanel idPrefix="pharmacy" value="documents" current={tab}>
         <FileList
           endpoint={`/pharmacies/${id}/files`}
           canUpload={can('pharmacies.update')}

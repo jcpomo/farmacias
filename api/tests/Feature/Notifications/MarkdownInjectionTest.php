@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\DemoRequest;
+use App\Models\User;
+use App\Notifications\Centers\CenterInvitationCompletedMail;
+use App\Notifications\Centers\CenterInvitationMail;
+use App\Notifications\DemoRequestReceived;
+use App\Notifications\SetPasswordNotification;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Notifications\Messages\MailMessage;
+
+const EVIL_LINK = '[Verifica tu cuenta](https://evil.example)';
+
+function renderedHtml(MailMessage $message): string
+{
+    return (string) $message->render();
+}
+
+it('no convierte en enlace el texto con markdown de la invitación a un centro', function () {
+    $mail = new CenterInvitationMail(1, EVIL_LINK, 'https://gesfar.test/invitacion-centro/abc', now()->addDays(7));
+
+    $html = renderedHtml($mail->toMail(new stdClass));
+
+    expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
+});
+
+it('no convierte en enlace el nombre del centro en el aviso de ficha completada', function () {
+    $user = new User(['name' => 'Ana']);
+    $html = renderedHtml((new CenterInvitationCompletedMail(5, EVIL_LINK))->toMail($user));
+
+    expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
+});
+
+it('no convierte en enlace el texto de la solicitud de demo', function () {
+    $demo = new DemoRequest([
+        'pharmacy_name' => 'Farmacia', 'contact_name' => EVIL_LINK, 'email' => 'a@b.es',
+        'phone' => '600000000', 'message' => EVIL_LINK,
+    ]);
+
+    $html = renderedHtml((new DemoRequestReceived($demo))->toMail(new stdClass));
+
+    expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
+});
+
+it('las notificaciones con enlaces vivos se cifran en la cola', function () {
+    expect(new CenterInvitationMail(1, 'X', 'https://x.test/t', now()))->toBeInstanceOf(ShouldBeEncrypted::class)
+        ->and(new SetPasswordNotification('tok'))->toBeInstanceOf(ShouldBeEncrypted::class);
+});

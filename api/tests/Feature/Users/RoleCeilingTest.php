@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Permissions\BaseRole;
+use App\Support\Permissions\RoleCeiling;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
 
@@ -134,4 +135,16 @@ it('GET /roles marca como asignables solo los roles que quien pide puede asignar
 
     Sanctum::actingAs($s['owner']);
     expect(array_unique(array_values($assignable())))->toBe([true]);
+});
+
+it('las restricciones (*_assigned_only) no cuentan para el techo de privilegios', function () {
+    $s = ceilingScenario();
+    $restricted = inTenant($s['tenant'], function () use ($s): Role {
+        $role = Role::query()->create(['name' => 'Ayudante restringido', 'guard_name' => 'web', 'team_id' => $s['tenant']->id]);
+        $role->syncPermissions(['dashboard.view', 'users.view', 'centers.view_assigned_only', 'shipments.view_assigned_only']);
+
+        return $role;
+    });
+
+    expect(inTenant($s['tenant'], fn () => RoleCeiling::canAssign($s['manager'], $restricted)))->toBeTrue();
 });

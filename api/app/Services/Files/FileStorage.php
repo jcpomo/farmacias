@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Files;
 
+use App\Models\Center;
 use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\User;
@@ -52,7 +53,7 @@ final class FileStorage
     /**
      * Ruta: tenants/{tenant_id}/{tabla del dueño}/{id del dueño}/{uuid}.{ext}. La extensión sale del contenido, no del nombre.
      */
-    public function store(Pharmacy|User $owner, UploadedFile $upload, string $category, ?User $uploader): File
+    public function store(Pharmacy|User|Center $owner, UploadedFile $upload, string $category, ?User $uploader): File
     {
         $directory = sprintf('tenants/%d/%s/%d', $this->context->id(), $owner->getTable(), $owner->id);
         $mime = self::detectMime($upload);
@@ -86,12 +87,13 @@ final class FileStorage
     }
 
     /**
-     * Un único avatar por usuario: guarda el nuevo y después borra los anteriores (filas y ficheros).
+     * Un único avatar por usuario o centro: guarda el nuevo y después borra los anteriores (filas y ficheros).
+     * Sin $uploader, lo sube el propio usuario (perfil); la foto de un centro la sube quien edita el centro.
      */
-    public function replaceAvatar(User $user, UploadedFile $upload): File
+    public function replaceAvatar(User|Center $owner, UploadedFile $upload, ?User $uploader = null): File
     {
-        $previous = $user->files()->where('category', File::CATEGORY_AVATAR)->get();
-        $avatar = $this->store($user, $upload, File::CATEGORY_AVATAR, $user);
+        $previous = $owner->files()->where('category', File::CATEGORY_AVATAR)->get();
+        $avatar = $this->store($owner, $upload, File::CATEGORY_AVATAR, $uploader ?? ($owner instanceof User ? $owner : null));
 
         foreach ($previous as $file) {
             $this->delete($file);
@@ -100,9 +102,9 @@ final class FileStorage
         return $avatar;
     }
 
-    public function deleteAvatar(User $user): void
+    public function deleteAvatar(User|Center $owner): void
     {
-        foreach ($user->files()->where('category', File::CATEGORY_AVATAR)->get() as $file) {
+        foreach ($owner->files()->where('category', File::CATEGORY_AVATAR)->get() as $file) {
             $this->delete($file);
         }
     }

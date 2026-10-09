@@ -28,6 +28,8 @@ type Props<R extends GridValidRowModel, F extends ListFilters> = {
   /** Filtros (normalmente `FilterSelect`) que se pintan junto al buscador. */
   toolbar?: ReactNode
   onRowClick?: (row: R) => void
+  /** Columnas que se declaran (p. ej. para conservar la ordenación por defecto) pero no se pintan. */
+  hiddenFields?: string[]
 }
 
 export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
@@ -38,6 +40,7 @@ export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
   searchable = true,
   toolbar,
   onRowClick,
+  hiddenFields,
 }: Props<R, F>) {
   const { data, isFetching, error, refetch } = query
 
@@ -78,6 +81,7 @@ export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
         onSortModelChange={list.setSortModel}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         disableColumnFilter
+        columnVisibilityModel={hiddenFields && Object.fromEntries(hiddenFields.map(field => [field, false]))}
         disableRowSelectionOnClick
         onRowClick={onRowClick ? ({ row }) => onRowClick(row) : undefined}
         sx={{ border: 0, '& .MuiDataGrid-row': { cursor: onRowClick ? 'pointer' : 'default' } }}

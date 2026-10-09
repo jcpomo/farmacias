@@ -28,6 +28,7 @@ vi.mock('@/features/roles/api', () => ({
     ],
   }),
 }))
+vi.mock('@/features/centers/api', () => ({ useCenterChoices: () => ({ data: [], isPending: false }) }))
 vi.mock('./api', () => ({
   useCreateUser: () => ({ mutateAsync: create }),
   useUpdateUser: () => ({ mutateAsync: save }),

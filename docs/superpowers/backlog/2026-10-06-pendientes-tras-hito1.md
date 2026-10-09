@@ -16,13 +16,14 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 ## Hito 4 (centros y albaranes)
 
 ### API
-- Al asignar usuarios a centros (`center_user`), comprobar que los dos lados son del mismo cliente con la regla `TenantExists`. La tabla pivote no lo impide.
+Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md`): `center_user` se escribe con `TenantExists` + `VisibleTo` y comprobando que el centro es visible para el técnico (`TechnicianAssignments`).
 
 ## Hito 7 (despliegue; antes llamado hito 6)
 
 ### API
 - `trustProxies` para Dokploy/Traefik (los limitadores de rate dependen de la IP del cliente).
-- CAPTCHA (Turnstile) en registro y solicitud de demostración.
+- Geocodificado: en producción, la caché y el limitador global de 1 petición/segundo a Nominatim necesitan un almacén compartido entre procesos (redis o database), no `file`/`array`.
+- CAPTCHA (Turnstile) en registro, solicitud de demostración y envío de la invitación pública de centros (`POST /public/center-invitations/{token}`, hito 4).
 - `afterCommit` en las notificaciones de facturación encoladas dentro de transacciones.
 - Eventos Stripe fuera de orden.
 - Mapping de errores de Stripe a 502/503.
@@ -68,3 +69,25 @@ Resuelto en el plan 3A (`docs/superpowers/plans/2026-10-08-hito3a-farmacias-usua
 - Web: `num_*` de la farmacia hasta 65535 también en el navegador (hoy lo valida la API).
 - Web: en «Mi perfil», el aviso «Para cambiar tu email, pide al titular» no tiene sentido para el propio Titular (ofrecerle cambiarlo o otro texto).
 - Web: el título de la pestaña de la ficha de rol es genérico («Roles»); usar el nombre del rol.
+
+## Pulido tras el hito 4
+
+- `RoleCeiling`: quien tiene una restricción (`*_assigned_only`) puede asignar un rol sin ella (más alcance que el suyo). Exigir que las restricciones del actor estén también en el rol destino, salvo el Titular.
+
+## Tras el hito 4 (web)
+
+- Candidatos a técnico (`useTechnicianCandidates`) y opciones de «Centros asignados» (`useCenterChoices`): se piden 100 como máximo. Con más, buscar en el servidor desde el propio campo. En el formulario de usuario, el resto de centros se asigna desde «Asignar técnicos» del centro.
+- `useUnsavedChangesGuard` no intercepta el botón «Atrás» del navegador (no hay evento de navegación en el App Router); el borrador del asistente evita perder el alta.
+- El borrador del asistente de centros (datos de contacto) queda en `sessionStorage` hasta cerrar la pestaña; borrarlo al cerrar sesión.
+- Informe PDF: si la API responde con error, el cuerpo llega como `blob` y se muestra un aviso genérico; leer el JSON del blob para enseñar el mensaje de la API.
+- Pestaña activa de la ficha del centro en la URL (`?tab=`), como la de farmacias.
+- Confirmar antes de quitar la ubicación o la foto del centro.
+
+## Tras el hito 4 (invitación pública de centros)
+
+- Borrador en `sessionStorage` en `/invitacion-centro/[token]` (el asistente interno ya lo tiene; el aviso de cambios sin guardar ya está).
+- Enlace, en la ficha del centro, a la invitación de la que viene (`center_invitation_id`).
+- `trustProxies` (hito 7) es requisito antes de producción también para `throttle:center-invitation`: sin él, todas las peticiones públicas comparten la IP del proxy y el cupo de 30/min. (El CAPTCHA del envío ya está apuntado en el hito 7.)
+- `SessionGuard` (providers) expulsa al login a quien abre una página pública (`/invitacion-centro`, `/registro`) con una sesión ya revocada; omitirlo en las rutas de `(public)`.
+- Retención: borrar o anonimizar el email de las invitaciones cerradas (usadas, caducadas o revocadas) pasado un plazo.
+- El email de alta de centro enlaza a la ficha aunque quien invitó ya no la vea (acabará en 404).
