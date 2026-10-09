@@ -21,19 +21,17 @@ const CONTACTS = ['director', 'supervisor'] as const
 export function Step4Fields({ options }: StepFieldsProps) {
   const { getValues, setValue } = useFormContext<CenterForm>()
   const values = useCenterValues()
-  const checked = PROFESSIONS.filter(profession => visible.profession(values, profession.slug)).map(
-    profession => profession.slug
-  )
+  const checkedKey = values.miembros_equipo_profesional.join(',')
 
   // Desmarcar una profesión descarta sus filas y su cantidad.
   useEffect(() => {
     for (const profession of PROFESSIONS) {
-      if (checked.includes(profession.slug)) continue
+      if (visible.profession(getValues(), profession.slug)) continue
 
       if (getValues(profession.rows).length > 0) setValue(profession.rows, [], { shouldDirty: true })
       if (getValues(profession.count) !== '') setValue(profession.count, '', { shouldDirty: true })
     }
-  }, [checked.join(','), getValues, setValue]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [checkedKey, getValues, setValue])
 
   return (
     <Stack spacing={3}>

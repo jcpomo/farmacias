@@ -2,7 +2,6 @@ import { render, screen } from '@testing-library/react'
 import { useEffect } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 
-import { es } from '@/i18n/es'
 import type { CenterForm } from '../schemas/form'
 import { emptyCenterForm } from '../schemas/form'
 
@@ -33,6 +32,5 @@ describe('controles de grupo', () => {
       'Indica una opción'
     )
     expect(screen.getByRole('group', { name: /^Custodia/ })).toHaveAccessibleDescription('Marca al menos una')
-    expect(es.common.yes).toBeTruthy()
   })
 })
