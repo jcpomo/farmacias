@@ -56,15 +56,33 @@ vi.mock('signature_pad', () => ({
   },
 }))
 
+const { observers } = vi.hoisted(() => ({
+  observers: [] as { callback: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[],
+}))
+
+class FakeResizeObserver {
+  observe = vi.fn()
+  disconnect = vi.fn()
+  constructor(public callback: () => void) {
+    observers.push(this)
+  }
+}
+
 const d = es.shipments.dialogs
 
 describe('SignaturePad', () => {
   beforeEach(() => {
     pads.length = 0
+    observers.length = 0
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   })
 
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
   it('emite el PNG en base64 al terminar un trazo', () => {
     const onChange = vi.fn()
@@ -101,9 +119,43 @@ describe('SignaturePad', () => {
     render(<SignaturePad label={d.signature} onChange={vi.fn()} />)
     pads[0].fromData.mockClear()
 
+    act(() => observers[0].callback())
+
+    expect(pads[0].fromData).toHaveBeenCalledWith([{ points: [] }])
+  })
+
+  it('observa el contenedor al montar y deja de observarlo al desmontar', () => {
+    const { unmount } = render(<SignaturePad label={d.signature} onChange={vi.fn()} />)
+
+    expect(observers[0].observe).toHaveBeenCalledTimes(1)
+    unmount()
+
+    expect(observers[0].disconnect).toHaveBeenCalled()
+  })
+
+  it('con ancho 0 (diálogo en transición) no toca el lienzo', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(0)
+    render(<SignaturePad label={d.signature} onChange={vi.fn()} />)
+
+    expect(pads[0].fromData).not.toHaveBeenCalled()
+    expect(pads[0].clear).not.toHaveBeenCalled()
+  })
+
+  it('sin ResizeObserver recurre al evento resize de la ventana', () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    render(<SignaturePad label={d.signature} onChange={vi.fn()} />)
+    pads[0].fromData.mockClear()
+
     fireEvent(window, new Event('resize'))
 
     expect(pads[0].fromData).toHaveBeenCalledWith([{ points: [] }])
+  })
+
+  it('el lienzo es una imagen con nombre y el error se anuncia', () => {
+    render(<SignaturePad label={d.signature} onChange={vi.fn()} error="Falta" />)
+
+    expect(screen.getByRole('img', { name: d.signature })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Falta')
   })
 
   it('al desmontarse suelta los eventos del lienzo', () => {

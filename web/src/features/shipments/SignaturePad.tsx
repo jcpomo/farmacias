@@ -39,12 +39,15 @@ export function SignaturePad({ label, onChange, error }: Props) {
 
     if (!canvas) return
 
-    const pad = new SignaturePadLib(canvas, { penColor: '#111111' })
+    const pad = new SignaturePadLib(canvas, { penColor: '#111111', backgroundColor: '#ffffff' })
     padRef.current = pad
 
     const emit = () => onChangeRef.current(pad.isEmpty() ? '' : pad.toDataURL('image/png'))
 
     const resize = () => {
+      // Dentro de un diálogo en transición el ancho puede ser 0: no se toca el lienzo hasta que lo tenga.
+      if (canvas.offsetWidth === 0) return
+
       const ratio = Math.max(window.devicePixelRatio || 1, 1)
       const strokes = pad.toData()
       canvas.width = canvas.offsetWidth * ratio
@@ -57,9 +60,19 @@ export function SignaturePad({ label, onChange, error }: Props) {
 
     resize()
     pad.addEventListener('endStroke', emit)
-    window.addEventListener('resize', resize)
+
+    const container = canvas.parentElement
+    let observer: ResizeObserver | null = null
+
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      observer = new ResizeObserver(resize)
+      observer.observe(container)
+    } else {
+      window.addEventListener('resize', resize)
+    }
 
     return () => {
+      observer?.disconnect()
       window.removeEventListener('resize', resize)
       pad.removeEventListener('endStroke', emit)
       pad.off()
@@ -78,8 +91,11 @@ export function SignaturePad({ label, onChange, error }: Props) {
         {label}
       </FormLabel>
       <Stack spacing={1} mt={1}>
+        {/* aria-invalid lo exige useStepFocus para localizar el primer control inválido. */}
+        {/* eslint-disable-next-line jsx-a11y/role-supports-aria-props */}
         <Canvas
           ref={canvasRef}
+          role="img"
           tabIndex={0}
           aria-labelledby={labelId}
           aria-describedby={helpId}
@@ -96,7 +112,7 @@ export function SignaturePad({ label, onChange, error }: Props) {
           }}
         />
         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-          <FormHelperText id={helpId} sx={{ m: 0 }}>
+          <FormHelperText id={helpId} sx={{ m: 0 }} role={error !== undefined ? 'alert' : undefined}>
             {error ?? d.signatureHelp}
           </FormHelperText>
           <Button size="small" onClick={clear}>
