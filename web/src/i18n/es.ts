@@ -654,7 +654,6 @@ export const es = {
     },
     validation: {
       pharmacyRequired: 'Elige al menos una farmacia.',
-      invalidPlant: 'Elige solo plantas que existan en el centro.',
       rowsMismatch: 'El número de filas no coincide con la cantidad.',
       consentRequired: 'Debes aceptar la política de privacidad para enviar la ficha.',
       statusLimit: 'No te quedan plazas de centros activos: elige «Pendiente» o «Inactivo».',

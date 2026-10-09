@@ -43,7 +43,7 @@ export const step4Schema = () =>
       if (count === null) continue
 
       const rows = v[profession.rows]
-      if (rows.length !== count) check.fail(profession.count, es.centers.validation.rowsMismatch)
+      if (rows.length < count) check.fail(profession.count, es.centers.validation.rowsMismatch)
 
       rows.slice(0, count).forEach((row, index) => {
         check.field(`${profession.rows}.${index}.nombre`, requiredText(), row.nombre)

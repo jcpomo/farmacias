@@ -2,8 +2,8 @@ import type { CenterStepPayload } from '@/lib/api/types'
 
 import { MAX_PLANTAS, plantasFor } from '../options'
 
-import { atLeastOne, defineStep, intField, onlyFrom } from './fields'
-import { parseIntOrNull, plantasCount, type CenterForm } from './form'
+import { atLeastOne, defineStep, intField } from './fields'
+import { onlyExisting, parseIntOrNull, plantasCount, type CenterForm } from './form'
 import { visible } from './visibility'
 
 export const STEP3_FIELDS = ['numero_plantas', 'camas_por_planta', 'numero_comedores', 'ubicacion_comedores'] as const
@@ -26,8 +26,9 @@ export const step3Schema = () =>
     check.field('numero_comedores', intField({ required: true }), v.numero_comedores)
 
     if (visible.ubicacion_comedores(v)) {
-      check.field('ubicacion_comedores', atLeastOne, v.ubicacion_comedores)
-      if (count !== null) check.field('ubicacion_comedores', onlyFrom(plantasFor(count)), v.ubicacion_comedores)
+      // Las plantas que ya no existen se conservan en el formulario por si se vuelve a subir el número: se ignoran.
+      const existentes = count === null ? v.ubicacion_comedores : onlyExisting(v.ubicacion_comedores, count)
+      check.field('ubicacion_comedores', atLeastOne, existentes)
     }
   })
 
@@ -41,7 +42,7 @@ export function step3Payload(v: CenterForm): CenterStepPayload {
     ),
     numero_comedores: parseIntOrNull(v.numero_comedores),
     ubicacion_comedores: visible.ubicacion_comedores(v)
-      ? v.ubicacion_comedores.filter(planta => plantas.includes(planta))
+      ? onlyExisting(v.ubicacion_comedores, plantasCount(v) ?? 0)
       : [],
   }
 }

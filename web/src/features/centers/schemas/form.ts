@@ -143,6 +143,13 @@ export function parseIntOrNull(value: string): number | null {
 }
 
 /** Plantas sobre la baja: 0 con «solo planta baja»; `null` si el número escrito no es 1–10. */
+/** De una lista de plantas, las que existen con ese número de plantas (el formulario conserva las demás). */
+export const onlyExisting = (lista: string[], count: number): string[] => {
+  const plantas = plantasFor(count)
+
+  return lista.filter(planta => plantas.includes(planta))
+}
+
 export function plantasCount(values: Pick<CenterForm, 'solo_planta_baja' | 'numero_plantas'>): number | null {
   if (values.solo_planta_baja) return 0
 

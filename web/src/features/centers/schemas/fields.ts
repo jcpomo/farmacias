@@ -92,9 +92,3 @@ const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/
 export const isHour = (value: string) => HOUR.test(value)
 
 export const hour = z.string().min(1, es.validation.required).regex(HOUR, es.validation.hour)
-
-/** Lista cuyos valores están todos en `allowed` (plantas que existen en el centro). */
-export const onlyFrom = (allowed: readonly string[]) =>
-  z
-    .array(z.string())
-    .refine(values => values.every(value => allowed.includes(value)), es.centers.validation.invalidPlant)

@@ -96,7 +96,16 @@ describe('paso 3 (reglas 2 y 3)', () => {
     })
 
     expect(messageAt(sinUbicacion, 'ubicacion_comedores')).toBe(es.validation.chooseAtLeastOne)
-    expect(messageAt(plantaInexistente, 'ubicacion_comedores')).toBe(es.centers.validation.invalidPlant)
+    // Una planta que ya no existe se ignora: queda sin ubicación válida y no viaja.
+    expect(messageAt(plantaInexistente, 'ubicacion_comedores')).toBe(es.validation.chooseAtLeastOne)
+    expect(
+      step3Payload({
+        ...valid(),
+        numero_plantas: '2',
+        ubicacion_comedores: ['planta_1', 'planta_3'],
+        camas_por_planta: { planta_baja: '1', planta_1: '2', planta_3: '9' },
+      })
+    ).toMatchObject({ camas_por_planta: { planta_baja: 1, planta_1: 2 }, ubicacion_comedores: ['planta_1'] })
     expect(step3Payload({ ...valid(), numero_comedores: '0' })).toMatchObject({
       numero_comedores: 0,
       ubicacion_comedores: [],

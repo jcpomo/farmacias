@@ -42,7 +42,6 @@ describe('Step3Fields', () => {
 
     expect(screen.getByRole('textbox', { name: startsWith(f.camas('Planta Baja')) })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: startsWith(f.camas('Planta 2')) })).toBeInTheDocument()
-    expect(formValues().camas_por_planta).toEqual({ planta_baja: '', planta_1: '', planta_2: '' })
   })
 
   it('«Solo planta baja» oculta el número de plantas y deja solo la baja', async () => {
@@ -51,10 +50,11 @@ describe('Step3Fields', () => {
     await userEvent.click(screen.getByRole('switch', { name: f.solo_planta_baja }))
 
     expect(screen.queryByRole('textbox', { name: startsWith(f.numero_plantas) })).not.toBeInTheDocument()
-    expect(formValues().camas_por_planta).toEqual({ planta_baja: '4' })
+    expect(formValues().camas_por_planta).toEqual({ planta_baja: '4', planta_1: '9' })
+    expect(screen.getAllByRole('textbox')).toHaveLength(2) // camas de la baja y comedores
   })
 
-  it('al reducir plantas conserva las camas que siguen y quita las plantas que ya no existen', async () => {
+  it('al reducir plantas oculta las que ya no existen pero conserva sus datos; al volver a subir los recupera', async () => {
     renderStep({
       ...emptyCenterForm(),
       numero_plantas: '3',
@@ -68,14 +68,20 @@ describe('Step3Fields', () => {
     await userEvent.type(plantas(), '1')
 
     expect(formValues()).toMatchObject({
-      camas_por_planta: { planta_baja: '5', planta_1: '6' },
-      ubicacion_comedores: ['planta_1'],
-      ubicacion_farmacia: [],
+      camas_por_planta: { planta_baja: '5', planta_1: '6', planta_2: '7', planta_3: '8' },
+      ubicacion_comedores: ['planta_1', 'planta_3'],
+      ubicacion_farmacia: ['planta_3'],
     })
     expect(screen.getAllByRole('checkbox').map(box => box.closest('label')?.textContent)).toEqual([
       'Planta Baja',
       'Planta 1',
     ])
+
+    await userEvent.clear(plantas())
+    await userEvent.type(plantas(), '3')
+
+    expect(screen.getByRole('textbox', { name: startsWith(f.camas('Planta 2')) })).toHaveValue('7')
+    expect(screen.getByRole('textbox', { name: startsWith(f.camas('Planta 3')) })).toHaveValue('8')
   })
 
   it('sin comedores no pide su ubicación (regla 3)', async () => {

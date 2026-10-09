@@ -43,9 +43,9 @@ export function useCenterValues(): CenterForm {
   return useWatch({ control, compute: (values: CenterForm) => structuredClone(values) })
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
+export function SectionTitle({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <Typography component="h3" variant="subtitle1" fontWeight={600}>
+    <Typography id={id} component="h3" variant="subtitle1" fontWeight={600}>
       {children}
     </Typography>
   )
@@ -182,6 +182,7 @@ function RadioField({
 }: RadioProps & { toValue: (value: unknown) => string; fromValue: (value: string) => unknown }) {
   const { control, clearErrors } = useFormContext<CenterForm>()
   const labelId = useId()
+  const messageId = useId()
 
   return (
     <Controller
@@ -197,6 +198,7 @@ function RadioField({
             </FormLabel>
             <RadioGroup
               aria-labelledby={labelId}
+              aria-describedby={message ? messageId : undefined}
               row={row}
               name={field.name}
               value={toValue(field.value)}
@@ -209,7 +211,7 @@ function RadioField({
                 <FormControlLabel key={option.value} value={option.value} control={<Radio />} label={option.label} />
               ))}
             </RadioGroup>
-            {message && <FormHelperText>{message}</FormHelperText>}
+            {message && <FormHelperText id={messageId}>{message}</FormHelperText>}
           </FormControl>
         )
       }}
@@ -242,6 +244,7 @@ export function YesNoRadios({ name, label, required = true, helperText }: BasePr
 /** Casillas de una lista de opciones; guarda los slugs en el orden del catálogo. */
 export function OptionCheckboxes({ name, label, options, required }: OptionsProps) {
   const { control, clearErrors } = useFormContext<CenterForm>()
+  const errorId = useId()
 
   return (
     <Controller
@@ -252,11 +255,18 @@ export function OptionCheckboxes({ name, label, options, required }: OptionsProp
         const toggle = (value: string, checked: boolean) => {
           const next = checked ? [...selected, value] : selected.filter(item => item !== value)
           clearErrors(name)
-          field.onChange(options.map(option => option.value).filter(item => next.includes(item)))
+          // Los valores que no están entre las opciones (p. ej. plantas que ya no existen) se conservan.
+          const known = options.map(option => option.value)
+          field.onChange([...known.filter(item => next.includes(item)), ...next.filter(item => !known.includes(item))])
         }
 
         return (
-          <FormControl component="fieldset" error={!!fieldState.error} required={required}>
+          <FormControl
+            component="fieldset"
+            error={!!fieldState.error}
+            required={required}
+            aria-describedby={fieldState.error ? errorId : undefined}
+          >
             <FormLabel component="legend">{label}</FormLabel>
             <FormGroup>
               {options.map(option => (
@@ -272,7 +282,7 @@ export function OptionCheckboxes({ name, label, options, required }: OptionsProp
                 />
               ))}
             </FormGroup>
-            {fieldState.error && <FormHelperText>{fieldState.error.message}</FormHelperText>}
+            {fieldState.error && <FormHelperText id={errorId}>{fieldState.error.message}</FormHelperText>}
           </FormControl>
         )
       }}
@@ -284,12 +294,17 @@ export function CenterSwitch({
   name,
   label,
   helperText,
+  error,
 }: {
   name: CenterFieldName
   label: string
   helperText?: string
+  error?: string
 }) {
   const { control } = useFormContext<CenterForm>()
+  const helperId = useId()
+  const errorId = useId()
+  const describedBy = [helperText ? helperId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined
 
   return (
     <Controller
@@ -305,10 +320,16 @@ export function CenterSwitch({
                 onChange={(_, checked) => field.onChange(checked)}
                 onBlur={field.onBlur}
                 inputRef={field.ref}
+                slotProps={{ input: { 'aria-describedby': describedBy } }}
               />
             }
           />
-          {helperText && <FormHelperText>{helperText}</FormHelperText>}
+          {helperText && <FormHelperText id={helperId}>{helperText}</FormHelperText>}
+          {error && (
+            <FormHelperText id={errorId} error>
+              {error}
+            </FormHelperText>
+          )}
         </Stack>
       )}
     />

@@ -44,6 +44,22 @@ describe('paso 4 (reglas 4 a 7)', () => {
     expect(messageAt(issues, 'cantidad_enfermeros')).toBe(es.centers.validation.rowsMismatch)
   })
 
+  it('conserva las filas sobrantes: no se validan ni se envían (solo las primeras «cantidad»)', () => {
+    const values = {
+      ...valid(),
+      miembros_equipo_profesional: ['medico'],
+      cantidad_medicos: '1',
+      medicos: [
+        { nombre: 'Dra. Sanz', telefono: '', email: '' },
+        { nombre: '', telefono: '', email: 'mal' },
+        { nombre: 'Dr. Ruiz', telefono: '', email: '' },
+      ],
+    }
+
+    expect(collectIssues(step4Schema(), values)).toEqual([])
+    expect(step4Payload(values).medicos).toEqual([{ nombre: 'Dra. Sanz', telefono: null, email: null }])
+  })
+
   it('las profesiones no marcadas viajan como null y [] aunque tengan datos', () => {
     const payload = step4Payload({
       ...valid(),
@@ -132,9 +148,16 @@ describe('paso 6 (regla 9 y farmacias)', () => {
       senalizado: null,
     })
 
-    expect(messageAt(issues, 'ubicacion_farmacia')).toBe(es.centers.validation.invalidPlant)
+    expect(messageAt(issues, 'ubicacion_farmacia')).toBe(es.validation.chooseAtLeastOne)
     expect(messageAt(issues, 'acceso_sanitario')).toBe(es.validation.required)
     expect(messageAt(issues, 'senalizado')).toBe(es.validation.required)
+  })
+
+  it('envía solo las plantas del centro que existen', () => {
+    const values = { ...valid(), numero_plantas: '1', ubicacion_farmacia: ['planta_baja', 'planta_3'] }
+
+    expect(collectIssues(step6Schema(internal), values)).toEqual([])
+    expect(step6Payload(values, 'internal')).toMatchObject({ ubicacion_farmacia: ['planta_baja'] })
   })
 
   it('sin espacio de farmacia anula sus datos', () => {

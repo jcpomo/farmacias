@@ -4,10 +4,8 @@ import { es } from '@/i18n/es'
 import type { CenterStepPayload } from '@/lib/api/types'
 import { emptyToNull } from '@/lib/forms/fields'
 
-import { plantasFor } from '../options'
-
-import { atLeastOne, defineStep, intField, onlyFrom, text, yesNo } from './fields'
-import { parseIntOrNull, plantasCount, type CenterForm, type CenterFormMode } from './form'
+import { atLeastOne, defineStep, intField, text, yesNo } from './fields'
+import { onlyExisting, parseIntOrNull, plantasCount, type CenterForm, type CenterFormMode } from './form'
 import type { StepContext } from './step1'
 import { visible } from './visibility'
 
@@ -51,8 +49,9 @@ export const step6Schema = ({ mode }: StepContext) =>
     if (visible.espacio_farmacia(v)) {
       const count = plantasCount(v)
 
-      check.field('ubicacion_farmacia', atLeastOne, v.ubicacion_farmacia)
-      if (count !== null) check.field('ubicacion_farmacia', onlyFrom(plantasFor(count)), v.ubicacion_farmacia)
+      // Las plantas que ya no existen se conservan en el formulario por si se vuelve a subir el número: se ignoran.
+      const existentes = count === null ? v.ubicacion_farmacia : onlyExisting(v.ubicacion_farmacia, count)
+      check.field('ubicacion_farmacia', atLeastOne, existentes)
       check.field('superficie_farmacia', intField({ required: false }), v.superficie_farmacia)
       check.field('acceso_sanitario', yesNo, v.acceso_sanitario)
       check.field('senalizado', yesNo, v.senalizado)
@@ -71,7 +70,7 @@ export function step6Payload(v: CenterForm, mode: CenterFormMode): CenterStepPay
   return {
     ...(mode === 'internal' ? { pharmacy_ids: v.pharmacy_ids } : {}),
     tiene_espacio_farmacia: v.tiene_espacio_farmacia,
-    ubicacion_farmacia: espacio ? v.ubicacion_farmacia : [],
+    ubicacion_farmacia: espacio ? onlyExisting(v.ubicacion_farmacia, plantasCount(v) ?? 0) : [],
     superficie_farmacia: espacio ? parseIntOrNull(v.superficie_farmacia) : null,
     acceso_sanitario: espacio ? v.acceso_sanitario : null,
     senalizado: espacio ? v.senalizado : null,
