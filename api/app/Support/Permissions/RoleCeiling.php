@@ -10,6 +10,7 @@ use App\Models\User;
 /**
  * Techo de privilegios: quien no es Titular solo asigna un rol, o gestiona a un usuario con ese rol, si tiene
  * todos sus permisos. Así, users.create/users.update no sirven para conceder (ni secuestrar) más de lo que uno tiene.
+ * Las restricciones (`*_assigned_only`) no cuentan: tenerlas resta alcance, no lo suma.
  */
 final class RoleCeiling
 {
@@ -22,7 +23,10 @@ final class RoleCeiling
         // Permisos efectivos (directos y por rol) del cliente actual: Spatie filtra los roles por team_id.
         $held = $actor->getAllPermissions()->pluck('name');
 
-        return $role->permissions->pluck('name')->diff($held)->isEmpty();
+        return $role->permissions->pluck('name')
+            ->reject(fn (string $name): bool => PermissionCatalog::isRestriction($name))
+            ->diff($held)
+            ->isEmpty();
     }
 
     /**
@@ -36,6 +40,23 @@ final class RoleCeiling
         }
 
         return self::allows($actor, $role);
+    }
+
+    /**
+     * Motivo por el que el actor NO puede gestionar a ese usuario (editarlo, asignarlo como técnico…), o null si puede.
+     * Solo un Titular gestiona a otro Titular. La usan UserPolicy y la asignación de técnicos a centros.
+     */
+    public static function manageDenial(User $actor, User $target): ?string
+    {
+        if ($target->isOwner() && ! $actor->isOwner()) {
+            return 'Solo un Titular puede gestionar a otro Titular.';
+        }
+
+        if (! self::allows($actor, self::roleOf($target))) {
+            return 'No puedes gestionar a un usuario con permisos que tú no tienes.';
+        }
+
+        return null;
     }
 
     /**

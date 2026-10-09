@@ -69,20 +69,12 @@ final class UserPolicy
     }
 
     /**
-     * Gestionar (datos, email, estado, borrado, invitación, documentos) tiene techo; ver no:
-     * solo un Titular modifica a otro Titular, y quien no es Titular solo gestiona a usuarios cuyo rol
-     * no tenga permisos que él no tiene.
+     * Gestionar (datos, email, estado, borrado, invitación, documentos) tiene techo; ver no (RoleCeiling::manageDenial).
      */
     private function managesWithinCeiling(User $actor, User $target): Response
     {
-        if ($target->isOwner() && ! $actor->isOwner()) {
-            return Response::deny('Solo un Titular puede gestionar a otro Titular.', ErrorCode::Forbidden->value);
-        }
+        $denial = RoleCeiling::manageDenial($actor, $target);
 
-        if (! RoleCeiling::allows($actor, RoleCeiling::roleOf($target))) {
-            return Response::deny('No puedes gestionar a un usuario con permisos que tú no tienes.', ErrorCode::Forbidden->value);
-        }
-
-        return Response::allow();
+        return $denial === null ? Response::allow() : Response::deny($denial, ErrorCode::Forbidden->value);
     }
 }

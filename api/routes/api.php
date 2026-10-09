@@ -9,6 +9,7 @@ use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Centers\CenterController;
 use App\Http\Controllers\Centers\CenterOptionsController;
+use App\Http\Controllers\Centers\CenterTechnicianController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
@@ -87,6 +88,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/centers/{center}', [CenterController::class, 'show'])->can('view', 'center');
     Route::put('/centers/{center}/steps/{step}', [CenterController::class, 'updateStep'])->where('step', '[1-7]')->can('update', 'center');
     Route::delete('/centers/{center}', [CenterController::class, 'destroy'])->can('delete', 'center');
+    Route::put('/centers/{center}/technicians', [CenterTechnicianController::class, 'update'])->can('update', 'center');
     Route::post('/centers/{center}/restore', [CenterController::class, 'restore'])->withTrashed()->can('restore', 'center');
 });
 

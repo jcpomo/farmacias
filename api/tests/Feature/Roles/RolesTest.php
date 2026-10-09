@@ -51,6 +51,7 @@ it('lista los roles con el Titular primero, sus usuarios y sus permisos', functi
             'protected' => false,
             'users_count' => 0,
             'assignable' => true,
+            'centers_assigned_only' => false,
             'permissions' => ['shipments.view'],
         ]);
 });
