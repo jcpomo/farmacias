@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace App\Services\Shipments;
 
+use App\Exceptions\ApiException;
+use App\Models\Center;
+use App\Models\File;
+use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\ShipmentStatusHistory;
 use App\Models\User;
+use App\Support\Api\ErrorCode;
 use App\Support\Shipments\ShipmentCodes;
 use App\Support\Shipments\ShipmentStateMachine;
 use App\Support\Tenancy\TenantLock;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -22,6 +29,8 @@ use Illuminate\Validation\ValidationException;
 final class ShipmentService
 {
     public const PENDING_NEEDS_DRIVER = 'Un albarán pendiente debe tener conductor.';
+
+    public const DESTINATION_GONE = 'La farmacia o el centro de este borrador se han eliminado. Restáuralos antes de recuperarlo.';
 
     public function __construct(
         private readonly TenantLock $lock,
@@ -94,6 +103,79 @@ final class ShipmentService
 
             return $locked;
         });
+    }
+
+    /**
+     * A la papelera solo van borradores y albaranes cerrados; los pendientes y en ruta se cancelan o se cierran antes.
+     */
+    public function delete(Shipment $shipment): void
+    {
+        DB::transaction(function () use ($shipment): void {
+            $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+
+            if (in_array($locked->status, Shipment::DRIVING_STATUSES, true)) {
+                throw new ApiException(ErrorCode::ResourceInUse, 'Solo se pueden eliminar borradores y albaranes cerrados. Cancélalo o ciérralo antes.', 409);
+            }
+
+            $locked->delete();
+        });
+    }
+
+    /**
+     * Saca de la papelera. Un borrador vuelve a estar «sin cerrar» (bloquea borrar su centro y su farmacia): si alguno
+     * de los dos se borró mientras tanto, 422. Bloquea el cliente, como el borrado de centros y farmacias.
+     */
+    public function restore(Shipment $shipment): Shipment
+    {
+        return DB::transaction(function () use ($shipment): Shipment {
+            $this->lock->acquire();
+            $locked = Shipment::withTrashed()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->trashed()) {
+                return $locked;
+            }
+
+            if (! ShipmentStateMachine::isFinal($locked->status) && ! $this->destinationAlive($locked)) {
+                throw new ApiException(ErrorCode::ValidationFailed, self::DESTINATION_GONE, 422);
+            }
+
+            $locked->restore();
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Borrado definitivo desde la papelera: las tablas hijas caen en cascada; la firma y las fotos (files) se borran
+     * aquí y sus ficheros, después del commit (si la transacción se deshace, siguen en el disco).
+     */
+    public function forceDelete(Shipment $shipment): void
+    {
+        /** @var Collection<int, File> $files */
+        $files = DB::transaction(function () use ($shipment): Collection {
+            $locked = Shipment::withTrashed()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->trashed()) {
+                throw new ApiException(ErrorCode::ResourceInUse, 'Envía el albarán a la papelera antes de eliminarlo definitivamente.', 409);
+            }
+
+            $files = $locked->files()->get();
+            // Primero el albarán (con él, shipment_signatures, que apunta a files) y después las filas de files.
+            $locked->forceDelete();
+            File::query()->whereKey($files->modelKeys())->delete();
+
+            return $files->toBase();
+        });
+
+        foreach ($files as $file) {
+            Storage::disk($file->disk)->delete($file->path);
+        }
+    }
+
+    private function destinationAlive(Shipment $shipment): bool
+    {
+        return Pharmacy::query()->whereKey($shipment->pharmacy_id)->exists()
+            && ($shipment->center_id === null || Center::query()->whereKey($shipment->center_id)->exists());
     }
 
     /**

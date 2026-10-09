@@ -124,6 +124,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/shipments', [ShipmentController::class, 'store'])->can('create', Shipment::class);
     Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
     Route::put('/shipments/{shipment}', [ShipmentController::class, 'update'])->can('update', 'shipment');
+    Route::delete('/shipments/{shipment}', [ShipmentController::class, 'destroy'])->can('delete', 'shipment');
+    Route::post('/shipments/{shipment}/restore', [ShipmentController::class, 'restore'])->withTrashed()->can('restore', 'shipment');
+    Route::delete('/shipments/{shipment}/force', [ShipmentController::class, 'forceDestroy'])->withTrashed()->can('forceDelete', 'shipment');
     Route::post('/shipments/{shipment}/publish', [ShipmentActionController::class, 'publish'])->can('publish', 'shipment');
     Route::post('/shipments/{shipment}/depart', [ShipmentActionController::class, 'depart'])->can('depart', 'shipment');
     Route::post('/shipments/{shipment}/deliver', [ShipmentActionController::class, 'deliver'])->can('deliver', 'shipment');

@@ -17,6 +17,7 @@ use App\Support\Api\ListQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 
 class ShipmentController extends Controller
@@ -104,6 +105,25 @@ class ShipmentController extends Controller
             $request->wantsPublish(),
             $this->actor($request),
         ));
+    }
+
+    public function destroy(Shipment $shipment): Response
+    {
+        $this->shipments->delete($shipment);
+
+        return response()->noContent();
+    }
+
+    public function restore(Shipment $shipment): ShipmentResource
+    {
+        return ShipmentResource::detail($this->shipments->restore($shipment));
+    }
+
+    public function forceDestroy(Shipment $shipment): Response
+    {
+        $this->shipments->forceDelete($shipment);
+
+        return response()->noContent();
     }
 
     private function actor(Request $request): User
