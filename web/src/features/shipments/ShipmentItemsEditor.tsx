@@ -19,7 +19,8 @@ type ItemTextField = 'name' | 'national_code' | 'quantity' | 'batch' | 'notes'
 export function ShipmentItemsEditor() {
   const { control, register, formState } = useFormContext<ShipmentFormValues>()
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
-  const listError = fieldError(formState.errors, 'items')
+  // Con el array registrado, RHF deja el error de la lista (más de 200 líneas) en `items.root`.
+  const listError = fieldError(formState.errors, 'items.root') ?? fieldError(formState.errors, 'items')
   const full = fields.length >= MAX_ITEMS
 
   return (
@@ -98,7 +99,7 @@ export function ShipmentItemsEditor() {
         )
       })}
       {listError && (
-        <Typography color="error" variant="body2">
+        <Typography color="error" variant="body2" role="alert">
           {listError}
         </Typography>
       )}
