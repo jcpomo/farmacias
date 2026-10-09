@@ -17,16 +17,18 @@ import { saveBlob } from '@/features/files/download'
 import { FileList } from '@/features/files/FileList'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
+import { usePermissions } from '@/lib/auth/usePermissions'
 
 import { useCenter, useCenterOptions, useDeleteCenter, useDownloadCenterReport } from './api'
 import { CenterPharmacies } from './CenterPharmacies'
 import { CenterPhoto } from './CenterPhoto'
 import { CenterSummary } from './CenterSummary'
+import { CenterTechnicians } from './CenterTechnicians'
 import { optionLabel, STATUS_COLORS } from './options'
 
 const t = es.centers
 
-type CenterTab = 'summary' | 'pharmacies' | 'documents'
+type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'documents'
 
 const places = (value: number | null) => (value === null ? es.common.empty : String(value))
 
@@ -40,6 +42,7 @@ export function CenterDetail({ id }: { id: number }) {
   const report = useDownloadCenterReport(id)
   const [tab, setTab] = useState<CenterTab>('summary')
   const [confirming, setConfirming] = useState(false)
+  const { can } = usePermissions()
 
   if (isPending) return <CircularProgress aria-label={es.common.loading} />
   if (error || !center) return <LoadError error={error} onRetry={refetch} />
@@ -116,6 +119,10 @@ export function CenterDetail({ id }: { id: number }) {
       <Tabs value={tab} onChange={(_, value: CenterTab) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
         <Tab value="summary" label={t.tabs.summary} {...tabProps('center', 'summary')} />
         <Tab value="pharmacies" label={t.tabs.pharmacies} {...tabProps('center', 'pharmacies')} />
+        {/* Sin `users.view` la API envía `technicians: []` y no hay candidatos: la pestaña no existe. */}
+        {can('users.view') && (
+          <Tab value="technicians" label={t.tabs.technicians} {...tabProps('center', 'technicians')} />
+        )}
         <Tab value="documents" label={t.tabs.documents} {...tabProps('center', 'documents')} />
       </Tabs>
       <TabPanel idPrefix="center" value="summary" current={tab}>
@@ -124,6 +131,11 @@ export function CenterDetail({ id }: { id: number }) {
       <TabPanel idPrefix="center" value="pharmacies" current={tab}>
         <CenterPharmacies center={center} />
       </TabPanel>
+      {can('users.view') && (
+        <TabPanel idPrefix="center" value="technicians" current={tab}>
+          <CenterTechnicians center={center} />
+        </TabPanel>
+      )}
       <TabPanel idPrefix="center" value="documents" current={tab}>
         <FileList
           endpoint={`/centers/${id}/files`}

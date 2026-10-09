@@ -130,4 +130,14 @@ describe('CenterDetail', () => {
     expect(upload).toHaveBeenCalledTimes(1)
     expect(enqueueSnackbar).toHaveBeenCalledWith(t.photo.invalid, { variant: 'error' })
   })
+
+  it('la pestaña «Técnicos» solo aparece con users.view (sin él la API no envía técnicos)', () => {
+    const { unmount } = render(<CenterDetail id={5} />)
+    expect(screen.queryByRole('tab', { name: t.tabs.technicians })).not.toBeInTheDocument()
+    unmount()
+
+    account = makeAccount({ permissions: ['centers.view', 'users.view'] })
+    render(<CenterDetail id={5} />)
+    expect(screen.getByRole('tab', { name: t.tabs.technicians })).toBeInTheDocument()
+  })
 })
