@@ -31,6 +31,7 @@ use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\Shipments\DriverCandidatesController;
+use App\Http\Controllers\Shipments\ShipmentActionController;
 use App\Http\Controllers\Shipments\ShipmentController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
@@ -118,6 +119,10 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
     Route::get('/shipments/driver-candidates', DriverCandidatesController::class)->can('assignDriver', Shipment::class);
     Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
+    Route::post('/shipments/{shipment}/publish', [ShipmentActionController::class, 'publish'])->can('publish', 'shipment');
+    Route::post('/shipments/{shipment}/fail', [ShipmentActionController::class, 'fail'])->can('fail', 'shipment');
+    Route::post('/shipments/{shipment}/return', [ShipmentActionController::class, 'registerReturn'])->can('registerReturn', 'shipment');
+    Route::post('/shipments/{shipment}/cancel', [ShipmentActionController::class, 'cancel'])->can('cancel', 'shipment');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
