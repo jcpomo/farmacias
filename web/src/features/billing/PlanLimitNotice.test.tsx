@@ -27,4 +27,11 @@ describe('PlanLimitNotice', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(`${es.plan.pharmaciesReached} ${es.plan.askOwner}`)
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
+
+  it('tiene texto propio para los centros', () => {
+    account = makeAccount({ permissions: ['billing.manage'] })
+    render(<PlanLimitNotice resource="centers" />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(es.plan.centersReached)
+  })
 })
