@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Notifications\Channels;
+
+use App\Models\User;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\Channels\DatabaseChannel;
+use Illuminate\Notifications\Notification;
+use LogicException;
+
+/**
+ * Canal database con cliente (hito 6A, §4.3): guarda el aviso con el tenant_id del contexto (fail-closed si no hay) y
+ * rechaza un destinatario de otro cliente. Una fila por destinatario, nunca un insert masivo.
+ */
+final class TenantDatabaseChannel extends DatabaseChannel
+{
+    /**
+     * @param  mixed  $notifiable
+     */
+    public function send($notifiable, Notification $notification): Model
+    {
+        // Se resuelve en cada envío: ChannelManager conserva el canal entre jobs y TenantContext es scoped.
+        $tenantId = app(TenantContext::class)->id();
+
+        if (! $notifiable instanceof User || $notifiable->tenant_id === null || (int) $notifiable->tenant_id !== $tenantId) {
+            throw new LogicException('El aviso no corresponde al cliente del contexto.');
+        }
+
+        $model = $notifiable->notifications()->make($this->buildPayload($notifiable, $notification));
+        $model->forceFill(['tenant_id' => $tenantId])->save();
+
+        return $model;
+    }
+}

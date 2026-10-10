@@ -5,15 +5,21 @@ declare(strict_types=1);
 use App\Contracts\BillingGateway;
 use App\Contracts\Geocoder;
 use App\Models\Center;
+use App\Models\Notification as BellNotification;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Notifications\BellData;
 use App\Support\Permissions\TenantRoleProvisioner;
 use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonInterface;
 use Database\Factories\CenterFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Tests\Support\FakeBillingGateway;
 use Tests\Support\FakeGeocoder;
 use Tests\TestCase;
@@ -170,4 +176,44 @@ function shipmentPayload(int $pharmacyId, int $centerId, array $overrides = []):
             'expiry_date' => '2027-01-31', 'requires_cold_chain' => false, 'notes' => null,
         ]],
     ], $overrides);
+}
+
+/**
+ * Aviso de campana ya guardado (como lo deja TenantDatabaseChannel) para probar endpoints, limpieza y purga.
+ */
+function makeBellNotification(User $user, string $title = 'Entrega fallida', ?CarbonInterface $createdAt = null, ?CarbonInterface $readAt = null): BellNotification
+{
+    $tenant = Tenant::query()->findOrFail($user->tenant_id);
+
+    return inTenant($tenant, function () use ($user, $title, $createdAt, $readAt): BellNotification {
+        $notification = $user->notifications()->create([
+            'id' => (string) Str::uuid(),
+            'type' => 'Tests\\BellNotification',
+            'data' => BellData::make('shipment.failed', $title, 'ALB-2026-0001 · Residencia Los Olivos', '/albaranes/1', ['id' => 7, 'name' => 'Ana Ruiz'], ['type' => 'shipment', 'id' => 1]),
+            'read_at' => $readAt,
+        ]);
+
+        if ($createdAt !== null) {
+            $notification->forceFill(['created_at' => $createdAt, 'updated_at' => $createdAt])->save();
+        }
+
+        return $notification;
+    });
+}
+
+/**
+ * Envíos reales (sin Notification::fake, que ignora afterCommit): cada NotificationSent con su canal, clase y destinatario.
+ *
+ * @return ArrayObject<int, array{channel: string, notification: string, notifiable: mixed}>
+ */
+function recordSentNotifications(): ArrayObject
+{
+    /** @var ArrayObject<int, array{channel: string, notification: string, notifiable: mixed}> $sent */
+    $sent = new ArrayObject;
+
+    Event::listen(NotificationSent::class, function (NotificationSent $event) use ($sent): void {
+        $sent[] = ['channel' => $event->channel, 'notification' => $event->notification::class, 'notifiable' => $event->notifiable->id ?? null];
+    });
+
+    return $sent;
 }

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -28,6 +29,7 @@ use Spatie\Permission\Traits\HasRoles;
 /**
  * @property Carbon|null $password_set_at
  * @property Carbon|null $last_login_at
+ * @property array<string, bool>|null $notification_preferences
  */
 class User extends Authenticatable
 {
@@ -59,6 +61,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'active' => 'boolean',
             'is_superadmin' => 'boolean',
+            'notification_preferences' => 'array',
         ];
     }
 
@@ -104,6 +107,17 @@ class User extends Authenticatable
     public function avatar(): MorphOne
     {
         return $this->morphOne(File::class, 'fileable')->where('category', File::CATEGORY_AVATAR);
+    }
+
+    /**
+     * Avisos de la campana con el modelo propio (BelongsToTenant). Sustituye al de HasDatabaseNotifications: lo usan
+     * el canal database, unreadNotifications() y readNotifications().
+     *
+     * @return MorphMany<Notification, $this>
+     */
+    public function notifications(): MorphMany
+    {
+        return $this->morphMany(Notification::class, 'notifiable')->latest();
     }
 
     public function hasAllPharmacies(): bool

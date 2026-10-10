@@ -8,6 +8,7 @@ use App\Models\Center;
 use App\Models\Pharmacy;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\Channels\TenantDatabaseChannel;
 use App\Services\Billing\StripeBillingGateway;
 use App\Services\Geocoding\NominatimGeocoder;
 use App\Services\Purge\CentersPurger;
@@ -20,6 +21,7 @@ use App\Support\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
+use Illuminate\Notifications\Channels\DatabaseChannel;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -37,6 +39,8 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
         $this->app->bind(Geocoder::class, NominatimGeocoder::class);
+        // Canal database de los avisos (hito 6A): guarda tenant_id desde TenantContext. ChannelManager lo resuelve por esta clase.
+        $this->app->bind(DatabaseChannel::class, TenantDatabaseChannel::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
         // ShipmentsPurger, el primero: la firma de un albarán apunta a files y los albaranes, a centros y farmacias.
