@@ -440,3 +440,173 @@ export type PublicCenterInvitation = {
   expires_at: string
   options: CenterOptions
 }
+
+export type ShipmentType = 'residencia' | 'clinica' | 'domicilio'
+
+export type ShipmentStatus = 'draft' | 'pending' | 'in_transit' | 'delivered' | 'failed' | 'cancelled' | 'returned'
+
+export type CoolerType = 'room' | 'cold_chain'
+
+/** Referencia a otro registro en las respuestas de albaranes (`name` de un usuario = nombre y apellidos). */
+export type NamedRef = { id: number; name: string }
+
+export type ShipmentListItem = {
+  id: number
+  uuid: string
+  code: string
+  type: ShipmentType
+  status: ShipmentStatus
+  scheduled_at: string | null
+  pharmacy: NamedRef
+  /** `null` solo en `domicilio`, que la API aún no admite. */
+  center: NamedRef | null
+  driver: NamedRef | null
+  items_count: number
+  created_at: string
+  deleted_at: string | null
+}
+
+export type ShipmentItem = {
+  id: number
+  position: number
+  name: string
+  national_code: string | null
+  quantity: number
+  batch: string | null
+  /** `YYYY-MM-DD`. */
+  expiry_date: string | null
+  requires_cold_chain: boolean
+  is_returned: boolean
+  return_reason: string | null
+  notes: string | null
+}
+
+export type ShipmentTemperatureLog = {
+  id: number
+  cooler_type: CoolerType
+  temp_celsius: number
+  recorded_at: string
+  /** Calculado por la API al guardar con el rango de entonces. */
+  is_out_of_range: boolean
+  source: 'manual' | 'sensor'
+  recorded_by: NamedRef | null
+  notes: string | null
+}
+
+export type TemperatureRange = { min: number; max: number }
+
+export type ShipmentSignature = {
+  signer_name: string
+  signer_id_document: string | null
+  signed_at: string
+  /** La imagen se pide con `GET /files/{file_id}/url`. */
+  file_id: number
+}
+
+export type ShipmentPhoto = {
+  id: number
+  file_id: number
+  original_name: string
+  created_at: string
+  uploaded_by: NamedRef | null
+}
+
+export type ShipmentStatusChange = {
+  id: number
+  /** `null` en la creación. */
+  from_status: ShipmentStatus | null
+  to_status: ShipmentStatus
+  reason: string | null
+  changed_at: string
+  changed_by: NamedRef | null
+}
+
+export type ShipmentAbility =
+  | 'update'
+  | 'delete'
+  | 'publish'
+  | 'depart'
+  | 'deliver'
+  | 'fail'
+  | 'return'
+  | 'cancel'
+  | 'add_temperature'
+  | 'add_photo'
+  | 'download_pdf'
+
+/** Lo que puede hacer quien consulta: permiso + estado + no borrado (contrato 5A). */
+export type ShipmentAbilities = Record<ShipmentAbility, boolean>
+
+export type Shipment = {
+  id: number
+  uuid: string
+  code: string
+  type: ShipmentType
+  status: ShipmentStatus
+  pharmacy: NamedRef
+  center: (NamedRef & { address: string | null; city: string | null }) | null
+  /** `email` solo llega si quien consulta tiene `users.view`. */
+  driver: (NamedRef & { email?: string | null }) | null
+  scheduled_at: string | null
+  departed_at: string | null
+  arrived_at: string | null
+  completed_at: string | null
+  num_packages: number
+  num_containers: number
+  container_serials: string | null
+  has_food_box: boolean
+  has_diapers: boolean
+  other_products: string | null
+  documentation_included: boolean
+  has_room_cooler: boolean
+  room_cooler_serial: string | null
+  has_cold_chain_cooler: boolean
+  cold_chain_cooler_serial: string | null
+  notes: string | null
+  items: ShipmentItem[]
+  temperature_logs: ShipmentTemperatureLog[]
+  temperature_ranges: Record<CoolerType, TemperatureRange>
+  signature: ShipmentSignature | null
+  photos: ShipmentPhoto[]
+  status_history: ShipmentStatusChange[]
+  abilities: ShipmentAbilities
+  created_by: NamedRef | null
+  created_at: string
+  updated_at: string
+  deleted_at: string | null
+}
+
+export type ShipmentItemPayload = {
+  /** Con `id` se actualiza la línea; sin él se crea. Las que no se envían se borran. */
+  id?: number
+  name: string
+  national_code: string | null
+  quantity: number
+  batch: string | null
+  expiry_date: string | null
+  requires_cold_chain: boolean
+  notes: string | null
+}
+
+/** Cuerpo completo de `POST /shipments` y `PUT /shipments/{id}` (no hay actualización parcial). */
+export type ShipmentPayload = {
+  type: 'residencia' | 'clinica'
+  pharmacy_id: number
+  center_id: number
+  driver_id: number | null
+  scheduled_at: string | null
+  num_packages: number
+  num_containers: number
+  container_serials: string | null
+  has_food_box: boolean
+  has_diapers: boolean
+  other_products: string | null
+  documentation_included: boolean
+  has_room_cooler: boolean
+  room_cooler_serial: string | null
+  has_cold_chain_cooler: boolean
+  cold_chain_cooler_serial: string | null
+  notes: string | null
+  items: ShipmentItemPayload[]
+  publish: boolean
+}

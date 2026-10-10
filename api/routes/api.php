@@ -30,12 +30,18 @@ use App\Http\Controllers\Public\PricingController;
 use App\Http\Controllers\Public\PublicCenterInvitationController;
 use App\Http\Controllers\Public\SignupController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\Shipments\DriverCandidatesController;
+use App\Http\Controllers\Shipments\ShipmentActionController;
+use App\Http\Controllers\Shipments\ShipmentController;
+use App\Http\Controllers\Shipments\ShipmentEvidenceController;
+use App\Http\Controllers\Shipments\ShipmentPdfController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
 use App\Models\CenterInvitation;
 use App\Models\Pharmacy;
 use App\Models\Role;
+use App\Models\Shipment;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
@@ -113,6 +119,23 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         ->can('delete', 'centerInvitation');
     Route::post('/center-invitations/{centerInvitation}/resend', [CenterInvitationController::class, 'resend'])
         ->can('resend', 'centerInvitation')->middleware('throttle:center-invitations-create');
+    Route::get('/shipments', [ShipmentController::class, 'index'])->can('viewAny', Shipment::class);
+    Route::get('/shipments/driver-candidates', DriverCandidatesController::class)->can('assignDriver', Shipment::class);
+    Route::post('/shipments', [ShipmentController::class, 'store'])->can('create', Shipment::class);
+    Route::get('/shipments/{shipment}', [ShipmentController::class, 'show'])->withTrashed()->can('view', 'shipment');
+    Route::put('/shipments/{shipment}', [ShipmentController::class, 'update'])->can('update', 'shipment');
+    Route::delete('/shipments/{shipment}', [ShipmentController::class, 'destroy'])->can('delete', 'shipment');
+    Route::post('/shipments/{shipment}/restore', [ShipmentController::class, 'restore'])->withTrashed()->can('restore', 'shipment');
+    Route::delete('/shipments/{shipment}/force', [ShipmentController::class, 'forceDestroy'])->withTrashed()->can('forceDelete', 'shipment');
+    Route::post('/shipments/{shipment}/publish', [ShipmentActionController::class, 'publish'])->can('publish', 'shipment');
+    Route::post('/shipments/{shipment}/depart', [ShipmentActionController::class, 'depart'])->can('depart', 'shipment');
+    Route::post('/shipments/{shipment}/deliver', [ShipmentActionController::class, 'deliver'])->can('deliver', 'shipment');
+    Route::post('/shipments/{shipment}/fail', [ShipmentActionController::class, 'fail'])->can('fail', 'shipment');
+    Route::post('/shipments/{shipment}/return', [ShipmentActionController::class, 'registerReturn'])->can('registerReturn', 'shipment');
+    Route::post('/shipments/{shipment}/cancel', [ShipmentActionController::class, 'cancel'])->can('cancel', 'shipment');
+    Route::post('/shipments/{shipment}/temperature-logs', [ShipmentEvidenceController::class, 'temperature'])->can('addTemperature', 'shipment');
+    Route::post('/shipments/{shipment}/photos', [ShipmentEvidenceController::class, 'photo'])->can('addPhoto', 'shipment');
+    Route::get('/shipments/{shipment}/pdf', ShipmentPdfController::class)->withTrashed()->can('downloadPdf', 'shipment');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

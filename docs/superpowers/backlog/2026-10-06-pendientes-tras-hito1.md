@@ -91,3 +91,9 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - `SessionGuard` (providers) expulsa al login a quien abre una página pública (`/invitacion-centro`, `/registro`) con una sesión ya revocada; omitirlo en las rutas de `(public)`.
 - Retención: borrar o anonimizar el email de las invitaciones cerradas (usadas, caducadas o revocadas) pasado un plazo.
 - El email de alta de centro enlaza a la ficha aunque quien invitó ya no la vea (acabará en 404).
+
+## Tras el hito 5 (web)
+
+- Filtro «Conductor» del listado de albaranes: usa `GET /users` (exige `users.view`) y lista hasta 100 usuarios, conductores o no. Si se necesita, un endpoint de conductores del cliente.
+- Selector «Centro» del formulario de albaranes: usa `GET /centers` (exige `centers.view`) con los 100 primeros. Quien crea albaranes sin `centers.view` no puede elegir centro.
+- Domicilio (`type = domicilio`): fuera del hito 5; la web solo tiene su etiqueta.

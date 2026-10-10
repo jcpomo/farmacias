@@ -5,6 +5,7 @@ import HomeWorkOutlined from '@mui/icons-material/HomeWorkOutlined'
 import LocalPharmacyOutlined from '@mui/icons-material/LocalPharmacyOutlined'
 import MarkEmailUnreadOutlined from '@mui/icons-material/MarkEmailUnreadOutlined'
 import PeopleOutlined from '@mui/icons-material/PeopleOutlined'
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined'
 import type { SvgIconComponent } from '@mui/icons-material'
 
@@ -22,6 +23,7 @@ export const tenantNav: NavItem[] = [
   { label: es.nav.home, href: '/', icon: HomeOutlined },
   { label: es.nav.pharmacies, href: '/farmacias', icon: LocalPharmacyOutlined, permission: 'pharmacies.view' },
   { label: es.nav.centers, href: '/centros', icon: HomeWorkOutlined, permission: 'centers.view' },
+  { label: es.nav.shipments, href: '/albaranes', icon: ReceiptLongOutlined, permission: 'shipments.view' },
   { label: es.nav.users, href: '/usuarios', icon: PeopleOutlined, permission: 'users.view' },
   { label: es.nav.roles, href: '/roles', icon: AdminPanelSettingsOutlined, permission: 'roles.manage' },
   { label: es.nav.subscription, href: '/suscripcion', icon: CreditCardOutlined, permission: 'billing.manage' },

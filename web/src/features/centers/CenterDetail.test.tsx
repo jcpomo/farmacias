@@ -37,6 +37,10 @@ vi.mock('@/features/files/FileList', () => ({
   ),
 }))
 
+vi.mock('@/features/shipments/ShipmentsTable', () => ({
+  ShipmentsTable: ({ fixed }: { fixed?: { centerId?: number } }) => <div>{`shipments:${fixed?.centerId}`}</div>,
+}))
+
 const t = es.centers
 const noAbilities = { update: false, delete: false, manage_documents: false, download_report: false }
 
@@ -141,5 +145,30 @@ describe('CenterDetail', () => {
     account = makeAccount({ permissions: ['centers.view', 'users.view'] })
     render(<CenterDetail id={5} />)
     expect(screen.getByRole('tab', { name: t.tabs.technicians })).toBeInTheDocument()
+  })
+
+  it('la pestaña «Albaranes» solo aparece con shipments.view y lista los del centro', async () => {
+    const { unmount } = render(<CenterDetail id={5} />)
+    expect(screen.queryByRole('tab', { name: t.tabs.shipments })).not.toBeInTheDocument()
+    unmount()
+
+    account = makeAccount({ permissions: ['centers.view', 'shipments.view'] })
+    render(<CenterDetail id={5} />)
+    await userEvent.click(screen.getByRole('tab', { name: t.tabs.shipments }))
+
+    expect(screen.getByText('shipments:5')).toBeInTheDocument()
+  })
+
+  it('si tiene albaranes sin cerrar, el borrado muestra el mensaje de la API y se queda', async () => {
+    const message = 'Este centro tiene 2 albaranes sin cerrar.'
+    remove.mockRejectedValue(new ApiError(409, 'RESOURCE_IN_USE', message))
+    render(<CenterDetail id={5} />)
+
+    await userEvent.click(screen.getByRole('button', { name: es.common.delete }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: es.common.delete }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(enqueueSnackbar).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
   })
 })

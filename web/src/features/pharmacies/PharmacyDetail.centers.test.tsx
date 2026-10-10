@@ -68,4 +68,16 @@ describe('PharmacyDetail y centros', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(enqueueSnackbar).not.toHaveBeenCalled()
   })
+
+  it('si tiene albaranes sin cerrar, el borrado muestra el mensaje de la API', async () => {
+    const message = 'Esta farmacia tiene 4 albaranes sin cerrar.'
+    remove.mockRejectedValue(new ApiError(409, 'RESOURCE_IN_USE', message))
+    account = makeAccount({ permissions: ['pharmacies.view', 'pharmacies.delete'] })
+    render(<PharmacyDetail id={10} />)
+
+    await userEvent.click(screen.getByRole('button', { name: es.common.delete }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: es.common.delete }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+  })
 })

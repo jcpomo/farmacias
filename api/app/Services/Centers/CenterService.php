@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Centers;
 
+use App\Exceptions\ApiException;
 use App\Models\Center;
 use App\Models\Pharmacy;
+use App\Models\Shipment;
 use App\Models\User;
+use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanLimits;
 use App\Support\Tenancy\TenantLock;
 use Illuminate\Support\Facades\DB;
@@ -71,11 +74,24 @@ final class CenterService
     }
 
     /**
-     * Borrado lógico: conserva farmacias, técnicos y documentos para poder restaurarlo.
+     * Borrado lógico: conserva farmacias, técnicos y documentos para poder restaurarlo. Con albaranes sin cerrar
+     * (borrador, pendiente o en ruta, fuera de la papelera) responde 409 (hito 5, §2). Bloquea el cliente: el alta,
+     * la edición y la restauración de albaranes también lo bloquean.
      */
     public function delete(Center $center): void
     {
-        $center->delete();
+        DB::transaction(function () use ($center): void {
+            $this->lock->acquire();
+            $open = Shipment::query()->where('center_id', $center->id)->whereIn('status', Shipment::OPEN_STATUSES)->count();
+
+            if ($open > 0) {
+                throw new ApiException(ErrorCode::ResourceInUse, $open === 1
+                    ? 'Este centro tiene 1 albarán sin cerrar.'
+                    : "Este centro tiene {$open} albaranes sin cerrar.", 409);
+            }
+
+            $center->delete();
+        });
     }
 
     /**

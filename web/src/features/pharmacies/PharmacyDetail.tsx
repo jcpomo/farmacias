@@ -14,6 +14,7 @@ import { LoadError } from '@/components/feedback/LoadError'
 import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
 import { PharmacyCentersTable } from '@/features/centers/PharmacyCentersTable'
 import { FileList } from '@/features/files/FileList'
+import { ShipmentsTable } from '@/features/shipments/ShipmentsTable'
 import { UsersTable } from '@/features/users/UsersTable'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
@@ -24,7 +25,7 @@ import { PharmacySummary } from './PharmacySummary'
 
 const t = es.pharmacies
 
-type PharmacyTab = 'summary' | 'users' | 'centers' | 'documents'
+type PharmacyTab = 'summary' | 'users' | 'centers' | 'shipments' | 'documents'
 
 export function PharmacyDetail({ id }: { id: number }) {
   const router = useRouter()
@@ -52,8 +53,8 @@ export function PharmacyDetail({ id }: { id: number }) {
     } catch (e) {
       const apiError = toApiError(e)
 
-      // 409 RESOURCE_IN_USE: atiende en exclusiva algún centro. El mensaje de la API dice cuántos y qué hacer.
-      if (apiError.status === 409) setInUse(apiError.message)
+      // 409 RESOURCE_IN_USE: atiende en exclusiva algún centro o tiene albaranes sin cerrar. El mensaje de la API dice qué hacer.
+      if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
       else enqueueSnackbar(apiError.message, { variant: 'error' })
     } finally {
       setConfirming(false)
@@ -96,6 +97,9 @@ export function PharmacyDetail({ id }: { id: number }) {
         <Tab value="summary" label={t.tabs.summary} {...tabProps('pharmacy', 'summary')} />
         {can('users.view') && <Tab value="users" label={t.tabs.users} {...tabProps('pharmacy', 'users')} />}
         {can('centers.view') && <Tab value="centers" label={t.tabs.centers} {...tabProps('pharmacy', 'centers')} />}
+        {can('shipments.view') && (
+          <Tab value="shipments" label={t.tabs.shipments} {...tabProps('pharmacy', 'shipments')} />
+        )}
         <Tab value="documents" label={t.tabs.documents} {...tabProps('pharmacy', 'documents')} />
       </Tabs>
       <TabPanel idPrefix="pharmacy" value="summary" current={tab}>
@@ -109,6 +113,11 @@ export function PharmacyDetail({ id }: { id: number }) {
       {can('centers.view') && (
         <TabPanel idPrefix="pharmacy" value="centers" current={tab}>
           <PharmacyCentersTable pharmacyId={id} />
+        </TabPanel>
+      )}
+      {can('shipments.view') && (
+        <TabPanel idPrefix="pharmacy" value="shipments" current={tab}>
+          <ShipmentsTable fixed={{ pharmacyId: id }} />
         </TabPanel>
       )}
       <TabPanel idPrefix="pharmacy" value="documents" current={tab}>

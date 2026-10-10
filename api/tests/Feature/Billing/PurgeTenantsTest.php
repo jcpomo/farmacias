@@ -9,13 +9,18 @@ use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
 use App\Models\Role;
+use App\Models\Shipment;
+use App\Models\ShipmentStatusHistory;
 use App\Models\Tenant;
 use App\Models\TenantConsent;
+use App\Models\TenantSequence;
 use App\Models\User;
 use App\Services\Files\FileStorage;
 use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
+use App\Services\Shipments\ShipmentEvidence;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
@@ -49,6 +54,20 @@ function fullTenant(array $attributes = []): Tenant
     $trashed = makeCenter($tenant, [$pharmacy]);
     inTenant($tenant, fn () => $trashed->delete());
 
+    // Albaranes (hito 5): uno entregado con todas sus tablas hijas, firma y foto, otro en la papelera y la secuencia.
+    $delivered = makeShipment($tenant, $pharmacy, $center, ['status' => Shipment::STATUS_DELIVERED, 'driver_id' => $owner->id, 'created_by' => $owner->id]);
+    inTenant($tenant, function () use ($delivered, $owner): void {
+        DB::transaction(fn (): int => TenantSequence::next('shipments.2026'));
+        $delivered->items()->create(['position' => 0, 'name' => 'Omeprazol', 'quantity' => 1]);
+        $delivered->temperatureLogs()->create(['cooler_type' => 'room', 'temp_celsius' => 20, 'recorded_at' => now(), 'is_out_of_range' => false, 'recorded_by' => $owner->id]);
+        $delivered->locations()->create(['lat' => 39.47, 'lng' => -0.37, 'recorded_at' => now()]);
+        ShipmentStatusHistory::record($delivered, null, Shipment::STATUS_DRAFT, $owner, null);
+        app(ShipmentEvidence::class)->storeSignature($delivered, base64_decode(SIGNATURE_PNG_BASE64), 'María', null, now(), $owner);
+        app(ShipmentEvidence::class)->storePhoto($delivered, UploadedFile::fake()->image('foto.jpg'), $owner);
+    });
+    $trashedShipment = makeShipment($tenant, $pharmacy, $center);
+    inTenant($tenant, fn () => $trashedShipment->delete());
+
     return $tenant;
 }
 
@@ -81,7 +100,11 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('subscriptions'))->toBe(1)
-        ->and($survivor('files'))->toBe(2)
+        ->and($survivor('files'))->toBe(4)
+        ->and($survivor('shipments'))->toBe(2)
+        ->and($survivor('shipment_items'))->toBe(1)
+        ->and($survivor('shipment_signatures'))->toBe(1)
+        ->and($survivor('tenant_sequences'))->toBe(1)
         ->and($survivor('centers'))->toBe(2)
         ->and(DB::table('center_pharmacy')->count())->toBe(2)
         ->and(DB::table('center_user')->count())->toBe(1)

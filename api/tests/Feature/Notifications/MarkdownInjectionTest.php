@@ -8,6 +8,7 @@ use App\Notifications\Centers\CenterInvitationCompletedMail;
 use App\Notifications\Centers\CenterInvitationMail;
 use App\Notifications\DemoRequestReceived;
 use App\Notifications\SetPasswordNotification;
+use App\Notifications\Shipments\ShipmentAssignedMail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Notifications\Messages\MailMessage;
 
@@ -40,6 +41,14 @@ it('no convierte en enlace el texto de la solicitud de demo', function () {
     ]);
 
     $html = renderedHtml((new DemoRequestReceived($demo))->toMail(new stdClass));
+
+    expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
+});
+
+it('no convierte en enlace el nombre de la farmacia ni del centro en el aviso al conductor', function () {
+    $mail = new ShipmentAssignedMail(1, 12, 'ALB-2026-0001', EVIL_LINK, EVIL_LINK, null);
+
+    $html = renderedHtml($mail->toMail(new User(['name' => 'Ana'])));
 
     expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
 });

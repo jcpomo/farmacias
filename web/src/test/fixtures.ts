@@ -6,6 +6,9 @@ import type {
   OptionItem,
   Pharmacy,
   SessionData,
+  Shipment,
+  ShipmentAbilities,
+  ShipmentListItem,
   TenantUser,
 } from '@/lib/api/types'
 
@@ -431,6 +434,112 @@ export function makeCenterInvitation(overrides: Partial<CenterInvitationWithUrl>
     created_by: { id: 1, name: 'Ana López' },
     center: null,
     url: `http://localhost:3000/invitacion-centro/${'a'.repeat(64)}`,
+    ...overrides,
+  }
+}
+
+export const NO_SHIPMENT_ABILITIES: ShipmentAbilities = {
+  update: false,
+  delete: false,
+  publish: false,
+  depart: false,
+  deliver: false,
+  fail: false,
+  return: false,
+  cancel: false,
+  add_temperature: false,
+  add_photo: false,
+  download_pdf: false,
+}
+
+/** Un borrador con una línea, nevera ambiente y conductor, como lo devuelve `GET /shipments/{id}`. */
+export function makeShipment(overrides: Partial<Shipment> = {}): Shipment {
+  return {
+    id: 12,
+    uuid: '0b6d3c1e-2f7a-4c55-9a51-3c4b8a1d2e70',
+    code: 'ALB-2026-0007',
+    type: 'residencia',
+    status: 'draft',
+    pharmacy: { id: 10, name: 'Farmacia Centro' },
+    center: { id: 5, name: 'Residencia Los Olivos', address: 'Calle Mayor 10', city: 'Valencia' },
+    driver: { id: 7, name: 'Ana Ruiz', email: 'ana@farmacia.com' },
+    scheduled_at: '2026-10-10T08:00:00+00:00',
+    departed_at: null,
+    arrived_at: null,
+    completed_at: null,
+    num_packages: 2,
+    num_containers: 1,
+    container_serials: 'C-1',
+    has_food_box: false,
+    has_diapers: true,
+    other_products: null,
+    documentation_included: true,
+    has_room_cooler: true,
+    room_cooler_serial: 'R-9',
+    has_cold_chain_cooler: false,
+    cold_chain_cooler_serial: null,
+    notes: null,
+    items: [
+      {
+        id: 5,
+        position: 0,
+        name: 'Omeprazol 20 mg',
+        national_code: '123456',
+        quantity: 2,
+        batch: 'L1',
+        expiry_date: '2027-01-31',
+        requires_cold_chain: false,
+        is_returned: false,
+        return_reason: null,
+        notes: null,
+      },
+    ],
+    temperature_logs: [],
+    temperature_ranges: { room: { min: 15, max: 25 }, cold_chain: { min: 2, max: 8 } },
+    signature: null,
+    photos: [],
+    status_history: [
+      {
+        id: 1,
+        from_status: null,
+        to_status: 'draft',
+        reason: null,
+        changed_at: '2026-10-09T09:00:00+00:00',
+        changed_by: { id: 1, name: 'Ana López' },
+      },
+    ],
+    abilities: {
+      ...NO_SHIPMENT_ABILITIES,
+      update: true,
+      delete: true,
+      publish: true,
+      cancel: true,
+      add_temperature: true,
+      add_photo: true,
+      download_pdf: true,
+    },
+    created_by: { id: 1, name: 'Ana López' },
+    created_at: '2026-10-09T09:00:00+00:00',
+    updated_at: '2026-10-09T09:00:00+00:00',
+    deleted_at: null,
+    ...overrides,
+  }
+}
+
+export function makeShipmentListItem(overrides: Partial<ShipmentListItem> = {}): ShipmentListItem {
+  return {
+    id: 12,
+    uuid: '0b6d3c1e-2f7a-4c55-9a51-3c4b8a1d2e70',
+    code: 'ALB-2026-0007',
+    type: 'residencia',
+    status: 'pending',
+    scheduled_at: '2026-10-10T08:00:00+00:00',
+    pharmacy: { id: 10, name: 'Farmacia Centro' },
+    center: { id: 5, name: 'Residencia Los Olivos' },
+    driver: { id: 7, name: 'Ana Ruiz' },
+    items_count: 3,
+    created_at: '2026-10-09T09:00:00+00:00',
+    deleted_at: null,
     ...overrides,
   }
 }

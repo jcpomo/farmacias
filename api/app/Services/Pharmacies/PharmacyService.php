@@ -7,6 +7,7 @@ namespace App\Services\Pharmacies;
 use App\Exceptions\ApiException;
 use App\Models\Center;
 use App\Models\Pharmacy;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanLimits;
@@ -60,12 +61,29 @@ final class PharmacyService
             }
 
             $this->assertNotExclusiveForCenters($pharmacy);
+            $this->assertNoOpenShipments($pharmacy);
 
             $pharmacy->users()->detach();
             // También de los centros en la papelera: al restaurarlos, si no les queda farmacia, se pide otra.
             $pharmacy->centers()->detach();
             $pharmacy->delete();
         });
+    }
+
+    /**
+     * Una farmacia con albaranes sin cerrar (borrador, pendiente o en ruta, fuera de la papelera) no se borra (hito 5, §2).
+     */
+    private function assertNoOpenShipments(Pharmacy $pharmacy): void
+    {
+        $open = Shipment::query()->where('pharmacy_id', $pharmacy->id)->whereIn('status', Shipment::OPEN_STATUSES)->count();
+
+        if ($open === 0) {
+            return;
+        }
+
+        throw new ApiException(ErrorCode::ResourceInUse, $open === 1
+            ? 'Esta farmacia tiene 1 albarán sin cerrar.'
+            : "Esta farmacia tiene {$open} albaranes sin cerrar.", 409);
     }
 
     /**

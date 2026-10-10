@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 // MUI 7 no marca el FormControl con `Mui-error` de forma fiable: los controles declaran `aria-invalid` (también cada
 // radio/casilla de un grupo con error).
 const INVALID = '[aria-invalid="true"]'
-const FOCUSABLE = 'input:not([aria-hidden="true"]):not([type="hidden"]), textarea, [role="combobox"], button'
+const FOCUSABLE =
+  'input:not([aria-hidden="true"]):not([type="hidden"]), textarea, [role="combobox"], button, [tabindex]:not([tabindex="-1"])'
 
 /** Primer control inválido de un contenedor: el que lleva `aria-invalid` o, en los grupos (radios, casillas), su primer input. */
 export function findFirstInvalidControl(container: HTMLElement): HTMLElement | null {

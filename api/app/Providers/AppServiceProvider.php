@@ -13,6 +13,7 @@ use App\Services\Geocoding\NominatimGeocoder;
 use App\Services\Purge\CentersPurger;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\FilesPurger;
+use App\Services\Purge\ShipmentsPurger;
 use App\Services\Purge\TenantPurger;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
@@ -38,7 +39,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(Geocoder::class, NominatimGeocoder::class);
 
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
-        $this->app->tag([FilesPurger::class, CentersPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
+        // ShipmentsPurger, el primero: la firma de un albarán apunta a files y los albaranes, a centros y farmacias.
+        $this->app->tag([ShipmentsPurger::class, FilesPurger::class, CentersPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')
             ->giveTagged('gesfar.purgers');

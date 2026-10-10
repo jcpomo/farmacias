@@ -6,6 +6,7 @@ namespace App\Services\Users;
 
 use App\Exceptions\ApiException;
 use App\Models\Role;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Auth\PasswordLinks;
 use App\Services\Centers\TechnicianAssignments;
@@ -119,6 +120,7 @@ final class UserService
             }
 
             $this->assertNotLastOwner($target);
+            $this->assertNotDriving($target);
             $target->forceFill(['active' => false])->save();
             $target->tokens()->delete();
 
@@ -166,6 +168,9 @@ final class UserService
             }
 
             $this->assertNotLastOwner($target);
+            $this->assertNotDriving($target);
+            // Sus borradores (también los de la papelera) quedan sin conductor; los cerrados conservan quién los repartió.
+            Shipment::withTrashed()->where('driver_id', $target->id)->where('status', Shipment::STATUS_DRAFT)->update(['driver_id' => null]);
 
             $target->tokens()->delete();
             $target->syncRoles([]);
@@ -262,6 +267,23 @@ final class UserService
         if ($target->is($actor)) {
             throw new ApiException(ErrorCode::ValidationFailed, $message, 422);
         }
+    }
+
+    /**
+     * Un conductor con albaranes pendientes o en ruta no se borra ni se desactiva (hito 5, §2). Se llama con el cliente
+     * bloqueado (TenantLock): publicar y reasignar albaranes también lo bloquean.
+     */
+    private function assertNotDriving(User $target): void
+    {
+        $count = Shipment::query()->where('driver_id', $target->id)->whereIn('status', Shipment::DRIVING_STATUSES)->count();
+
+        if ($count === 0) {
+            return;
+        }
+
+        throw new ApiException(ErrorCode::ResourceInUse, $count === 1
+            ? 'Es el conductor de 1 albarán pendiente o en ruta. Reasígnalo antes.'
+            : "Es el conductor de {$count} albaranes pendientes o en ruta. Reasígnalos antes.", 409);
     }
 
     /**
