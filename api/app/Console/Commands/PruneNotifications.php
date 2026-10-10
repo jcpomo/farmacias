@@ -15,7 +15,7 @@ class PruneNotifications extends Command
 {
     protected $signature = 'gesfar:prune-notifications';
 
-    protected $description = 'Borra los avisos leídos de más de 90 días y todos los de más de 180';
+    protected $description = 'Borra los avisos leídos y los antiguos de la campana según los plazos de config/gesfar/notifications.php';
 
     public function handle(TenantContext $context): int
     {
