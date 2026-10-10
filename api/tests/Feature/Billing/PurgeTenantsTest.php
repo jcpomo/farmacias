@@ -68,6 +68,10 @@ function fullTenant(array $attributes = []): Tenant
     $trashedShipment = makeShipment($tenant, $pharmacy, $center);
     inTenant($tenant, fn () => $trashedShipment->delete());
 
+    // Avisos (hito 6A): uno de facturación y otro de albarán del Titular en la campana.
+    makeBellNotification($owner, 'Tu prueba termina pronto');
+    makeBellNotification($owner);
+
     return $tenant;
 }
 
@@ -99,6 +103,7 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('center_invitations'))->toBe(1)
         ->and($survivor('tenant_consents'))->toBe(1)
         ->and($survivor('tenant_notices'))->toBe(1)
+        ->and($survivor('notifications'))->toBe(2)
         ->and($survivor('subscriptions'))->toBe(1)
         ->and($survivor('files'))->toBe(4)
         ->and($survivor('shipments'))->toBe(2)

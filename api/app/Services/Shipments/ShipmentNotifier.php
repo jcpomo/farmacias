@@ -43,6 +43,8 @@ final class ShipmentNotifier
 
     public const KINDS = [self::ASSIGNED, self::DEPARTED, self::DELIVERED, self::FAILED, self::RETURNED, self::TEMPERATURE_OUT_OF_RANGE];
 
+    private const READING_REQUIRED = 'El aviso de temperatura necesita la lectura.';
+
     public function __construct(private readonly TenantContext $context) {}
 
     public function notify(Shipment $shipment, string $kind, User $actor, ?ShipmentTemperatureLog $reading = null): void
@@ -52,7 +54,7 @@ final class ShipmentNotifier
         }
 
         if ($kind === self::TEMPERATURE_OUT_OF_RANGE && $reading === null) {
-            throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.');
+            throw new InvalidArgumentException(self::READING_REQUIRED);
         }
 
         $recipient = $this->recipient($shipment, $kind === self::ASSIGNED ? $shipment->driver_id : $shipment->created_by, $actor);
@@ -92,7 +94,7 @@ final class ShipmentNotifier
             self::DELIVERED => new ShipmentDeliveredNotification($tenantId, $snapshot, $by),
             self::FAILED => new ShipmentFailedNotification($tenantId, $snapshot, $by),
             self::RETURNED => new ShipmentReturnedNotification($tenantId, $snapshot, $by),
-            self::TEMPERATURE_OUT_OF_RANGE => $this->temperature($tenantId, $snapshot, $by, $reading ?? throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.')),
+            self::TEMPERATURE_OUT_OF_RANGE => $this->temperature($tenantId, $snapshot, $by, $reading ?? throw new InvalidArgumentException(self::READING_REQUIRED)),
             default => throw new InvalidArgumentException("Tipo de aviso de albarán sin clase: {$kind}."),
         };
     }
