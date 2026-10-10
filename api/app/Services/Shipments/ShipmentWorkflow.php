@@ -27,12 +27,13 @@ final class ShipmentWorkflow
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
         private readonly ShipmentEvidence $evidence,
-        private readonly DriverNotifier $notifier,
+        private readonly ShipmentNotifier $notifier,
     ) {}
 
     /**
      * Borrador → pendiente. Exige un conductor que pueda hacer el reparto (activo, con shipments.deliver y con la
-     * farmacia) y le envía el email (en cola, después del commit). Bloquea antes el cliente: desactivar o borrar al conductor (UserService) también lo bloquea.
+     * farmacia) y le avisa (campana y email, en cola, después del commit). Bloquea antes el cliente: desactivar o borrar
+     * al conductor (UserService) también lo bloquea.
      */
     public function publish(Shipment $shipment, User $actor): Shipment
     {
@@ -49,7 +50,7 @@ final class ShipmentWorkflow
                 }
             });
 
-            $this->notifier->assigned($published);
+            $this->notifier->notify($published, ShipmentNotifier::ASSIGNED, $actor);
 
             return $published;
         });

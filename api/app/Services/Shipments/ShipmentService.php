@@ -41,7 +41,7 @@ final class ShipmentService
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
         private readonly ShipmentWorkflow $workflow,
-        private readonly DriverNotifier $notifier,
+        private readonly ShipmentNotifier $notifier,
     ) {}
 
     /**
@@ -105,7 +105,7 @@ final class ShipmentService
             $locked->refresh();
 
             if ($reassigned) {
-                $this->notifier->assigned($locked);
+                $this->notifier->notify($locked, ShipmentNotifier::ASSIGNED, $actor);
             }
 
             return $locked;
