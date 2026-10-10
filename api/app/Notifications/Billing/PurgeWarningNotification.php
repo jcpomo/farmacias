@@ -4,16 +4,15 @@ declare(strict_types=1);
 
 namespace App\Notifications\Billing;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
 
-class PurgeWarningNotification extends Notification implements ShouldQueue
+/**
+ * Aviso de borrado definitivo próximo. No está en el catálogo de la campana (hito 6A, §3): solo email y sin
+ * preferencia, porque avisa de una pérdida de datos.
+ */
+class PurgeWarningNotification extends BillingNotification
 {
-    use Queueable;
-
     public function __construct(public readonly int $daysLeft, public readonly Carbon $purgeAt)
     {
         $this->afterCommit();

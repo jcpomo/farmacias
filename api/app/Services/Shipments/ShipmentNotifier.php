@@ -51,6 +51,10 @@ final class ShipmentNotifier
             throw new InvalidArgumentException("Tipo de aviso de albarán desconocido: {$kind}.");
         }
 
+        if ($kind === self::TEMPERATURE_OUT_OF_RANGE && $reading === null) {
+            throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.');
+        }
+
         $recipient = $this->recipient($shipment, $kind === self::ASSIGNED ? $shipment->driver_id : $shipment->created_by, $actor);
 
         if ($recipient === null) {
@@ -88,7 +92,7 @@ final class ShipmentNotifier
             self::DELIVERED => new ShipmentDeliveredNotification($tenantId, $snapshot, $by),
             self::FAILED => new ShipmentFailedNotification($tenantId, $snapshot, $by),
             self::RETURNED => new ShipmentReturnedNotification($tenantId, $snapshot, $by),
-            self::TEMPERATURE_OUT_OF_RANGE => $this->temperature($tenantId, $snapshot, $by, $reading),
+            self::TEMPERATURE_OUT_OF_RANGE => $this->temperature($tenantId, $snapshot, $by, $reading ?? throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.')),
             default => throw new InvalidArgumentException("Tipo de aviso de albarán sin clase: {$kind}."),
         };
     }
@@ -96,12 +100,8 @@ final class ShipmentNotifier
     /**
      * @param  array{id: int, name: string}  $by
      */
-    private function temperature(int $tenantId, ShipmentSnapshot $snapshot, array $by, ?ShipmentTemperatureLog $reading): ShipmentTemperatureNotification
+    private function temperature(int $tenantId, ShipmentSnapshot $snapshot, array $by, ShipmentTemperatureLog $reading): ShipmentTemperatureNotification
     {
-        if ($reading === null) {
-            throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.');
-        }
-
         return new ShipmentTemperatureNotification(
             $tenantId,
             $snapshot,

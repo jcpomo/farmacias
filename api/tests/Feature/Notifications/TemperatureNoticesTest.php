@@ -148,6 +148,16 @@ it('el aviso de temperatura necesita la lectura', function () {
         ->toThrow(InvalidArgumentException::class);
 });
 
+it('el aviso de temperatura sin lectura lanza aunque no haya destinatario', function () {
+    Notification::fake();
+    $s = temperatureScenario();
+    $shipment = temperatureShipment($s, Shipment::STATUS_IN_TRANSIT);
+    $creator = User::query()->findOrFail($shipment->created_by);
+
+    expect(fn () => inTenant($s['tenant'], fn () => app(ShipmentNotifier::class)->notify($shipment, ShipmentNotifier::TEMPERATURE_OUT_OF_RANGE, $creator)))
+        ->toThrow(InvalidArgumentException::class);
+});
+
 it('una entrega que falla después de registrar una lectura fuera de rango no deja ningún aviso', function () {
     $s = temperatureScenario();
     $shipment = temperatureShipment($s, Shipment::STATUS_IN_TRANSIT);

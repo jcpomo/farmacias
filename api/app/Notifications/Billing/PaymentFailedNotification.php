@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 namespace App\Notifications\Billing;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use App\Support\Notifications\BellData;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class PaymentFailedNotification extends Notification implements ShouldQueue
+class PaymentFailedNotification extends BillingNotification
 {
-    use Queueable;
-
     public function __construct()
     {
         $this->afterCommit();
@@ -23,7 +19,7 @@ class PaymentFailedNotification extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
-        return ['mail'];
+        return $this->bellAndMail($notifiable);
     }
 
     public function toMail(object $notifiable): MailMessage
@@ -32,5 +28,13 @@ class PaymentFailedNotification extends Notification implements ShouldQueue
             ->subject('No hemos podido cobrar tu suscripción de Gesfar')
             ->line('Stripe reintentará el cobro en los próximos días. Revisa o actualiza tu método de pago para no perder el acceso.')
             ->action('Revisar método de pago', config('gesfar.app.front_url').'/suscripcion');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toDatabase(object $notifiable): array
+    {
+        return BellData::make('billing.payment_failed', 'No hemos podido cobrar tu suscripción', 'Revisa o actualiza tu método de pago para no perder el acceso.', '/suscripcion', null, null);
     }
 }
