@@ -34,6 +34,8 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Resetear el team de Spatie (`setPermissionsTeamId(null)`) al terminar cada petición si se usan workers de larga vida (Octane o FrankenPHP worker). Viene del hito 3.
 - Archivos en S3 real (o MinIO): comprobar la URL firmada con `ResponseContentDisposition`, y que la versión de libmagic del servidor detecta DOCX, XLSX, ODT y ODS con su MIME propio (si no, salen como `application/zip` y se rechazan).
 - Rellenar `FILES_DISK=s3` y las variables `AWS_*` en producción.
+- `DB_CONNECTION=mysql` también en producción (MariaDB): con el driver `mariadb` las columnas `uuid()` pasan al tipo nativo `UUID` y los ids de los avisos (`Str::orderedUuid`) dejan de ordenarse por tiempo.
+- Vaciar la cola antes de desplegar el hito 6A: los trabajos antiguos de `ShipmentAssignedMail` fallarían porque la clase ya no existe.
 
 ### Web
 - **Revisión legal obligatoria** de `web/src/content/legal.ts` (condiciones y privacidad) y datos del responsable antes de abrir el registro público.
@@ -114,3 +116,7 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Filtro «Conductor» del listado de albaranes: usa `GET /users` (exige `users.view`) y lista hasta 100 usuarios, conductores o no. Si se necesita, un endpoint de conductores del cliente.
 - Selector «Centro» del formulario de albaranes: usa `GET /centers` (exige `centers.view`) con los 100 primeros. Quien crea albaranes sin `centers.view` no puede elegir centro.
 - Domicilio (`type = domicilio`): fuera del hito 5; la web solo tiene su etiqueta.
+
+## Tras el hito 6A (notificaciones)
+- Pista visual en los interruptores de «Avisos por email» mientras se guarda (ahora solo `aria-disabled`, sin aspecto deshabilitado).
+- Mover `afterCommit()` al constructor de `BillingNotification` antes de añadir avisos nuevos de facturación.
