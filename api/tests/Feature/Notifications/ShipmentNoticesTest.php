@@ -226,3 +226,22 @@ it('si la transacción se deshace no se crea ningún aviso ni sale ningún email
     expect(DB::table('notifications')->where('notifiable_id', $s['pharmacist']->id)->count())->toBe(1)
         ->and(array_column($sent->getArrayCopy(), 'channel'))->toBe(['database', 'mail']);
 });
+
+it('ni la campana ni el email de fallida o devolución llevan el motivo', function (string $action, string $class, string $reason) {
+    Notification::fake();
+    $s = noticeScenario();
+    $shipment = noticeShipment($s, Shipment::STATUS_IN_TRANSIT);
+    Sanctum::actingAs($s['driver']);
+
+    $this->postJson("/api/shipments/{$shipment->id}/{$action}", ['reason' => $reason])->assertOk();
+
+    Notification::assertSentTo($s['pharmacist'], $class, function ($n) use ($s, $reason): bool {
+        $html = (string) $n->toMail($s['pharmacist'])->render();
+        $bell = json_encode($n->toDatabase($s['pharmacist']), JSON_UNESCAPED_UNICODE);
+
+        return ! str_contains($html, $reason) && ! str_contains((string) $bell, $reason);
+    });
+})->with([
+    'fallida' => ['fail', ShipmentFailedNotification::class, 'Paciente con diagnóstico reservado'],
+    'devolución' => ['return', ShipmentReturnedNotification::class, 'Medicación rechazada por el paciente'],
+]);

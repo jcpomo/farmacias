@@ -12,6 +12,7 @@ use App\Notifications\Shipments\ShipmentAssignedNotification;
 use App\Notifications\Shipments\ShipmentFailedNotification;
 use App\Notifications\Shipments\ShipmentReturnedNotification;
 use App\Notifications\Shipments\ShipmentSnapshot;
+use App\Notifications\Shipments\ShipmentTemperatureNotification;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Notifications\Messages\MailMessage;
 
@@ -69,4 +70,12 @@ it('no convierte en enlace el nombre del centro en los avisos de entrega fallida
 
         expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
     }
+});
+
+it('no convierte en enlace el nombre del centro en el aviso de temperatura', function () {
+    $notification = new ShipmentTemperatureNotification(1, new ShipmentSnapshot(12, 'ALB-2026-0001', 'Farmacia', EVIL_LINK, null), null, 'Nevera de ambiente', '27,5 °C', '15–25 °C');
+
+    $html = renderedHtml($notification->toMail(new User(['name' => 'Ana'])));
+
+    expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
 });

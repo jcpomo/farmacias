@@ -14,7 +14,9 @@ use App\Notifications\Shipments\ShipmentFailedNotification;
 use App\Notifications\Shipments\ShipmentNotification;
 use App\Notifications\Shipments\ShipmentReturnedNotification;
 use App\Notifications\Shipments\ShipmentSnapshot;
+use App\Notifications\Shipments\ShipmentTemperatureNotification;
 use App\Support\Notifications\BellData;
+use App\Support\Shipments\TemperatureRanges;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 use InvalidArgumentException;
@@ -86,7 +88,27 @@ final class ShipmentNotifier
             self::DELIVERED => new ShipmentDeliveredNotification($tenantId, $snapshot, $by),
             self::FAILED => new ShipmentFailedNotification($tenantId, $snapshot, $by),
             self::RETURNED => new ShipmentReturnedNotification($tenantId, $snapshot, $by),
+            self::TEMPERATURE_OUT_OF_RANGE => $this->temperature($tenantId, $snapshot, $by, $reading),
             default => throw new InvalidArgumentException("Tipo de aviso de albarán sin clase: {$kind}."),
         };
+    }
+
+    /**
+     * @param  array{id: int, name: string}  $by
+     */
+    private function temperature(int $tenantId, ShipmentSnapshot $snapshot, array $by, ?ShipmentTemperatureLog $reading): ShipmentTemperatureNotification
+    {
+        if ($reading === null) {
+            throw new InvalidArgumentException('El aviso de temperatura necesita la lectura.');
+        }
+
+        return new ShipmentTemperatureNotification(
+            $tenantId,
+            $snapshot,
+            $by,
+            TemperatureRanges::LABELS[$reading->cooler_type],
+            TemperatureRanges::formatCelsius((float) $reading->temp_celsius),
+            TemperatureRanges::describe($reading->cooler_type),
+        );
     }
 }

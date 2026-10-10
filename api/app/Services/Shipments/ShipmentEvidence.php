@@ -39,7 +39,7 @@ final class ShipmentEvidence
 
     private const READING_FIELDS = [TemperatureRanges::ROOM => 'room_temp', TemperatureRanges::COLD_CHAIN => 'cold_chain_temp'];
 
-    public function __construct(private readonly FileStorage $files) {}
+    public function __construct(private readonly FileStorage $files, private readonly ShipmentNotifier $notifier) {}
 
     public static function carries(Shipment $shipment, string $cooler): bool
     {
@@ -80,10 +80,11 @@ final class ShipmentEvidence
 
     /**
      * Una lectura manual. is_out_of_range se calcula aquí con el rango vigente y no cambia si luego cambia el rango.
+     * Fuera de rango, avisa a quien creó el albarán (hito 6A): un aviso por lectura, dentro de la transacción de quien llama.
      */
     public function logTemperature(Shipment $shipment, string $cooler, float $celsius, CarbonInterface $at, User $actor, ?string $notes): ShipmentTemperatureLog
     {
-        return $shipment->temperatureLogs()->create([
+        $log = $shipment->temperatureLogs()->create([
             'cooler_type' => $cooler,
             'temp_celsius' => $celsius,
             'recorded_at' => $at,
@@ -92,6 +93,12 @@ final class ShipmentEvidence
             'recorded_by' => $actor->id,
             'notes' => $notes,
         ]);
+
+        if ($log->is_out_of_range) {
+            $this->notifier->notify($shipment, ShipmentNotifier::TEMPERATURE_OUT_OF_RANGE, $actor, $log);
+        }
+
+        return $log;
     }
 
     /**

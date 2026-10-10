@@ -58,6 +58,14 @@ final class TemperatureRanges
         return self::number($range['min']).'–'.self::number($range['max']).' °C';
     }
 
+    /**
+     * «27,5 °C», «-1,5 °C», «26 °C»: lectura para los avisos, con el mismo formato que los rangos.
+     */
+    public static function formatCelsius(float $celsius): string
+    {
+        return self::number($celsius).' °C';
+    }
+
     private static function number(float $value): string
     {
         return rtrim(rtrim(number_format($value, 2, ',', ''), '0'), ',');
