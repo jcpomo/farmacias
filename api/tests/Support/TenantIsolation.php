@@ -17,9 +17,11 @@ use Tests\TestCase;
  * - post: URL de acciones; POST sin cuerpo; responden 404.
  * - link: [método, URL, payload, campo]; responde 422 con error de validación en ese campo.
  *
+ * $victimId puede ser un UUID (avisos).
+ *
  * @param  array{list?: string, show?: string, update?: array{0: string, 1: array<string, mixed>}, delete?: string, post?: list<string>, link?: list<array{0: string, 1: string, 2: array<string, mixed>, 3: string}>}  $routes
  */
-function assertTenantIsolation(TestCase $test, User $intruder, int $victimId, array $routes): void
+function assertTenantIsolation(TestCase $test, User $intruder, int|string $victimId, array $routes): void
 {
     Sanctum::actingAs($intruder);
     $url = fn (string $template): string => str_replace('{id}', (string) $victimId, $template);

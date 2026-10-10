@@ -24,6 +24,18 @@ const PUBLIC_API_ROUTES = [
 ];
 
 /**
+ * Rutas de cliente que no exigen suscripción (grupo tenant.billing) además de /billing: los avisos (hito 6A, §4.2).
+ */
+const SUBSCRIPTION_EXEMPT_ROUTES = [
+    'api/notifications',
+    'api/notifications/unread-count',
+    'api/notifications/read-all',
+    'api/notifications/{notification}/read',
+    'api/notifications/{notification}',
+    'api/me/notification-preferences',
+];
+
+/**
  * @return list<RouteDefinition>
  */
 function apiRoutes(): array
@@ -49,7 +61,7 @@ it('las rutas de plataforma usan platform y el resto de rutas privadas usan tena
         $middleware = $route->gatherMiddleware();
         $expected = match (true) {
             str_starts_with($uri, 'api/platform/') => 'platform',
-            $uri === 'api/billing' || str_starts_with($uri, 'api/billing/') => 'tenant.billing',
+            $uri === 'api/billing' || str_starts_with($uri, 'api/billing/') || in_array($uri, SUBSCRIPTION_EXEMPT_ROUTES, true) => 'tenant.billing',
             default => 'tenant',
         };
         expect(in_array($expected, $middleware, true))->toBeTrue("La ruta {$uri} debería usar el middleware {$expected}");
@@ -132,13 +144,20 @@ it('la auditoría detecta una ruta de cliente sin EnsureSubscriptionActive', fun
 /**
  * Rutas de cliente que no llevan `can:` porque solo actúan sobre el propio usuario o su cliente.
  */
-const SELF_SCOPED_TENANT_ROUTES = ['api/account', 'api/me', 'api/me/password', 'api/me/avatar'];
+const SELF_SCOPED_TENANT_ROUTES = [
+    'api/account', 'api/me', 'api/me/password', 'api/me/avatar',
+    // Avisos (hito 6A): cada usuario solo consulta y cambia los suyos.
+    'api/notifications', 'api/notifications/unread-count', 'api/notifications/read-all',
+    'api/notifications/{notification}/read', 'api/notifications/{notification}', 'api/me/notification-preferences',
+];
 
 function lacksAuthorization(RouteDefinition $route): bool
 {
     $middleware = $route->gatherMiddleware();
 
-    if (! in_array('tenant', $middleware, true) || in_array($route->uri(), SELF_SCOPED_TENANT_ROUTES, true)) {
+    $isTenantRoute = in_array('tenant', $middleware, true) || in_array('tenant.billing', $middleware, true);
+
+    if (! $isTenantRoute || in_array($route->uri(), SELF_SCOPED_TENANT_ROUTES, true)) {
         return false;
     }
 
@@ -168,4 +187,18 @@ it('la auditoría detecta una ruta de cliente sin can:', function () {
 
     expect(lacksAuthorization($bare))->toBeTrue()
         ->and(lacksAuthorization($authorized))->toBeFalse();
+});
+
+it('las rutas sin suscripción de la lista existen', function () {
+    $uris = array_map(fn (RouteDefinition $r) => $r->uri(), apiRoutes());
+
+    foreach (SUBSCRIPTION_EXEMPT_ROUTES as $uri) {
+        expect(in_array($uri, $uris, true))->toBeTrue("No existe la ruta {$uri}");
+    }
+});
+
+it('la auditoría detecta una ruta tenant.billing sin can:', function () {
+    $bare = Route::middleware(['auth:sanctum', 'tenant.billing'])->get('api/__audit-test/billing-sin-policy', fn () => 'x');
+
+    expect(lacksAuthorization($bare))->toBeTrue();
 });

@@ -19,6 +19,8 @@ use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
 use App\Http\Controllers\GeocodeController;
+use App\Http\Controllers\Notifications\NotificationController;
+use App\Http\Controllers\Notifications\NotificationPreferencesController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
@@ -143,6 +145,17 @@ Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->pre
     Route::post('/checkout', [BillingController::class, 'checkout']);
     Route::put('/plan', [BillingController::class, 'updatePlan']);
     Route::post('/portal', [BillingController::class, 'portal']);
+});
+
+// Avisos (hito 6A, §4.2): sin exigir suscripción, para que el Titular lea el de cuenta bloqueada. Cada usuario, solo los suyos.
+Route::middleware(['auth:sanctum', 'tenant.billing'])->group(function (): void {
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->whereUuid('notification');
+    Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereUuid('notification');
+    Route::get('/me/notification-preferences', [NotificationPreferencesController::class, 'show']);
+    Route::put('/me/notification-preferences', [NotificationPreferencesController::class, 'update']);
 });
 
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook']);

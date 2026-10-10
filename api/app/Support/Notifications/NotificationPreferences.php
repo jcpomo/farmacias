@@ -55,11 +55,11 @@ final class NotificationPreferences
         ];
 
         if (array_key_exists(self::SHIPMENTS, $changes)) {
-            $preferences[self::SHIPMENTS] = $changes[self::SHIPMENTS];
+            $preferences[self::SHIPMENTS] = (bool) $changes[self::SHIPMENTS];
         }
 
         if (array_key_exists(self::BILLING, $changes) && $user->isOwner()) {
-            $preferences[self::BILLING] = $changes[self::BILLING];
+            $preferences[self::BILLING] = (bool) $changes[self::BILLING];
         }
 
         $user->forceFill(['notification_preferences' => $preferences])->save();
