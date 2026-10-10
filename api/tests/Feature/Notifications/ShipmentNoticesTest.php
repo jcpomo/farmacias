@@ -245,3 +245,21 @@ it('ni la campana ni el email de fallida o devolución llevan el motivo', functi
     'fallida' => ['fail', ShipmentFailedNotification::class, 'Paciente con diagnóstico reservado'],
     'devolución' => ['return', ShipmentReturnedNotification::class, 'Medicación rechazada por el paciente'],
 ]);
+
+it('dos avisos creados en el mismo segundo se listan el más reciente primero', function () {
+    $this->travelTo(now()->startOfSecond());
+    $s = noticeScenario();
+    $shipment = noticeShipment($s, Shipment::STATUS_PENDING);
+    recordSentNotifications();
+    Sanctum::actingAs($s['driver']);
+
+    $this->postJson("/api/shipments/{$shipment->id}/depart")->assertOk();
+    $this->postJson("/api/shipments/{$shipment->id}/fail", ['reason' => 'Nadie en recepción'])->assertOk();
+
+    expect(DB::table('notifications')->pluck('created_at')->unique())->toHaveCount(1);
+
+    Sanctum::actingAs($s['pharmacist']);
+    $this->getJson('/api/notifications')->assertOk()
+        ->assertJsonPath('data.0.title', 'Entrega fallida')
+        ->assertJsonPath('data.1.title', 'Albarán en ruta');
+});

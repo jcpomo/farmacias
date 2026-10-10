@@ -9,6 +9,7 @@ use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Channels\DatabaseChannel;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Str;
 use LogicException;
 
 /**
@@ -29,7 +30,10 @@ final class TenantDatabaseChannel extends DatabaseChannel
             throw new LogicException('El aviso no corresponde al cliente del contexto.');
         }
 
-        $model = $notifiable->notifications()->make($this->buildPayload($notifiable, $notification));
+        // El framework reparte un UUID v4 (aleatorio) por destinatario y no se puede fijar en la notificación (un id
+        // preasignado sería el mismo para todos los destinatarios y chocaría en la clave primaria). Aquí se sustituye por
+        // uno ordenado en el tiempo para que, a igual `created_at`, `ORDER BY id DESC` devuelva el más reciente primero.
+        $model = $notifiable->notifications()->make([...$this->buildPayload($notifiable, $notification), 'id' => (string) Str::orderedUuid()]);
         $model->forceFill(['tenant_id' => $tenantId])->save();
 
         return $model;
