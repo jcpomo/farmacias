@@ -15,8 +15,9 @@ const t = es.notifications.email
 const TITLE_ID = 'email-preferences-title'
 
 /**
- * «Avisos por email» del perfil (spec §5): se guarda al cambiar. Mientras se guarda, los interruptores se desactivan
- * y muestran lo que se está guardando; así un segundo cambio no sale con el valor viejo del otro grupo.
+ * «Avisos por email» del perfil (spec §5): se guarda al cambiar. Mientras se guarda, los interruptores quedan con
+ * `aria-disabled` (no `disabled`: el navegador sacaría el foco del que se acaba de pulsar), muestran lo que se está
+ * guardando e ignoran cambios; así un segundo cambio no sale con el valor viejo del otro grupo.
  */
 export function NotificationPreferencesCard() {
   const { enqueueSnackbar } = useSnackbar()
@@ -24,6 +25,8 @@ export function NotificationPreferencesCard() {
   const update = useUpdateNotificationPreferences()
 
   const change = async (current: NotificationPreferences, group: PreferenceGroup, value: boolean) => {
+    if (update.isPending) return
+
     try {
       await update.mutateAsync(toPreferencesPayload(current, group, value))
       enqueueSnackbar(t.saved, { variant: 'success' })
@@ -33,7 +36,8 @@ export function NotificationPreferencesCard() {
   }
 
   const body = () => {
-    if (preferences.isError) return <LoadError error={preferences.error} onRetry={preferences.refetch} />
+    if (preferences.isError && !preferences.data)
+      return <LoadError error={preferences.error} onRetry={preferences.refetch} />
     if (preferences.isPending || !preferences.data) return <CircularProgress size={24} aria-label={es.common.loading} />
 
     const saved = preferences.data
@@ -47,7 +51,7 @@ export function NotificationPreferencesCard() {
           control={
             <Switch
               checked={shown.shipments}
-              disabled={update.isPending}
+              slotProps={{ input: { 'aria-disabled': update.isPending } }}
               onChange={(_, checked) => void change(saved, 'shipments', checked)}
             />
           }
@@ -59,7 +63,7 @@ export function NotificationPreferencesCard() {
             control={
               <Switch
                 checked={shown.billing}
-                disabled={update.isPending}
+                slotProps={{ input: { 'aria-disabled': update.isPending } }}
                 onChange={(_, checked) => void change(saved, 'billing', checked)}
               />
             }

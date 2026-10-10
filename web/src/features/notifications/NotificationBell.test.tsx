@@ -6,6 +6,7 @@ import { es } from '@/i18n/es'
 import { NotificationBell } from './NotificationBell'
 
 const useUnreadCount = vi.fn()
+const refetch = vi.fn()
 
 vi.mock('./api', () => ({ useUnreadCount: () => useUnreadCount() }))
 vi.mock('./NotificationsPanel', () => ({
@@ -23,7 +24,7 @@ describe('NotificationBell', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('se anuncia con el número de avisos sin leer y lo pinta en el badge', () => {
-    useUnreadCount.mockReturnValue({ data: 3 })
+    useUnreadCount.mockReturnValue({ data: 3, refetch })
     render(<NotificationBell />)
 
     const bell = screen.getByRole('button', { name: 'Notificaciones, 3 sin leer' })
@@ -31,7 +32,7 @@ describe('NotificationBell', () => {
   })
 
   it('a partir de 100 el badge pinta «99+», pero el nombre accesible dice el número real', () => {
-    useUnreadCount.mockReturnValue({ data: 150 })
+    useUnreadCount.mockReturnValue({ data: 150, refetch })
     render(<NotificationBell />)
 
     const bell = screen.getByRole('button', { name: t.bellAria(150) })
@@ -39,15 +40,25 @@ describe('NotificationBell', () => {
   })
 
   it('mientras carga (o si falla) cuenta 0 y no pinta badge', () => {
-    useUnreadCount.mockReturnValue({ data: undefined })
+    useUnreadCount.mockReturnValue({ data: undefined, refetch })
     render(<NotificationBell />)
 
     const bell = screen.getByRole('button', { name: t.bellAria(0) })
     expect(within(bell).queryByText('0')).not.toBeInTheDocument()
   })
 
+  it('al abrir el panel vuelve a pedir el contador', async () => {
+    useUnreadCount.mockReturnValue({ data: 2, refetch })
+    render(<NotificationBell />)
+
+    expect(refetch).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: t.bellAria(2) }))
+
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
   it('abre el panel como diálogo «Notificaciones», se cierra con Escape y devuelve el foco a la campana', async () => {
-    useUnreadCount.mockReturnValue({ data: 2 })
+    useUnreadCount.mockReturnValue({ data: 2, refetch })
     render(<NotificationBell />)
     const bell = screen.getByRole('button', { name: t.bellAria(2) })
 
@@ -64,7 +75,7 @@ describe('NotificationBell', () => {
   })
 
   it('el panel puede cerrarse a sí mismo (al navegar)', async () => {
-    useUnreadCount.mockReturnValue({ data: 1 })
+    useUnreadCount.mockReturnValue({ data: 1, refetch })
     render(<NotificationBell />)
 
     await userEvent.click(screen.getByRole('button', { name: t.bellAria(1) }))

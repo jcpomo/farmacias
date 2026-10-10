@@ -74,7 +74,7 @@ export function NotificationsPanel({ unreadCount, onClose }: Props) {
         </Button>
       </Stack>
       <Divider />
-      {latest.isError ? (
+      {latest.isError && !latest.data ? (
         <Box p={2}>
           <LoadError error={latest.error} onRetry={latest.refetch} />
         </Box>

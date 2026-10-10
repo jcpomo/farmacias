@@ -20,11 +20,16 @@ export function NotificationBell() {
   const count = unread.data ?? 0
   const open = anchor !== null
   const close = () => setAnchor(null)
+  // El contador se sondea cada 30 s: al abrir el panel se pide de nuevo para que coincida con la lista recién cargada.
+  const openPanel = (element: HTMLElement) => {
+    setAnchor(element)
+    void unread.refetch()
+  }
 
   return (
     <>
       <IconButton
-        onClick={event => setAnchor(event.currentTarget)}
+        onClick={event => openPanel(event.currentTarget)}
         aria-label={t.bellAria(count)}
         aria-haspopup="dialog"
         aria-expanded={open}

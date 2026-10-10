@@ -132,4 +132,16 @@ describe('NotificationsPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: es.common.retry }))
     expect(refetch).toHaveBeenCalled()
   })
+
+  it('si falla un refresco con avisos ya cargados, los sigue mostrando', () => {
+    useLatestNotifications.mockReturnValue({
+      ...loaded([makeNotification()]),
+      isError: true,
+      error: new ApiError(500, 'HTTP_ERROR', 'Error del servidor.'),
+    })
+    render(<NotificationsPanel unreadCount={1} onClose={onClose} />)
+
+    expect(screen.queryByText('Error del servidor.')).not.toBeInTheDocument()
+    expect(screen.getByText(/Entrega fallida/)).toBeInTheDocument()
+  })
 })

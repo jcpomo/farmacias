@@ -88,14 +88,42 @@ describe('NotificationPreferencesCard', () => {
     expect(screen.getByRole('switch', { name: t.shipments })).toBeChecked()
   })
 
-  it('mientras se guarda, los interruptores se desactivan y muestran el valor que se está guardando', () => {
+  it('mientras se guarda, los interruptores quedan aria-disabled, conservan el foco e ignoran un segundo cambio', async () => {
+    mutateAsync.mockReturnValue(new Promise(() => {}))
+    const { rerender } = render(<NotificationPreferencesCard />)
+    const shipments = screen.getByRole('switch', { name: t.shipments })
+
+    shipments.focus()
+    await userEvent.keyboard(' ')
+    expect(mutateAsync).toHaveBeenCalledTimes(1)
+
+    update = { mutateAsync, isPending: true, variables: { shipments: false, billing: true } }
+    rerender(<NotificationPreferencesCard />)
+
+    expect(shipments).toHaveAttribute('aria-disabled', 'true')
+    expect(shipments).not.toBeDisabled()
+    expect(shipments).toHaveFocus()
+    await userEvent.keyboard(' ')
+    await userEvent.click(screen.getByRole('switch', { name: t.billing }))
+    expect(mutateAsync).toHaveBeenCalledTimes(1)
+  })
+
+  it('si falla un refresco con datos ya cargados, no oculta los interruptores', () => {
+    preferences = { ...loaded({ shipments: true, billing: true }), isError: true, error: new Error('x') }
+    render(<NotificationPreferencesCard />)
+
+    expect(screen.getByRole('switch', { name: t.shipments })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: es.common.retry })).not.toBeInTheDocument()
+  })
+
+  it('mientras se guarda, los interruptores muestran el valor que se está guardando', () => {
     update = { mutateAsync, isPending: true, variables: { shipments: false, billing: true } }
     render(<NotificationPreferencesCard />)
 
     const shipments = screen.getByRole('switch', { name: t.shipments })
     expect(shipments).not.toBeChecked()
-    expect(shipments).toBeDisabled()
-    expect(screen.getByRole('switch', { name: t.billing })).toBeDisabled()
+    expect(shipments).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('switch', { name: t.billing })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('si no se pueden cargar, muestra el error con «Reintentar»', async () => {
