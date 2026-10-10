@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react'
 import { useState, type ReactNode } from 'react'
 
 import { BillingBanner } from '@/features/billing/BillingBanner'
+import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { filterNav, platformNav, tenantNav } from '@/features/navigation/nav'
 import { es } from '@/i18n/es'
 
@@ -58,6 +59,7 @@ export function AppShell({ variant, children }: { variant: 'tenant' | 'platform'
           <Typography variant="h3" sx={{ flexGrow: 1 }} noWrap>
             {title}
           </Typography>
+          {variant === 'tenant' && <NotificationBell />}
           <UserMenu />
         </Toolbar>
       </AppBar>
