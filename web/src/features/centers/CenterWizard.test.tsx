@@ -187,7 +187,14 @@ describe('CenterWizard', () => {
     render(<CenterWizard />)
 
     expect(screen.getByRole('combobox', { name: startsWith(f.status) })).toHaveTextContent('Pendiente')
-    await userEvent.click(screen.getByRole('link', { name: es.common.cancel }))
+    // Sin cambios no hay aviso y el enlace navega: jsdom no implementa la navegación, se cancela el clic en captura.
+    const cancelNavigation = (event: Event) => event.preventDefault()
+    document.addEventListener('click', cancelNavigation, true)
+    try {
+      await userEvent.click(screen.getByRole('link', { name: es.common.cancel }))
+    } finally {
+      document.removeEventListener('click', cancelNavigation, true)
+    }
 
     expect(confirm).not.toHaveBeenCalled()
     confirm.mockRestore()
