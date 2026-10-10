@@ -44,6 +44,23 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Pruebas de extremo a extremo con Playwright: login, y la sesión que se cierra tras un 401.
 - Seguridad de las cabeceras: decidir HSTS `preload` cuando el dominio sea definitivo.
 
+### Copias de seguridad y recuperación
+- Copia completa diaria de MariaDB, comprimida y cifrada, fuera del servidor (S3 u otro proveedor; Dokploy trae copias programadas).
+- Recuperación a un momento exacto: copiar también los binlogs de MariaDB.
+- Retención: 7 diarias, 4 semanales y 12 mensuales.
+- Versionado del bucket S3 de archivos (documentos, fotos y firmas).
+- Prueba de restauración mensual en una base aparte, con su procedimiento escrito en `docs/superpowers/runbooks/`.
+- Procedimiento escrito para recuperar los datos de un solo cliente: restaurar la copia en una base temporal y copiar solo sus filas por `tenant_id`.
+
+### Seguridad de los datos
+- Usuario de MariaDB de la API con permisos mínimos (sin DDL ni administración); la base sin acceso desde internet, solo desde la API.
+- Cifrado de los campos sensibles en la base (cast `encrypted` de Laravel), obligatorio antes de guardar datos de pacientes (albaranes a domicilio).
+- Verificación en dos pasos (TOTP) para Titulares y Super-administradores.
+- Actualizaciones de seguridad del servidor y de las dependencias (`composer audit`, `pnpm audit` en CI).
+
+## Hito 6 o 7: exportación por cliente
+- Comando `gesfar:export-tenant {id}` que genera un ZIP con todos los datos y archivos del cliente: portabilidad del RGPD, baja de un cliente y copia antes de la purga de los 30 días.
+
 ## Pulido de suscripciones (pendiente tras hito 2)
 
 - Web: un 422 en `plan.*` del alta vuelve al paso 1 sin explicar el error (mostrar aviso).
