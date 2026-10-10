@@ -88,7 +88,14 @@ describe('NotificationsTable', () => {
   it('el enlace del título marca como leído un aviso sin leer', () => {
     render(<NotificationsTable />)
 
-    fireEvent.click(screen.getByRole('link', { name: 'Entrega fallida' }))
+    // jsdom no implementa la navegación: se cancela el clic por defecto en captura (el enlace detiene la propagación).
+    const cancelNavigation = (event: Event) => event.preventDefault()
+    document.addEventListener('click', cancelNavigation, true)
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Entrega fallida' }))
+    } finally {
+      document.removeEventListener('click', cancelNavigation, true)
+    }
 
     expect(markReadSilently).toHaveBeenCalledWith(makeNotification().id)
   })

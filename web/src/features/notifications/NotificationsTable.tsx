@@ -60,6 +60,7 @@ export function NotificationsTable() {
 
   const columns = notificationColumns({
     onVisit: row => {
+      // Si marcar como leído falla se ignora a propósito: la navegación del enlace sigue adelante.
       if (row.read_at === null) markRead.mutate(row.id)
     },
     onMarkRead: row => void runMarkRead(row),
