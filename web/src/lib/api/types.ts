@@ -610,3 +610,24 @@ export type ShipmentPayload = {
   items: ShipmentItemPayload[]
   publish: boolean
 }
+
+/**
+ * Aviso de la campana (hito 6A, spec §4.2). `id` es un uuid. `url` es una ruta interna de la web; aun así se comprueba
+ * con `internalPath` antes de navegar. Título y texto llegan ya en español.
+ */
+export type AppNotification = {
+  id: string
+  kind: string
+  title: string
+  body: string
+  url: string | null
+  actor: NamedRef | null
+  read_at: string | null
+  created_at: string
+}
+
+/** Grupos de email (spec §2). `billing` es `null` si quien consulta no es Titular (no aplica). */
+export type NotificationPreferences = { shipments: boolean; billing: boolean | null }
+
+/** Cuerpo de `PUT /me/notification-preferences`: `billing` solo lo envía un Titular. */
+export type NotificationPreferencesPayload = { shipments: boolean; billing?: boolean }

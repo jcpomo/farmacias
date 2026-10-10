@@ -1,4 +1,5 @@
 import type {
+  AppNotification,
   Center,
   CenterInvitationWithUrl,
   CenterListItem,
@@ -540,6 +541,20 @@ export function makeShipmentListItem(overrides: Partial<ShipmentListItem> = {}):
     items_count: 3,
     created_at: '2026-10-09T09:00:00+00:00',
     deleted_at: null,
+    ...overrides,
+  }
+}
+
+export function makeNotification(overrides: Partial<AppNotification> = {}): AppNotification {
+  return {
+    id: '9f1c2b7e-1d2a-4c3b-8e4f-000000000001',
+    kind: 'shipment.failed',
+    title: 'Entrega fallida',
+    body: 'ALB-2026-0007 · Residencia Los Olivos',
+    url: '/albaranes/12',
+    actor: { id: 3, name: 'Luis Gómez' },
+    read_at: null,
+    created_at: '2026-10-10T08:55:00Z',
     ...overrides,
   }
 }
