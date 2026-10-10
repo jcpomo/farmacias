@@ -65,7 +65,7 @@ final class ShipmentWorkflow
             $at = OccurredAt::resolve($occurredAt, 'occurred_at');
             $this->evidence->logCoolerReadings($locked, $roomTemp, $coldChainTemp, $at, $actor);
             $locked->departed_at = $at;
-        });
+        }, ShipmentNotifier::DEPARTED);
     }
 
     /**
@@ -93,7 +93,7 @@ final class ShipmentWorkflow
                 }
 
                 $locked->forceFill(['arrived_at' => $at, 'completed_at' => $at]);
-            });
+            }, ShipmentNotifier::DELIVERED);
         } catch (Throwable $e) {
             foreach ($stored as $file) {
                 Storage::disk($file->disk)->delete($file->path);
@@ -105,7 +105,7 @@ final class ShipmentWorkflow
 
     public function fail(Shipment $shipment, User $actor, string $reason): Shipment
     {
-        return $this->transition($shipment, 'fail', $actor, $reason);
+        return $this->transition($shipment, 'fail', $actor, $reason, null, ShipmentNotifier::FAILED);
     }
 
     /**
@@ -122,7 +122,7 @@ final class ShipmentWorkflow
 
             $locked->items()->whereKey($itemIds)->get()
                 ->each(fn (ShipmentItem $item) => $item->forceFill(['is_returned' => true, 'return_reason' => $reason])->save());
-        });
+        }, ShipmentNotifier::RETURNED);
     }
 
     public function cancel(Shipment $shipment, User $actor, ?string $reason): Shipment
@@ -132,13 +132,15 @@ final class ShipmentWorkflow
 
     /**
      * Esqueleto común: fila bloqueada → transición válida desde el estado ACTUAL (si no, 422 INVALID_TRANSITION) →
-     * efectos de la acción → estado, autor y cierre → historial. Un estado final sin completed_at lo cierra ahora.
+     * efectos de la acción → estado, autor y cierre → historial → aviso (hito 6A), todo en la misma transacción: el
+     * aviso va con afterCommit y no sale si algo se deshace. Un estado final sin completed_at lo cierra ahora.
      *
      * @param  (callable(Shipment): void)|null  $apply
+     * @param  string|null  $notice  uno de ShipmentNotifier::KINDS
      */
-    private function transition(Shipment $shipment, string $action, User $actor, ?string $reason, ?callable $apply = null): Shipment
+    private function transition(Shipment $shipment, string $action, User $actor, ?string $reason, ?callable $apply = null, ?string $notice = null): Shipment
     {
-        return DB::transaction(function () use ($shipment, $action, $actor, $reason, $apply): Shipment {
+        return DB::transaction(function () use ($shipment, $action, $actor, $reason, $apply, $notice): Shipment {
             $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
             $from = $locked->status;
             $to = ShipmentStateMachine::target($action, $from);
@@ -155,6 +157,10 @@ final class ShipmentWorkflow
 
             $locked->save();
             ShipmentStatusHistory::record($locked, $from, $to, $actor, $reason);
+
+            if ($notice !== null) {
+                $this->notifier->notify($locked, $notice, $actor);
+            }
 
             return $locked;
         });

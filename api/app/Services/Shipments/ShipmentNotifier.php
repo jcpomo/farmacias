@@ -8,7 +8,11 @@ use App\Models\Shipment;
 use App\Models\ShipmentTemperatureLog;
 use App\Models\User;
 use App\Notifications\Shipments\ShipmentAssignedNotification;
+use App\Notifications\Shipments\ShipmentDeliveredNotification;
+use App\Notifications\Shipments\ShipmentDepartedNotification;
+use App\Notifications\Shipments\ShipmentFailedNotification;
 use App\Notifications\Shipments\ShipmentNotification;
+use App\Notifications\Shipments\ShipmentReturnedNotification;
 use App\Notifications\Shipments\ShipmentSnapshot;
 use App\Support\Notifications\BellData;
 use App\Support\Tenancy\TenantContext;
@@ -78,6 +82,10 @@ final class ShipmentNotifier
 
         return match ($kind) {
             self::ASSIGNED => new ShipmentAssignedNotification($tenantId, $snapshot, $by),
+            self::DEPARTED => new ShipmentDepartedNotification($tenantId, $snapshot, $by),
+            self::DELIVERED => new ShipmentDeliveredNotification($tenantId, $snapshot, $by),
+            self::FAILED => new ShipmentFailedNotification($tenantId, $snapshot, $by),
+            self::RETURNED => new ShipmentReturnedNotification($tenantId, $snapshot, $by),
             default => throw new InvalidArgumentException("Tipo de aviso de albarán sin clase: {$kind}."),
         };
     }

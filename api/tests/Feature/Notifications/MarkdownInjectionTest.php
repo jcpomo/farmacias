@@ -9,6 +9,8 @@ use App\Notifications\Centers\CenterInvitationMail;
 use App\Notifications\DemoRequestReceived;
 use App\Notifications\SetPasswordNotification;
 use App\Notifications\Shipments\ShipmentAssignedNotification;
+use App\Notifications\Shipments\ShipmentFailedNotification;
+use App\Notifications\Shipments\ShipmentReturnedNotification;
 use App\Notifications\Shipments\ShipmentSnapshot;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -57,4 +59,14 @@ it('no convierte en enlace el nombre de la farmacia ni del centro en el aviso al
 it('las notificaciones con enlaces vivos se cifran en la cola', function () {
     expect(new CenterInvitationMail(1, 'X', 'https://x.test/t', now()))->toBeInstanceOf(ShouldBeEncrypted::class)
         ->and(new SetPasswordNotification('tok'))->toBeInstanceOf(ShouldBeEncrypted::class);
+});
+it('no convierte en enlace el nombre del centro en los avisos de entrega fallida y devolución', function () {
+    $snapshot = new ShipmentSnapshot(12, 'ALB-2026-0001', 'Farmacia', EVIL_LINK, null);
+    $user = new User(['name' => 'Ana']);
+
+    foreach ([new ShipmentFailedNotification(1, $snapshot, null), new ShipmentReturnedNotification(1, $snapshot, null)] as $notification) {
+        $html = renderedHtml($notification->toMail($user));
+
+        expect($html)->not->toContain('href="https://evil.example"')->and($html)->toContain('Verifica tu cuenta');
+    }
 });
