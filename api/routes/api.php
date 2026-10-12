@@ -19,6 +19,8 @@ use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
 use App\Http\Controllers\GeocodeController;
+use App\Http\Controllers\Incidents\IncidentController;
+use App\Http\Controllers\Incidents\MentionCandidatesController;
 use App\Http\Controllers\Notifications\NotificationController;
 use App\Http\Controllers\Notifications\NotificationPreferencesController;
 use App\Http\Controllers\PermissionController;
@@ -41,6 +43,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
 use App\Models\CenterInvitation;
+use App\Models\Incident;
 use App\Models\Pharmacy;
 use App\Models\Role;
 use App\Models\Shipment;
@@ -138,6 +141,12 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/shipments/{shipment}/temperature-logs', [ShipmentEvidenceController::class, 'temperature'])->can('addTemperature', 'shipment');
     Route::post('/shipments/{shipment}/photos', [ShipmentEvidenceController::class, 'photo'])->can('addPhoto', 'shipment');
     Route::get('/shipments/{shipment}/pdf', ShipmentPdfController::class)->withTrashed()->can('downloadPdf', 'shipment');
+    Route::get('/incidents', [IncidentController::class, 'index'])->can('viewAny', Incident::class);
+    Route::get('/incidents/mention-candidates', MentionCandidatesController::class)->can('viewAny', Incident::class);
+    Route::post('/incidents', [IncidentController::class, 'store'])->can('create', Incident::class);
+    Route::get('/incidents/{incident}', [IncidentController::class, 'show'])->can('view', 'incident');
+    Route::put('/incidents/{incident}', [IncidentController::class, 'update'])->can('update', 'incident');
+    Route::delete('/incidents/{incident}', [IncidentController::class, 'destroy'])->can('delete', 'incident');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
