@@ -361,7 +361,6 @@ export const es = {
       users: 'Usuarios',
       centers: 'Centros',
       shipments: 'Albaranes',
-      incidents: 'Incidencias',
       documents: 'Documentos',
     },
     created: 'Farmacia creada.',

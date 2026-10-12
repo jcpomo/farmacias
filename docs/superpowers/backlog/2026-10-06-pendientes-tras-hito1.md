@@ -122,3 +122,7 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 ## Tras el hito 6A (notificaciones)
 - Pista visual en los interruptores de «Avisos por email» mientras se guarda (ahora solo `aria-disabled`, sin aspecto deshabilitado).
 - Mover `afterCommit()` al constructor de `BillingNotification` antes de añadir avisos nuevos de facturación.
+
+## Tras el hito 6B (web)
+- Selector de centro del alta de incidencias limitado a los 100 primeros de `GET /centers` (el de `?center_id=` se añade aparte): búsqueda en servidor si algún cliente tiene más.
+- `RichTextView` monta un editor de Tiptap por cada texto: si la línea de tiempo de una incidencia se hace larga, pintar el HTML guardado con un render estático (mismo esquema, sin editor).
