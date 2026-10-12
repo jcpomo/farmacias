@@ -29,6 +29,7 @@ final class IncidentService
     public function __construct(
         private readonly IncidentMentions $mentions,
         private readonly IncidentAttachments $attachments,
+        private readonly IncidentNotifier $notifier,
     ) {}
 
     /**
@@ -60,7 +61,8 @@ final class IncidentService
                 ])->save();
 
                 $this->attachments->attach($incident, $pending, $actor);
-                $this->mentions->sync($incident, null, $attributes['description'], 'description');
+                $mentioned = $this->mentions->sync($incident, null, $attributes['description'], 'description');
+                $this->notifier->notify($incident, IncidentNotifier::CREATED, $actor, $mentioned);
 
                 return $incident->refresh();
             });
@@ -81,7 +83,11 @@ final class IncidentService
             IncidentStateMachine::assertNotResolved($locked->status);
 
             $locked->fill($attributes)->forceFill(['updated_by' => $actor->id])->save();
-            $this->mentions->sync($locked, null, $attributes['description'], 'description');
+            $mentioned = $this->mentions->sync($locked, null, $attributes['description'], 'description');
+
+            if ($mentioned !== []) {
+                $this->notifier->notify($locked, IncidentNotifier::MENTIONED, $actor, $mentioned);
+            }
 
             return $locked->refresh();
         });

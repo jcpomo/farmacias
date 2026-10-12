@@ -137,7 +137,8 @@ it('un grupo desactivado no recibe email y un grupo desconocido es un error', fu
 
     expect(NotificationPreferences::wantsMail($user, 'shipments'))->toBeFalse()
         ->and(NotificationPreferences::wantsMail($user, 'billing'))->toBeTrue()
-        ->and(fn () => NotificationPreferences::wantsMail($user, 'incidents'))->toThrow(InvalidArgumentException::class);
+        ->and(NotificationPreferences::wantsMail($user, 'incidents'))->toBeTrue()
+        ->and(fn () => NotificationPreferences::wantsMail($user, 'desconocido'))->toThrow(InvalidArgumentException::class);
 });
 
 it('los emails de seguridad salen siempre, aunque el usuario lo haya desactivado todo', function () {
@@ -153,8 +154,8 @@ it('forUser: billing es null para quien no es Titular', function () {
     $pharmacist = makeTenantUser($tenant, role: BaseRole::PHARMACIST);
 
     inTenant($tenant, function () use ($owner, $pharmacist): void {
-        expect(NotificationPreferences::forUser($owner))->toBe(['shipments' => true, 'billing' => true])
-            ->and(NotificationPreferences::forUser($pharmacist))->toBe(['shipments' => true, 'billing' => null]);
+        expect(NotificationPreferences::forUser($owner))->toBe(['shipments' => true, 'billing' => true, 'incidents' => true])
+            ->and(NotificationPreferences::forUser($pharmacist))->toBe(['shipments' => true, 'billing' => null, 'incidents' => true]);
     });
 });
 
@@ -169,6 +170,6 @@ it('update: el Titular cambia los dos grupos; quien no lo es no cambia billing y
         NotificationPreferences::update($pharmacist, ['shipments' => false, 'billing' => true]);
     });
 
-    expect($owner->fresh()?->notification_preferences)->toEqual(['shipments' => false, 'billing' => false])
-        ->and($pharmacist->fresh()?->notification_preferences)->toEqual(['shipments' => false, 'billing' => false]);
+    expect($owner->fresh()?->notification_preferences)->toEqual(['shipments' => false, 'billing' => false, 'incidents' => true])
+        ->and($pharmacist->fresh()?->notification_preferences)->toEqual(['shipments' => false, 'billing' => false, 'incidents' => true]);
 });

@@ -17,7 +17,9 @@ final class NotificationPreferences
 
     public const BILLING = 'billing';
 
-    public const GROUPS = [self::SHIPMENTS, self::BILLING];
+    public const INCIDENTS = 'incidents';
+
+    public const GROUPS = [self::SHIPMENTS, self::BILLING, self::INCIDENTS];
 
     public static function wantsMail(User $user, string $group): bool
     {
@@ -30,29 +32,33 @@ final class NotificationPreferences
     }
 
     /**
-     * Lo que devuelve GET /me/notification-preferences: billing no aplica (null) a quien no es Titular.
+     * Lo que devuelve GET /me/notification-preferences: billing no aplica (null) a quien no es Titular; incidents, a
+     * quien no tiene incidents.view.
      *
-     * @return array{shipments: bool, billing: bool|null}
+     * @return array{shipments: bool, billing: bool|null, incidents: bool|null}
      */
     public static function forUser(User $user): array
     {
         return [
             'shipments' => self::wantsMail($user, self::SHIPMENTS),
             'billing' => $user->isOwner() ? self::wantsMail($user, self::BILLING) : null,
+            'incidents' => $user->checkPermissionTo('incidents.view') ? self::wantsMail($user, self::INCIDENTS) : null,
         ];
     }
 
     /**
-     * Guarda los dos grupos; billing solo lo cambia un Titular (a los demás se les conserva lo guardado).
+     * Guarda los tres grupos; billing solo lo cambia un Titular e incidents quien tiene incidents.view (a los demás se
+     * les conserva lo guardado).
      *
-     * @param  array{shipments?: bool, billing?: bool}  $changes
+     * @param  array{shipments?: bool, billing?: bool, incidents?: bool}  $changes
      */
     public static function update(User $user, array $changes): void
     {
-        $preferences = [
-            self::SHIPMENTS => self::wantsMail($user, self::SHIPMENTS),
-            self::BILLING => self::wantsMail($user, self::BILLING),
-        ];
+        $preferences = [];
+
+        foreach (self::GROUPS as $group) {
+            $preferences[$group] = self::wantsMail($user, $group);
+        }
 
         if (array_key_exists(self::SHIPMENTS, $changes)) {
             $preferences[self::SHIPMENTS] = (bool) $changes[self::SHIPMENTS];
@@ -60,6 +66,10 @@ final class NotificationPreferences
 
         if (array_key_exists(self::BILLING, $changes) && $user->isOwner()) {
             $preferences[self::BILLING] = (bool) $changes[self::BILLING];
+        }
+
+        if (array_key_exists(self::INCIDENTS, $changes) && $user->checkPermissionTo('incidents.view')) {
+            $preferences[self::INCIDENTS] = (bool) $changes[self::INCIDENTS];
         }
 
         $user->forceFill(['notification_preferences' => $preferences])->save();

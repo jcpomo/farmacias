@@ -8,8 +8,8 @@ use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * PUT /me/notification-preferences (hito 6A, §4.2). Solo el Titular recibe avisos de facturación: a los demás se les
- * ignora `billing` sin validarlo.
+ * PUT /me/notification-preferences (hito 6A, §4.2; hito 6B, §5). Solo el Titular recibe avisos de facturación y solo
+ * quien tiene incidents.view, de incidencias: a los demás se les ignora ese grupo sin validarlo.
  */
 class UpdateNotificationPreferencesRequest extends FormRequest
 {
@@ -26,18 +26,23 @@ class UpdateNotificationPreferencesRequest extends FormRequest
         return [
             'shipments' => ['required', 'boolean'],
             'billing' => $this->actor()->isOwner() ? ['sometimes', 'boolean'] : ['exclude'],
+            'incidents' => $this->actor()->checkPermissionTo('incidents.view') ? ['sometimes', 'boolean'] : ['exclude'],
         ];
     }
 
     /**
-     * @return array{shipments: bool, billing?: bool}
+     * @return array{shipments: bool, billing?: bool, incidents?: bool}
      */
     public function changes(): array
     {
         $changes = ['shipments' => $this->boolean('shipments')];
 
-        if (array_key_exists('billing', (array) $this->validated())) {
-            $changes['billing'] = $this->boolean('billing');
+        $validated = (array) $this->validated();
+
+        foreach (['billing', 'incidents'] as $group) {
+            if (array_key_exists($group, $validated)) {
+                $changes[$group] = $this->boolean($group);
+            }
         }
 
         return $changes;

@@ -26,6 +26,7 @@ final class IncidentComments
     public function __construct(
         private readonly IncidentMentions $mentions,
         private readonly IncidentAttachments $attachments,
+        private readonly IncidentNotifier $notifier,
     ) {}
 
     /**
@@ -50,7 +51,8 @@ final class IncidentComments
                 ]);
 
                 $this->attachments->attach($comment, $pending, $actor);
-                $this->mentions->sync($locked, $comment, $body, 'body');
+                $mentioned = $this->mentions->sync($locked, $comment, $body, 'body');
+                $this->notifier->notify($locked, IncidentNotifier::COMMENTED, $actor, $mentioned);
 
                 return $locked;
             });
@@ -67,7 +69,11 @@ final class IncidentComments
             [$locked, $row] = $this->lockComment($incident, $comment, $actor);
 
             $row->forceFill(['body' => $body, 'edited_at' => now()])->save();
-            $this->mentions->sync($locked, $row, $body, 'body');
+            $mentioned = $this->mentions->sync($locked, $row, $body, 'body');
+
+            if ($mentioned !== []) {
+                $this->notifier->notify($locked, IncidentNotifier::MENTIONED, $actor, $mentioned);
+            }
 
             return $locked;
         });

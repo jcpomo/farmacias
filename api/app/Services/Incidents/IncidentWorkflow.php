@@ -17,6 +17,15 @@ use LogicException;
  */
 final class IncidentWorkflow
 {
+    /** Aviso de cada transición. */
+    private const NOTICES = [
+        'start' => IncidentNotifier::STARTED,
+        'resolve' => IncidentNotifier::RESOLVED,
+        'reopen' => IncidentNotifier::REOPENED,
+    ];
+
+    public function __construct(private readonly IncidentNotifier $notifier) {}
+
     public function start(Incident $incident, User $actor): Incident
     {
         return $this->transition($incident, 'start', $actor, null);
@@ -66,6 +75,8 @@ final class IncidentWorkflow
                 'status_from' => $from,
                 'status_to' => $to,
             ]);
+
+            $this->notifier->notify($locked, self::NOTICES[$action], $actor);
 
             return $locked;
         });
