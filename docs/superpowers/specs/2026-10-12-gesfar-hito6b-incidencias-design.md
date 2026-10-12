@@ -30,7 +30,7 @@ Registrar y seguir las incidencias de cada centro: quién la abre, qué pasó, q
 | Menciones | Salen de las marcas de mención del HTML guardado (única fuente) y se guardan en `incident_mentions`. |
 | Adjuntos | En `files` (categoría `attachment`), colgados de la incidencia o del comentario. Se envían en la misma petición multipart que crea la incidencia o el comentario. |
 | Destinatarios de una incidencia nueva | Quienes ven el centro y tienen `incidents.resolve`, más los mencionados. |
-| Borrado | Definitivo, con comentarios, menciones y adjuntos (`incidents.delete`). |
+| Borrado | Definitivo, con comentarios, menciones, adjuntos y los avisos de campana que apuntan a ella (`incidents.delete`). |
 
 ## 3. Modelo
 
@@ -133,7 +133,7 @@ Todas las rutas van en el grupo `tenant` y declaran `->can(...)`. Están cubiert
 ### 4.2 Menciones
 
 - Al guardar la descripción o un comentario, el servidor extrae los `data-id` de las marcas `<span data-type="mention" data-id="N">` del HTML ya saneado.
-- Cada id debe ser un usuario activo del cliente que ve el centro y tiene `incidents.view`. Si no, 422 en el campo (`description` o `body`) con el mensaje «No puedes mencionar a este usuario».
+- Cada id nuevo (que no estaba ya en ese texto) debe ser un usuario activo del cliente que ve el centro y tiene `incidents.view`. Las menciones que ya estaban se conservan aunque esa persona ya no se pueda mencionar, para no bloquear la edición. Si no, 422 en el campo (`description` o `body`) con el mensaje «No puedes mencionar a este usuario».
 - `incident_mentions` se sincroniza con lo que hay en el texto. Las menciones nuevas (las que no estaban antes en ese texto) son las que avisan (§5).
 - El nombre visible de la mención se toma del texto guardado. La API no lo reescribe.
 
@@ -146,7 +146,7 @@ Todas las rutas van en el grupo `tenant` y declaran `->can(...)`. Están cubiert
 - `a` con `href` `http(s)` o `mailto`, al que el servidor fuerza `target="_blank"` y `rel="noopener noreferrer"`;
 - `span` con `data-type="mention"`, `data-id` y `data-label`.
 
-Todo lo demás se elimina. Un texto que queda vacío tras sanear cuenta como vacío para la validación «requerido».
+Las notas de resolución no admiten menciones. Los elementos de formato no permitidos (encabezados, citas, código…) se quitan conservando su texto; `script`, `style`, `iframe` y similares se quitan con su contenido. Un texto que queda vacío tras sanear cuenta como vacío para la validación «requerido».
 
 ### 4.4 Purga
 
