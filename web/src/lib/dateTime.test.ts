@@ -1,4 +1,4 @@
-import { fromDateTimeLocal, toDateTimeLocal } from './dateTime'
+import { fromDateTimeLocal, toDateTimeLocal, todayDate } from './dateTime'
 
 describe('fechas de los campos datetime-local', () => {
   it('convierte la hora local del campo a ISO en UTC', () => {
@@ -26,5 +26,12 @@ describe('fechas de los campos datetime-local', () => {
     expect(toDateTimeLocal(null)).toBe('')
     expect(toDateTimeLocal(undefined)).toBe('')
     expect(toDateTimeLocal('no es una fecha')).toBe('')
+  })
+})
+
+describe('todayDate', () => {
+  it('da la fecha de Madrid aunque en UTC aún sea el día anterior', () => {
+    expect(todayDate(new Date('2026-10-11T22:30:00Z'))).toBe('2026-10-12')
+    expect(todayDate(new Date('2026-10-12T21:59:00Z'))).toBe('2026-10-12')
   })
 })

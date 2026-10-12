@@ -31,3 +31,15 @@ export function fromDateTimeLocal(value: string): string | null {
 
   return date.toISOString()
 }
+
+const madridDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Madrid',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** Fecha de hoy (`YYYY-MM-DD`) en Europe/Madrid, la zona de los usuarios y la `display_timezone` de la API. */
+export function todayDate(now: Date = new Date()): string {
+  return madridDate.format(now)
+}
