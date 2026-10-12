@@ -19,6 +19,7 @@ use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
 use App\Http\Controllers\GeocodeController;
+use App\Http\Controllers\Incidents\IncidentActionController;
 use App\Http\Controllers\Incidents\IncidentController;
 use App\Http\Controllers\Incidents\MentionCandidatesController;
 use App\Http\Controllers\Notifications\NotificationController;
@@ -147,6 +148,9 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/incidents/{incident}', [IncidentController::class, 'show'])->can('view', 'incident');
     Route::put('/incidents/{incident}', [IncidentController::class, 'update'])->can('update', 'incident');
     Route::delete('/incidents/{incident}', [IncidentController::class, 'destroy'])->can('delete', 'incident');
+    Route::post('/incidents/{incident}/start', [IncidentActionController::class, 'start'])->can('start', 'incident');
+    Route::post('/incidents/{incident}/resolve', [IncidentActionController::class, 'resolve'])->can('resolve', 'incident');
+    Route::post('/incidents/{incident}/reopen', [IncidentActionController::class, 'reopen'])->can('reopen', 'incident');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
