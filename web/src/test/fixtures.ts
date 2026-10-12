@@ -4,12 +4,17 @@ import type {
   CenterInvitationWithUrl,
   CenterListItem,
   CenterOptions,
+  Incident,
+  IncidentAbilities,
+  IncidentListItem,
+  IncidentTimelineEntry,
   OptionItem,
   Pharmacy,
   SessionData,
   Shipment,
   ShipmentAbilities,
   ShipmentListItem,
+  StoredFile,
   TenantUser,
 } from '@/lib/api/types'
 
@@ -555,6 +560,84 @@ export function makeNotification(overrides: Partial<AppNotification> = {}): AppN
     actor: { id: 3, name: 'Luis Gómez' },
     read_at: null,
     created_at: '2026-10-10T08:55:00Z',
+    ...overrides,
+  }
+}
+
+export const NO_INCIDENT_ABILITIES: IncidentAbilities = {
+  update: false,
+  start: false,
+  resolve: false,
+  reopen: false,
+  comment: false,
+  delete: false,
+}
+
+/** Adjunto de una incidencia o de un comentario (`FileResource`, categoría `attachment`). */
+export function makeAttachment(overrides: Partial<StoredFile> = {}): StoredFile {
+  return {
+    id: 31,
+    category: 'attachment',
+    original_name: 'parte.pdf',
+    mime: 'application/pdf',
+    size: 48213,
+    uploaded_by: { id: 9, name: 'Ana Ruiz' },
+    created_at: '2026-10-12T10:00:00+00:00',
+    ...overrides,
+  }
+}
+
+export function makeIncidentEntry(overrides: Partial<IncidentTimelineEntry> = {}): IncidentTimelineEntry {
+  return {
+    id: 40,
+    type: 'comment',
+    author: { id: 7, name: 'Luis Gil' },
+    body: '<p>Voy para allá.</p>',
+    status_from: null,
+    status_to: null,
+    edited_at: null,
+    created_at: '2026-10-12T10:30:00+00:00',
+    attachments: [],
+    can_edit: false,
+    can_delete: false,
+    ...overrides,
+  }
+}
+
+/** Una incidencia abierta con un adjunto y un comentario, como la devuelve `GET /incidents/{id}` (contrato 6B-1). */
+export function makeIncident(overrides: Partial<Incident> = {}): Incident {
+  return {
+    id: 12,
+    code: 'INC-2026-0003',
+    title: 'Nevera de la planta 2 sin frío',
+    status: 'open',
+    incident_date: '2026-10-12',
+    description: '<p>No enfría desde <strong>anoche</strong>.</p>',
+    resolution_notes: null,
+    resolved_at: null,
+    resolved_by: null,
+    center: { id: 4, name: 'Residencia Los Olivos', visible: true },
+    created_by: { id: 9, name: 'Ana Ruiz' },
+    attachments: [makeAttachment()],
+    timeline: [makeIncidentEntry()],
+    abilities: { update: true, start: true, resolve: true, reopen: false, comment: true, delete: true },
+    created_at: '2026-10-12T10:00:00+00:00',
+    updated_at: '2026-10-12T10:30:00+00:00',
+    ...overrides,
+  }
+}
+
+export function makeIncidentListItem(overrides: Partial<IncidentListItem> = {}): IncidentListItem {
+  return {
+    id: 12,
+    code: 'INC-2026-0003',
+    title: 'Nevera de la planta 2 sin frío',
+    status: 'open',
+    incident_date: '2026-10-12',
+    center: { id: 4, name: 'Residencia Los Olivos' },
+    created_by: { id: 9, name: 'Ana Ruiz' },
+    comments_count: 2,
+    created_at: '2026-10-12T10:00:00+00:00',
     ...overrides,
   }
 }

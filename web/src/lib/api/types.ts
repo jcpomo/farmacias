@@ -89,7 +89,8 @@ export type DemoRequest = {
 
 export type StoredFile = {
   id: number
-  category: 'document' | 'avatar'
+  /** `attachment`: adjuntos de incidencias y de sus comentarios (hito 6B). */
+  category: 'document' | 'avatar' | 'attachment'
   original_name: string
   mime: string
   size: number
@@ -631,3 +632,71 @@ export type NotificationPreferences = { shipments: boolean; billing: boolean | n
 
 /** Cuerpo de `PUT /me/notification-preferences`: `billing` solo lo envía un Titular. */
 export type NotificationPreferencesPayload = { shipments: boolean; billing?: boolean }
+
+export type IncidentStatus = 'open' | 'in_progress' | 'resolved'
+
+/** Fila de `GET /incidents` (contrato 6B-1). `incident_date` en `YYYY-MM-DD`. */
+export type IncidentListItem = {
+  id: number
+  code: string
+  title: string
+  status: IncidentStatus
+  incident_date: string
+  center: NamedRef
+  created_by: NamedRef
+  /** Solo las entradas `comment` de la línea de tiempo. */
+  comments_count: number
+  created_at: string
+}
+
+export type IncidentEntryType = 'comment' | 'status_changed' | 'resolved' | 'reopened'
+
+/**
+ * Entrada de la línea de tiempo. Todas llevan las mismas claves: `body` solo en `comment` y `resolved` (sus notas);
+ * `attachments`, `can_edit` y `can_delete` solo tienen contenido en `comment`.
+ */
+export type IncidentTimelineEntry = {
+  id: number
+  type: IncidentEntryType
+  author: NamedRef
+  body: string | null
+  status_from: IncidentStatus | null
+  status_to: IncidentStatus | null
+  edited_at: string | null
+  created_at: string
+  attachments: StoredFile[]
+  can_edit: boolean
+  can_delete: boolean
+}
+
+export type IncidentAbility = 'update' | 'start' | 'resolve' | 'reopen' | 'comment' | 'delete'
+
+/** Lo que puede hacer quien consulta: permiso + autoría + estado (contrato 6B-1). */
+export type IncidentAbilities = Record<IncidentAbility, boolean>
+
+/** Ficha (`GET /incidents/{id}` y respuesta de las acciones). El HTML llega ya saneado por la API. */
+export type Incident = {
+  id: number
+  code: string
+  title: string
+  status: IncidentStatus
+  incident_date: string
+  description: string
+  resolution_notes: string | null
+  resolved_at: string | null
+  resolved_by: NamedRef | null
+  /** `visible`: quien consulta puede abrir la ficha del centro (enlace). */
+  center: NamedRef & { visible: boolean }
+  created_by: NamedRef
+  attachments: StoredFile[]
+  /** De la más antigua a la más reciente. */
+  timeline: IncidentTimelineEntry[]
+  abilities: IncidentAbilities
+  created_at: string
+  updated_at: string
+}
+
+/** Cuerpo de `PUT /incidents/{id}`; el alta añade `center_id` y `attachments[]` (multipart). */
+export type IncidentPayload = { incident_date: string; title: string; description: string }
+
+export type NewIncidentPayload = IncidentPayload & { center_id: number; attachments: File[] }
