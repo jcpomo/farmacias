@@ -110,3 +110,22 @@ it('un Titular con «Facturación» desactivado recibe la campana del bloqueo pe
     expect(DB::table('notifications')->where('notifiable_id', $owner->id)->where('type', AccountBlockedNotification::class)->count())->toBe(1)
         ->and(array_column($sent->getArrayCopy(), 'channel'))->toBe(['database']);
 });
+
+it('BillingNotification activa afterCommit en su constructor, también en una subclase sin constructor propio', function () {
+    $bare = new class extends BillingNotification
+    {
+        /**
+         * @return list<string>
+         */
+        public function via(object $notifiable): array
+        {
+            return ['mail'];
+        }
+    };
+
+    expect($bare->afterCommit)->toBeTrue()
+        ->and((new PaymentFailedNotification)->afterCommit)->toBeTrue()
+        ->and((new TrialEndingNotification(3, now()->addDays(3)))->afterCommit)->toBeTrue()
+        ->and((new AccountBlockedNotification(now()->addDays(30)))->afterCommit)->toBeTrue()
+        ->and((new PurgeWarningNotification(7, now()->addDays(7)))->afterCommit)->toBeTrue();
+});

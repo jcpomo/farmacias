@@ -9,11 +9,6 @@ use Illuminate\Notifications\Messages\MailMessage;
 
 class PaymentFailedNotification extends BillingNotification
 {
-    public function __construct()
-    {
-        $this->afterCommit();
-    }
-
     /**
      * @return list<string>
      */

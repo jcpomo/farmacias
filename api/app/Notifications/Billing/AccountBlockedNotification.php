@@ -12,7 +12,7 @@ class AccountBlockedNotification extends BillingNotification
 {
     public function __construct(public readonly Carbon $purgeAt)
     {
-        $this->afterCommit();
+        parent::__construct();
     }
 
     /**

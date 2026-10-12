@@ -24,6 +24,15 @@ abstract class BillingNotification extends Notification implements ShouldBeEncry
 
     public ?int $tenantId = null;
 
+    /**
+     * Todos los avisos de facturación salen después del commit: si la transacción del webhook o del comando se deshace,
+     * no se envía nada.
+     */
+    public function __construct()
+    {
+        $this->afterCommit();
+    }
+
     public function forTenant(int $tenantId): static
     {
         $this->tenantId = $tenantId;

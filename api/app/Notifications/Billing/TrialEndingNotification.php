@@ -12,7 +12,7 @@ class TrialEndingNotification extends BillingNotification
 {
     public function __construct(public readonly int $daysLeft, public readonly Carbon $trialEndsAt)
     {
-        $this->afterCommit();
+        parent::__construct();
     }
 
     /**

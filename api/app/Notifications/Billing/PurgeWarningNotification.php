@@ -15,7 +15,7 @@ class PurgeWarningNotification extends BillingNotification
 {
     public function __construct(public readonly int $daysLeft, public readonly Carbon $purgeAt)
     {
-        $this->afterCommit();
+        parent::__construct();
     }
 
     /**
