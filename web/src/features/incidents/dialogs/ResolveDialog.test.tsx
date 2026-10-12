@@ -1,10 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode, useState } from 'react'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
 import { makeIncident } from '@/test/fixtures'
 import { startsWith } from '@/test/queries'
+
+import { RichTextEditor } from '../editor/RichTextEditor'
 
 import { ResolveDialog } from './ResolveDialog'
 
@@ -19,6 +22,22 @@ vi.mock('../api', () => ({
 }))
 
 const t = es.incidents
+
+/** La ficha: la caja de comentario (con el cursor) detrás y «Resolver», que monta el diálogo. */
+function DetailHarness() {
+  const [comment, setComment] = useState('')
+  const [open, setOpen] = useState(false)
+
+  return (
+    <>
+      <RichTextEditor label="Comentario" value={comment} onChange={setComment} mentionCenterId={4} />
+      <button type="button" onClick={() => setOpen(true)}>
+        {t.actions.resolve}
+      </button>
+      {open && <ResolveDialog incident={makeIncident()} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
 
 describe('ResolveDialog', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -64,6 +83,30 @@ describe('ResolveDialog', () => {
     const notes = await screen.findByRole('textbox', { name: startsWith(t.resolutionNotes) })
 
     await waitFor(() => expect(notes).toHaveFocus())
+  })
+
+  it('en StrictMode y con la ventana sin pintar (requestAnimationFrame parado) el cursor pasa de la caja de comentario a las notas', async () => {
+    // Chrome no ejecuta requestAnimationFrame con la ventana tapada o la pestaña oculta: el foco no puede depender de él.
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    onTestFinished(() => raf.mockRestore())
+    // StrictMode, como `pnpm dev`: el FocusTrap del diálogo vuelve a ejecutar su efecto y enfoca su contenedor.
+    render(
+      <StrictMode>
+        <DetailHarness />
+      </StrictMode>
+    )
+    const comment = await screen.findByRole('textbox', { name: 'Comentario' })
+    await userEvent.click(comment)
+    await userEvent.type(comment, 'Hola')
+
+    await userEvent.click(screen.getByRole('button', { name: t.actions.resolve }))
+    const dialog = screen.getByRole('dialog', { name: t.resolveTitle })
+    const notes = await within(dialog).findByRole('textbox', { name: startsWith(t.resolutionNotes) })
+
+    await waitFor(() => expect(notes).toHaveFocus())
+    await userEvent.keyboard('Termostato')
+    expect(notes).toHaveTextContent('Termostato')
+    expect(comment).toHaveTextContent(/^Hola$/)
   })
 
   it('un INVALID_TRANSITION avisa con el mensaje y cierra el diálogo', async () => {

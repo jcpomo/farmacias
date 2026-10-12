@@ -6,6 +6,7 @@ import FormatListBulleted from '@mui/icons-material/FormatListBulleted'
 import FormatListNumbered from '@mui/icons-material/FormatListNumbered'
 import InsertLink from '@mui/icons-material/InsertLink'
 import { Box, FormControl, FormHelperText, FormLabel, IconButton, Stack, Tooltip } from '@mui/material'
+import { Selection } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 
@@ -36,7 +37,7 @@ type Props = {
   mentionCenterId?: number | null
   /** Espera antes de pedir candidatos mientras se escribe tras la @. */
   debounceMs?: number
-  /** Pone el cursor al final al montar (diálogos de resolver y editar comentario). */
+  /** Pone el cursor al final en cuanto el editor existe (diálogos de resolver y editar comentario). */
   autoFocus?: boolean
 }
 
@@ -244,7 +245,6 @@ export function RichTextEditor({
     extensions,
     content: initialContent,
     editable: !disabled,
-    autofocus: autoFocus ? 'end' : false,
     editorProps,
     onUpdate: ({ editor: current }) => onChangeRef.current(htmlOf(current)),
     onBlur: () => onBlurRef.current?.(),
@@ -271,6 +271,26 @@ export function RichTextEditor({
   useEffect(() => {
     editor?.setEditable(!disabled, false)
   }, [editor, disabled])
+
+  // No se usa `autofocus` de Tiptap: su `focus()` aplaza `view.focus()` a un requestAnimationFrame, que Chrome no ejecuta
+  // con la ventana tapada o la pestaña oculta, y el cursor no llegaba al editor del diálogo. Aquí el foco es síncrono
+  // (`view.focus()` de ProseMirror) y va en un `setTimeout(0)`: el `FocusTrap` del diálogo enfoca su contenedor en sus
+  // efectos de montaje, y en desarrollo StrictMode los deshace y repite después de este efecto (restaura el foco anterior
+  // y vuelve a enfocar el contenedor). La tarea siguiente llega cuando ya han terminado todos; como el editor está dentro
+  // de la trampa, esta no lo recupera.
+  useEffect(() => {
+    if (!autoFocus || !editor) return
+
+    const timeout = setTimeout(() => {
+      if (editor.isDestroyed) return
+
+      const { state, view } = editor
+      view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView())
+      view.focus()
+    }, 0)
+
+    return () => clearTimeout(timeout)
+  }, [editor, autoFocus])
 
   const pick = (item: MentionItem) => {
     mention?.command({ id: String(item.id), label: item.name })

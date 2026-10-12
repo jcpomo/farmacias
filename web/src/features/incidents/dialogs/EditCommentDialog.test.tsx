@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
@@ -22,6 +23,25 @@ const t = es.incidents
 
 describe('EditCommentDialog', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('en StrictMode y con la ventana sin pintar (requestAnimationFrame parado) el cursor queda al final del texto', async () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    onTestFinished(() => raf.mockRestore())
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    onTestFinished(() => outside.remove())
+    outside.focus()
+    render(
+      <StrictMode>
+        <EditCommentDialog incidentId={12} centerId={4} entry={makeIncidentEntry()} onClose={onClose} />
+      </StrictMode>
+    )
+    const body = await screen.findByRole('textbox', { name: startsWith(t.comments.label) })
+
+    await waitFor(() => expect(body).toHaveFocus())
+    await userEvent.keyboard(' Ya estoy')
+    expect(body).toHaveTextContent('Voy para allá. Ya estoy')
+  })
 
   it('parte del texto guardado y guarda el cambio', async () => {
     updateComment.mockResolvedValue(makeIncident())
