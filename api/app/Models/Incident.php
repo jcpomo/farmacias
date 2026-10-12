@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Models\Concerns\HasFiles;
 use App\Support\Tenancy\BelongsToTenant;
 use Database\Factories\IncidentFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -145,5 +146,31 @@ class Incident extends Model
             ->where('category', File::CATEGORY_ATTACHMENT)
             ->orderBy('created_at')
             ->orderBy('id');
+    }
+
+    /**
+     * Visibilidad (hito 6B, §3.2): con incidents.view, las incidencias de los centros que ve (Center::visibleTo, que ya
+     * aplica pharmacies.access_all y centers.view_assigned_only). Center::query() excluye los centros borrados: sus
+     * incidencias dejan de verse. Sin incidents.view, ninguna.
+     *
+     * @param  Builder<Incident>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->checkPermissionTo('incidents.view')) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->whereIn($this->qualifyColumn('center_id'), Center::query()->visibleTo($user)->select('centers.id'));
+    }
+
+    /**
+     * El mismo scope sobre esta fila (lo usan la Policy, los destinatarios de los avisos y FilePolicy).
+     */
+    public function isVisibleTo(User $user): bool
+    {
+        return self::query()->visibleTo($user)->whereKey($this->id)->exists();
     }
 }
