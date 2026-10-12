@@ -240,6 +240,8 @@ function incidentListScenario(): array
     makeIncidentComment($a, $s['pharmacist'], '', ['type' => IncidentComment::TYPE_STATUS_CHANGED, 'body' => null]);
     $south = inTenant($s['tenant'], fn () => Pharmacy::factory()->create(['name' => 'Farmacia Sur']));
     $s['otherCenter']->pharmacies()->attach($south->id);
+    // filter[pharmacy_id] solo cuenta farmacias visibles: el farmacéutico también trabaja en Sur.
+    $s['pharmacist']->pharmacies()->attach($south->id);
 
     return [$s, $a, $b, $c, $south];
 }
@@ -281,6 +283,19 @@ it('ignora parámetros de listado malformados', function () {
     $this->getJson('/api/incidents?filter[from]=2026-13-45&filter[to]=ayer&filter[mine]=1&filter[status][]=open&filter[center_id]=abc&filter[pharmacy_id]=1x&sort=-description&search[]=x')
         ->assertOk()
         ->assertJsonPath('data.*.id', [$c->id, $b->id, $a->id]);
+});
+
+it('filter[pharmacy_id] con una farmacia que no se ve devuelve la lista vacía', function () {
+    [$s, $a, $b, $c, $south] = incidentListScenario();
+    // Sur también atiende Los Olivos, pero solo la ve quien tiene pharmacies.access_all.
+    $s['center']->pharmacies()->attach($south->id);
+
+    Sanctum::actingAs($s['technician']);
+    $this->getJson("/api/incidents?filter[pharmacy_id]={$south->id}")->assertOk()->assertJsonPath('data', []);
+    $this->getJson("/api/incidents?filter[pharmacy_id]={$s['pharmacy']->id}")->assertOk()->assertJsonPath('data.*.id', [$b->id, $a->id]);
+
+    Sanctum::actingAs($s['owner']);
+    $this->getJson("/api/incidents?filter[pharmacy_id]={$south->id}")->assertOk()->assertJsonPath('data.*.id', [$c->id, $b->id, $a->id]);
 });
 
 it('cada cual ve solo las incidencias de sus centros; sin incidents.view, 403 al listar y 404 en la ficha', function () {

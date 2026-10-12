@@ -53,6 +53,22 @@ final class IncidentAbilities
     }
 
     /**
+     * La regla de permisos y autoría de una acción sobre la incidencia (la misma que aplica IncidentPolicy). La usan los
+     * servicios para revalidarla con la fila bloqueada (IncidentLocks).
+     *
+     * @param  'update'|'start'|'resolve'|'reopen'|'comment'  $action
+     */
+    public static function allows(string $action, User $user, Incident $incident): bool
+    {
+        return match ($action) {
+            'update' => self::mayEdit($user, $incident),
+            'start', 'resolve' => self::mayProgress($user, $incident),
+            'reopen' => self::mayReopen($user),
+            'comment' => self::mayComment($user),
+        };
+    }
+
+    /**
      * null si puede editar o borrar el comentario; si no, el motivo. Con incidents.update, siempre; si no, solo su autor
      * y antes de que pasen COMMENT_EDIT_MINUTES desde su creación.
      */

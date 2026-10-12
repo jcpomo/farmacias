@@ -13,7 +13,8 @@ use LogicException;
 
 /**
  * Cambios de estado de una incidencia (hito 6B, §3.3). Cada uno vuelve a leer la fila con lockForUpdate dentro de la
- * transacción, revalida el estado con IncidentStateMachine y deja su entrada en la línea de tiempo.
+ * transacción (IncidentLocks: visibilidad y regla de la acción), revalida el estado con IncidentStateMachine y deja su
+ * entrada en la línea de tiempo.
  */
 final class IncidentWorkflow
 {
@@ -53,10 +54,13 @@ final class IncidentWorkflow
         return $this->transition($incident, 'reopen', $actor, null);
     }
 
+    /**
+     * @param  'start'|'resolve'|'reopen'  $action
+     */
     private function transition(Incident $incident, string $action, User $actor, ?string $notes): Incident
     {
         return DB::transaction(function () use ($incident, $action, $actor, $notes): Incident {
-            $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+            $locked = IncidentLocks::lock($incident, $actor, $action);
             $from = $locked->status;
             $to = IncidentStateMachine::target($action, $from);
 

@@ -102,8 +102,8 @@ final class IncidentAttachments
     }
 
     /**
-     * POST /incidents/{id}/attachments: ficheros al disco → transacción (incidencia bloqueada y sin resolver, sin pasar
-     * de MAX → filas). Si algo falla, se borran los ficheros subidos.
+     * POST /incidents/{id}/attachments: ficheros al disco → transacción (incidencia bloqueada, visible, con la regla de
+     * editarla y sin resolver, sin pasar de MAX → filas). Si algo falla, se borran los ficheros subidos.
      *
      * @param  list<UploadedFile>  $uploads
      */
@@ -113,7 +113,7 @@ final class IncidentAttachments
 
         try {
             return DB::transaction(function () use ($incident, $pending, $actor): Incident {
-                $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+                $locked = IncidentLocks::lock($incident, $actor, 'update');
                 IncidentStateMachine::assertNotResolved($locked->status);
                 $this->assertRoom($locked, count($pending));
 

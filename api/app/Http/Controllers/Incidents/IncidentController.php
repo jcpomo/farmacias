@@ -10,6 +10,7 @@ use App\Http\Requests\Incidents\UpdateIncidentRequest;
 use App\Http\Resources\IncidentListResource;
 use App\Http\Resources\IncidentResource;
 use App\Models\Incident;
+use App\Models\Pharmacy;
 use App\Models\User;
 use App\Services\Incidents\IncidentService;
 use App\Support\Api\ApiResponse;
@@ -55,7 +56,11 @@ class IncidentController extends Controller
         $pharmacyId = ListQuery::filter($request, 'pharmacy_id');
 
         if ($pharmacyId !== null && ctype_digit($pharmacyId)) {
-            $query->whereIn('center_id', DB::table('center_pharmacy')->where('pharmacy_id', (int) $pharmacyId)->select('center_id'));
+            // Solo una farmacia visible: con otra, el filtro no revela qué centros atiende (lista vacía).
+            $query->whereIn('center_id', DB::table('center_pharmacy')
+                ->where('pharmacy_id', (int) $pharmacyId)
+                ->whereIn('pharmacy_id', Pharmacy::query()->visibleTo($actor)->select('pharmacies.id'))
+                ->select('center_id'));
         }
 
         $from = self::day(ListQuery::filter($request, 'from'));

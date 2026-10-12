@@ -12,6 +12,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Support\Incidents\IncidentCodes;
 use App\Support\Incidents\IncidentStateMachine;
+use App\Support\Tenancy\TenantLock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +20,9 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Alta, edición y borrado de incidencias (hito 6B, §4.1 y §3.5). Cada acción va en una transacción; la edición y el
- * borrado vuelven a leer la incidencia con lockForUpdate.
+ * Alta, edición y borrado de incidencias (hito 6B, §4.1 y §3.5). Cada acción va en una transacción; el alta bloquea
+ * antes el cliente (TenantLock) y la edición y el borrado vuelven a leer la incidencia con lockForUpdate (la edición
+ * revalida además visibilidad y regla con IncidentLocks).
  */
 final class IncidentService
 {
@@ -30,10 +32,11 @@ final class IncidentService
         private readonly IncidentMentions $mentions,
         private readonly IncidentAttachments $attachments,
         private readonly IncidentNotifier $notifier,
+        private readonly TenantLock $lock,
     ) {}
 
     /**
-     * Ficheros al disco → transacción (centro con bloqueo compartido → fila → filas de adjuntos → menciones). El código
+     * Ficheros al disco → transacción (TenantLock → centro → código → fila → filas de adjuntos → menciones). El código
      * sale dentro de la transacción; si algo falla (una mención no válida), se deshace todo y se borran los ficheros.
      *
      * @param  array{center_id: int, incident_date: string, title: string, description: string}  $attributes
@@ -45,6 +48,7 @@ final class IncidentService
 
         try {
             return DB::transaction(function () use ($attributes, $pending, $actor): Incident {
+                $this->lock->acquire();
                 $this->assertCenter($attributes['center_id'], $actor);
 
                 $incident = new Incident([
@@ -79,7 +83,7 @@ final class IncidentService
     public function update(Incident $incident, array $attributes, User $actor): Incident
     {
         return DB::transaction(function () use ($incident, $attributes, $actor): Incident {
-            $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+            $locked = IncidentLocks::lock($incident, $actor, 'update');
             IncidentStateMachine::assertNotResolved($locked->status);
 
             $locked->fill($attributes)->forceFill(['updated_by' => $actor->id])->save();
@@ -124,13 +128,14 @@ final class IncidentService
     }
 
     /**
-     * Dentro de la transacción, con bloqueo compartido de la fila del centro: un borrado del centro (CenterService::delete,
-     * que actualiza esa fila) espera a que el alta confirme, sin serializar todas las altas del cliente con TenantLock.
-     * Si el centro ya no existe o ya no es visible para quien crea, 422 en center_id (como StoreIncidentRequest).
+     * Dentro de la transacción y con el cliente ya bloqueado (TenantLock): borrar, restaurar o editar un centro también
+     * lo bloquean antes, así que el centro no cambia hasta el commit. Bloquear primero el cliente y después nada más
+     * mantiene el orden de CenterService (cliente → centro) y serializa TenantSequence::next() en el primer código del
+     * año. Si el centro ya no existe o ya no es visible para quien crea, 422 en center_id (como StoreIncidentRequest).
      */
     private function assertCenter(int $centerId, User $actor): void
     {
-        $center = Center::query()->visibleTo($actor)->whereKey($centerId)->sharedLock()->first();
+        $center = Center::query()->visibleTo($actor)->whereKey($centerId)->first();
 
         if ($center === null) {
             throw ValidationException::withMessages(['center_id' => [self::CENTER_GONE]]);

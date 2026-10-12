@@ -254,7 +254,9 @@ it('IncidentsPurger va antes de CentersPurger y de CoreTenantPurger', function (
     $order = array_map(fn (object $purger): string => $purger::class, iterator_to_array(app()->tagged('gesfar.purgers'), false));
     $position = fn (string $class): int|false => array_search($class, $order, true);
 
-    expect($position(IncidentsPurger::class))->toBeInt()
+    expect($position(IncidentsPurger::class))->not->toBeFalse()
+        ->and($position(CentersPurger::class))->not->toBeFalse()
+        ->and($position(CoreTenantPurger::class))->not->toBeFalse()
         ->and($position(IncidentsPurger::class))->toBeLessThan($position(CentersPurger::class))
         ->and($position(IncidentsPurger::class))->toBeLessThan($position(CoreTenantPurger::class));
 });

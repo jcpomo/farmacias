@@ -11,14 +11,13 @@ use App\Models\IncidentComment;
 use App\Models\User;
 use App\Support\Incidents\IncidentAbilities;
 use App\Support\Incidents\IncidentStateMachine;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Comentarios de una incidencia (hito 6B, §4.1). Cada acción bloquea la incidencia (lockForUpdate) y exige que no esté
- * resuelta. Editar y borrar revalidan con las filas bloqueadas lo que la Policy comprobó antes (visibilidad, autoría y
+ * Comentarios de una incidencia (hito 6B, §4.1). Cada acción bloquea la incidencia (IncidentLocks: visible y, al
+ * comentar, con incidents.comment) y exige que no esté resuelta. Editar y borrar revalidan con las filas bloqueadas lo que la Policy comprobó antes (visibilidad, autoría y
  * ventana de 15 minutos): pudo cambiar mientras se esperaba el bloqueo.
  */
 final class IncidentComments
@@ -41,7 +40,7 @@ final class IncidentComments
 
         try {
             return DB::transaction(function () use ($incident, $body, $pending, $actor): Incident {
-                $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+                $locked = IncidentLocks::lock($incident, $actor, 'comment');
                 IncidentStateMachine::assertNotResolved($locked->status);
 
                 $comment = $locked->timeline()->create([
@@ -102,12 +101,7 @@ final class IncidentComments
      */
     private function lockComment(Incident $incident, IncidentComment $comment, User $actor): array
     {
-        $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
-
-        if (! $locked->isVisibleTo($actor)) {
-            throw (new ModelNotFoundException)->setModel(Incident::class, [$incident->id]);
-        }
-
+        $locked = IncidentLocks::lock($incident, $actor);
         $row = $locked->comments()->whereKey($comment->id)->lockForUpdate()->firstOrFail();
         $denial = IncidentAbilities::commentDenial($actor, $row);
 
