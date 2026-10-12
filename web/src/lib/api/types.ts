@@ -627,11 +627,14 @@ export type AppNotification = {
   created_at: string
 }
 
-/** Grupos de email (spec §2). `billing` es `null` si quien consulta no es Titular (no aplica). */
-export type NotificationPreferences = { shipments: boolean; billing: boolean | null }
+/**
+ * Grupos de email (spec 6A §2 y 6B §5). `billing` es `null` si quien consulta no es Titular e `incidents` es `null` si no
+ * tiene `incidents.view` (no aplica).
+ */
+export type NotificationPreferences = { shipments: boolean; billing: boolean | null; incidents: boolean | null }
 
-/** Cuerpo de `PUT /me/notification-preferences`: `billing` solo lo envía un Titular. */
-export type NotificationPreferencesPayload = { shipments: boolean; billing?: boolean }
+/** Cuerpo de `PUT /me/notification-preferences`: `billing` e `incidents` solo se envían si la API los ofrece. */
+export type NotificationPreferencesPayload = { shipments: boolean; billing?: boolean; incidents?: boolean }
 
 export type IncidentStatus = 'open' | 'in_progress' | 'resolved'
 

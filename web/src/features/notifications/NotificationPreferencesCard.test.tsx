@@ -45,9 +45,9 @@ const loaded = (data: NotificationPreferences): PreferencesQuery => ({
 describe('NotificationPreferencesCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    preferences = loaded({ shipments: true, billing: true })
+    preferences = loaded({ shipments: true, billing: true, incidents: null })
     update = { mutateAsync, isPending: false }
-    mutateAsync.mockResolvedValue({ shipments: true, billing: false })
+    mutateAsync.mockResolvedValue({ shipments: true, billing: false, incidents: null })
   })
 
   it('un Titular ve «Albaranes» y «Facturación», y el texto de la campana y los emails de seguridad', () => {
@@ -60,7 +60,7 @@ describe('NotificationPreferencesCard', () => {
   })
 
   it('quien no es Titular (billing null) no ve «Facturación» y su cambio no envía billing', async () => {
-    preferences = loaded({ shipments: true, billing: null })
+    preferences = loaded({ shipments: true, billing: null, incidents: null })
     render(<NotificationPreferencesCard />)
 
     expect(screen.queryByRole('switch', { name: t.billing })).not.toBeInTheDocument()
@@ -109,7 +109,11 @@ describe('NotificationPreferencesCard', () => {
   })
 
   it('si falla un refresco con datos ya cargados, no oculta los interruptores', () => {
-    preferences = { ...loaded({ shipments: true, billing: true }), isError: true, error: new Error('x') }
+    preferences = {
+      ...loaded({ shipments: true, billing: true, incidents: null }),
+      isError: true,
+      error: new Error('x'),
+    }
     render(<NotificationPreferencesCard />)
 
     expect(screen.getByRole('switch', { name: t.shipments })).toBeInTheDocument()
@@ -124,6 +128,23 @@ describe('NotificationPreferencesCard', () => {
     expect(shipments).not.toBeChecked()
     expect(shipments).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('switch', { name: t.billing })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('con incidents distinto de null muestra «Incidencias» y su cambio lo envía', async () => {
+    preferences = loaded({ shipments: true, billing: null, incidents: true })
+    render(<NotificationPreferencesCard />)
+
+    const incidents = screen.getByRole('switch', { name: t.incidents })
+    expect(incidents).toBeChecked()
+    await userEvent.click(incidents)
+
+    expect(mutateAsync.mock.calls[0]?.[0]).toStrictEqual({ shipments: true, incidents: false })
+  })
+
+  it('con incidents null (sin incidents.view) no muestra «Incidencias»', () => {
+    render(<NotificationPreferencesCard />)
+
+    expect(screen.queryByRole('switch', { name: t.incidents })).not.toBeInTheDocument()
   })
 
   it('si no se pueden cargar, muestra el error con «Reintentar»', async () => {

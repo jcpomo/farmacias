@@ -15,7 +15,7 @@ const t = es.notifications.email
 const TITLE_ID = 'email-preferences-title'
 
 /**
- * «Avisos por email» del perfil (spec §5): se guarda al cambiar. Mientras se guarda, los interruptores quedan con
+ * «Avisos por email» del perfil (spec 6A §5 y 6B §6.5): se guarda al cambiar. Mientras se guarda, los interruptores quedan con
  * `aria-disabled` (no `disabled`: el navegador sacaría el foco del que se acaba de pulsar), muestran lo que se está
  * guardando e ignoran cambios; así un segundo cambio no sale con el valor viejo del otro grupo.
  */
@@ -65,6 +65,19 @@ export function NotificationPreferencesCard() {
                 checked={shown.billing}
                 slotProps={{ input: { 'aria-disabled': update.isPending } }}
                 onChange={(_, checked) => void change(saved, 'billing', checked)}
+              />
+            }
+          />
+        )}
+        {/* `incidents: null`: no tiene `incidents.view` (la API decide, como con `billing`). */}
+        {shown.incidents !== null && (
+          <FormControlLabel
+            label={t.incidents}
+            control={
+              <Switch
+                checked={shown.incidents}
+                slotProps={{ input: { 'aria-disabled': update.isPending } }}
+                onChange={(_, checked) => void change(saved, 'incidents', checked)}
               />
             }
           />

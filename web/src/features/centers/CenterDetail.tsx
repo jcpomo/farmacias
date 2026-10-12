@@ -15,6 +15,7 @@ import { LoadError } from '@/components/feedback/LoadError'
 import { TabPanel, tabProps } from '@/components/navigation/TabPanel'
 import { saveBlob } from '@/features/files/download'
 import { FileList } from '@/features/files/FileList'
+import { IncidentsTable } from '@/features/incidents/IncidentsTable'
 import { ShipmentsTable } from '@/features/shipments/ShipmentsTable'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
@@ -30,7 +31,7 @@ import { optionLabel, STATUS_COLORS } from './options'
 
 const t = es.centers
 
-type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'shipments' | 'documents'
+type CenterTab = 'summary' | 'pharmacies' | 'technicians' | 'shipments' | 'incidents' | 'documents'
 
 const places = (value: number | null) => (value === null ? es.common.empty : String(value))
 
@@ -139,6 +140,9 @@ export function CenterDetail({ id }: { id: number }) {
         {can('shipments.view') && (
           <Tab value="shipments" label={t.tabs.shipments} {...tabProps('center', 'shipments')} />
         )}
+        {can('incidents.view') && (
+          <Tab value="incidents" label={t.tabs.incidents} {...tabProps('center', 'incidents')} />
+        )}
         <Tab value="documents" label={t.tabs.documents} {...tabProps('center', 'documents')} />
       </Tabs>
       <TabPanel idPrefix="center" value="summary" current={tab}>
@@ -158,6 +162,11 @@ export function CenterDetail({ id }: { id: number }) {
       {can('shipments.view') && (
         <TabPanel idPrefix="center" value="shipments" current={tab}>
           <ShipmentsTable fixed={{ centerId: id }} />
+        </TabPanel>
+      )}
+      {can('incidents.view') && (
+        <TabPanel idPrefix="center" value="incidents" current={tab}>
+          <IncidentsTable centerId={id} />
         </TabPanel>
       )}
       <TabPanel idPrefix="center" value="documents" current={tab}>

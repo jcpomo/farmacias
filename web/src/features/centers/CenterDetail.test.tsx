@@ -37,6 +37,10 @@ vi.mock('@/features/files/FileList', () => ({
   ),
 }))
 
+vi.mock('@/features/incidents/IncidentsTable', () => ({
+  IncidentsTable: ({ centerId }: { centerId?: number }) => <div>{`incidents:${centerId}`}</div>,
+}))
+
 vi.mock('@/features/shipments/ShipmentsTable', () => ({
   ShipmentsTable: ({ fixed }: { fixed?: { centerId?: number } }) => <div>{`shipments:${fixed?.centerId}`}</div>,
 }))
@@ -157,6 +161,18 @@ describe('CenterDetail', () => {
     await userEvent.click(screen.getByRole('tab', { name: t.tabs.shipments }))
 
     expect(screen.getByText('shipments:5')).toBeInTheDocument()
+  })
+
+  it('la pestaña «Incidencias» solo aparece con incidents.view y lista las del centro', async () => {
+    const { unmount } = render(<CenterDetail id={5} />)
+    expect(screen.queryByRole('tab', { name: t.tabs.incidents })).not.toBeInTheDocument()
+    unmount()
+
+    account = makeAccount({ permissions: ['centers.view', 'incidents.view'] })
+    render(<CenterDetail id={5} />)
+    await userEvent.click(screen.getByRole('tab', { name: t.tabs.incidents }))
+
+    expect(screen.getByText('incidents:5')).toBeInTheDocument()
   })
 
   it('si tiene albaranes sin cerrar, el borrado muestra el mensaje de la API y se queda', async () => {

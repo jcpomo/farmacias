@@ -487,6 +487,7 @@ export const es = {
       pharmacies: 'Farmacias',
       technicians: 'Técnicos',
       shipments: 'Albaranes',
+      incidents: 'Incidencias',
       documents: 'Documentos',
     },
     noPharmacies: 'Ninguna de las farmacias de este centro es visible para ti.',
