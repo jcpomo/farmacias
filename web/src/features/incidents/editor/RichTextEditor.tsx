@@ -154,6 +154,8 @@ export function RichTextEditor({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Se pone en un efecto: maneja las teclas de la lista con los candidatos y el resaltado actuales.
   const keyHandlerRef = useRef<(event: KeyboardEvent) => boolean>(() => false)
+  // El Escape que ha cerrado la lista (el mismo objeto de evento): no debe llegar al diálogo que contiene el editor.
+  const consumedEscapeRef = useRef<KeyboardEvent | null>(null)
   const [highlight, setHighlight] = useState(0)
   const [linkOpen, setLinkOpen] = useState(false)
   const listId = useId()
@@ -299,6 +301,7 @@ export function RichTextEditor({
   useEffect(() => {
     keyHandlerRef.current = event => {
       if (event.key === 'Escape') {
+        consumedEscapeRef.current = event
         setMention(null)
         return true
       }
@@ -386,9 +389,13 @@ export function RichTextEditor({
           </ToolbarButton>
         </Stack>
         <Box
-          // Escape con la lista de menciones abierta solo cierra la lista: no llega al diálogo que contiene el editor.
+          // Escape con la lista de menciones abierta solo cierra la lista: no llega al diálogo que contiene el editor. No
+          // basta con mirar `mention`: la sugerencia se cierra en el listener nativo de ProseMirror y, en el navegador,
+          // React pinta ese cierre (punto de microtareas) antes de despachar este keydown, así que aquí ya sería `null`.
           onKeyDown={event => {
-            if (event.key === 'Escape' && mention) event.stopPropagation()
+            if (event.key !== 'Escape') return
+            if (mention || event.nativeEvent === consumedEscapeRef.current) event.stopPropagation()
+            consumedEscapeRef.current = null
           }}
           sx={{
             px: 1.5,

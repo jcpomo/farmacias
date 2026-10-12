@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import { flushSync } from 'react-dom'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
@@ -41,6 +42,25 @@ describe('EditCommentDialog', () => {
     await waitFor(() => expect(body).toHaveFocus())
     await userEvent.keyboard(' Ya estoy')
     expect(body).toHaveTextContent('Voy para allá. Ya estoy')
+  })
+
+  it('Escape con la lista de menciones abierta solo cierra la lista; el siguiente cierra el diálogo', async () => {
+    render(<EditCommentDialog incidentId={12} centerId={4} entry={makeIncidentEntry()} onClose={onClose} />)
+    const body = await screen.findByRole('textbox', { name: startsWith(t.comments.label) })
+    // Orden real del navegador: React pinta el cierre de la sugerencia antes de despachar el keydown al Modal.
+    body.parentElement!.addEventListener('keydown', () => flushSync(() => {}))
+    await waitFor(() => expect(body).toHaveFocus())
+
+    await userEvent.keyboard(' Aviso a @An')
+    expect(await screen.findByText(t.editor.noMatches)).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByText(t.editor.noMatches)).not.toBeInTheDocument())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: t.comments.editTitle })).toBeInTheDocument()
+
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('parte del texto guardado y guarda el cambio', async () => {

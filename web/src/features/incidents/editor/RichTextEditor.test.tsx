@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { es } from '@/i18n/es'
 import type { NamedRef } from '@/lib/api/types'
@@ -239,6 +240,32 @@ describe('RichTextEditor', () => {
       </div>
     )
     const box = await screen.findByRole('textbox', { name: 'Descripción' })
+
+    await userEvent.click(box)
+    await userEvent.type(box, '@lu')
+    await screen.findByRole('listbox', { name: t.mentions })
+    onParentKeyDown.mockClear()
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(onParentKeyDown).not.toHaveBeenCalledWith('Escape')
+
+    await userEvent.keyboard('{Escape}')
+    expect(onParentKeyDown).toHaveBeenCalledWith('Escape')
+  })
+
+  it('Escape con la lista abierta no llega al contenedor aunque React vuelva a pintar antes de su manejador (navegador)', async () => {
+    const onParentKeyDown = vi.fn()
+    render(
+      <div onKeyDown={event => onParentKeyDown(event.key)}>
+        <Harness mentionCenterId={4} />
+      </div>
+    )
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+    // En el navegador, tras el listener nativo de ProseMirror (que cierra la sugerencia) hay un punto de microtareas y
+    // React pinta el cierre antes de despachar el keydown a sus manejadores. jsdom no lo hace: se fuerza aquí con un
+    // listener nativo entre el editor y la raíz de React.
+    box.parentElement!.addEventListener('keydown', () => flushSync(() => {}))
 
     await userEvent.click(box)
     await userEvent.type(box, '@lu')
