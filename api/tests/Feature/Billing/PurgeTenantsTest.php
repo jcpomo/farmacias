@@ -6,6 +6,7 @@ use App\Contracts\BillingGateway;
 use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\CenterInvitation;
 use App\Models\File;
+use App\Models\IncidentMention;
 use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
 use App\Models\Role;
@@ -16,6 +17,9 @@ use App\Models\TenantConsent;
 use App\Models\TenantSequence;
 use App\Models\User;
 use App\Services\Files\FileStorage;
+use App\Services\Purge\CentersPurger;
+use App\Services\Purge\CoreTenantPurger;
+use App\Services\Purge\IncidentsPurger;
 use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
 use App\Services\Shipments\ShipmentEvidence;
@@ -72,6 +76,16 @@ function fullTenant(array $attributes = []): Tenant
     makeBellNotification($owner, 'Tu prueba termina pronto');
     makeBellNotification($owner);
 
+    // Incidencias (hito 6B): una con adjunto, un comentario con adjunto, una mención y la secuencia del año.
+    $incident = makeIncident($tenant, $center, $owner);
+    $comment = makeIncidentComment($incident, $owner);
+    inTenant($tenant, function () use ($incident, $comment, $owner): void {
+        DB::transaction(fn (): int => TenantSequence::next('incidents.2026'));
+        IncidentMention::query()->create(['incident_id' => $incident->id, 'incident_comment_id' => $comment->id, 'user_id' => $owner->id]);
+        app(FileStorage::class)->store($incident, pdfUpload('parte.pdf'), File::CATEGORY_ATTACHMENT, $owner);
+        app(FileStorage::class)->store($comment, pdfUpload('foto.pdf'), File::CATEGORY_ATTACHMENT, $owner);
+    });
+
     return $tenant;
 }
 
@@ -105,11 +119,14 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('tenant_notices'))->toBe(1)
         ->and($survivor('notifications'))->toBe(2)
         ->and($survivor('subscriptions'))->toBe(1)
-        ->and($survivor('files'))->toBe(4)
+        ->and($survivor('files'))->toBe(6)
         ->and($survivor('shipments'))->toBe(2)
         ->and($survivor('shipment_items'))->toBe(1)
         ->and($survivor('shipment_signatures'))->toBe(1)
-        ->and($survivor('tenant_sequences'))->toBe(1)
+        ->and($survivor('incidents'))->toBe(1)
+        ->and($survivor('incident_comments'))->toBe(1)
+        ->and($survivor('incident_mentions'))->toBe(1)
+        ->and($survivor('tenant_sequences'))->toBe(2)
         ->and($survivor('centers'))->toBe(2)
         ->and(DB::table('center_pharmacy')->count())->toBe(2)
         ->and(DB::table('center_user')->count())->toBe(1)
@@ -231,4 +248,13 @@ it('al borrar caduca en Stripe los Checkouts abiertos del cliente a través de l
     expect(app(TenantPurger::class)->purge($tenant))->toBe(PurgeResult::Purged)
         ->and(billing()->preparedTenants)->toBe([$tenant->id])
         ->and(billing()->expiredCheckoutsFor)->toBe([$tenant->id]);
+});
+
+it('IncidentsPurger va antes de CentersPurger y de CoreTenantPurger', function () {
+    $order = array_map(fn (object $purger): string => $purger::class, iterator_to_array(app()->tagged('gesfar.purgers'), false));
+    $position = fn (string $class): int|false => array_search($class, $order, true);
+
+    expect($position(IncidentsPurger::class))->toBeInt()
+        ->and($position(IncidentsPurger::class))->toBeLessThan($position(CentersPurger::class))
+        ->and($position(IncidentsPurger::class))->toBeLessThan($position(CoreTenantPurger::class));
 });
