@@ -6,7 +6,7 @@
 
 **Arquitectura (Architecture):**
 - Una feature `src/features/incidents/` que imita a `shipments`: `api.ts` (TanStack Query con `useApi()` e `incidentKeys`; las acciones que devuelven la ficha la guardan en caché y, si fallan, la vuelven a pedir), `labels.ts`, `schemas.ts` (Zod + paso de 422 de adjuntos a su campo), componentes de listado, formulario, ficha y diálogos, y páginas finas en `src/app/(app)/(main)/incidencias`.
-- El editor vive en `features/incidents/editor/`: `richTextExtensions()` (StarterKit 3 reducido a lo que conserva el saneado de la API + `Mention`), `RichTextEditor` (barra, enlace, menciones con `MentionMenu` y React Query) y `RichTextView` (el mismo esquema en solo lectura, sin `dangerouslySetInnerHTML`). Tiptap se prueba de verdad en jsdom con tres piezas de geometría en `vitest.setup.ts` (comprobado antes de escribir este plan: escribir, la barra, las menciones con @ y el teclado funcionan).
+- El editor vive en `features/incidents/editor/`: `richTextExtensions()` (StarterKit 3 reducido a lo que conserva el saneado de la API + `Mention`), `RichTextEditor` (barra, enlace, menciones con los candidatos de React Query, el teclado y los atributos ARIA de combobox en el propio editor; `MentionMenu` solo pinta la lista) y `RichTextView` (el mismo esquema en solo lectura, sin `dangerouslySetInnerHTML`). Tiptap se prueba de verdad en jsdom con tres piezas de geometría en `vitest.setup.ts` (comprobado antes de escribir este plan: escribir, la barra, las menciones con @ y el teclado funcionan).
 - Los adjuntos nuevos viajan en la misma petición multipart (`attachments[]`) del alta, del comentario y de «Añadir adjuntos»; se descargan con la URL firmada (`useSignedFileUrl` para las miniaturas, `useFileUrl` + `openUrl()` para el resto) y se borran con `DELETE /files/{id}`.
 - Los botones de la ficha salen solo de `abilities` y los de cada comentario de `can_edit`/`can_delete`. Un 422 `INVALID_TRANSITION` o el 403 `FORBIDDEN` de los 15 minutos se avisan con el mensaje de la API y la ficha se vuelve a pedir (`onError`/`onSettled` de las mutaciones).
 
@@ -17,13 +17,14 @@
 ## Desviaciones del contrato
 
 Ninguna en rutas, cuerpos ni campos: los tipos de `src/lib/api/types.ts` copian el contrato de 6B-1 (incluida la forma uniforme de la línea de tiempo, `center.visible`, los 422 en `attachments`/`attachments.N`, el 403 `FORBIDDEN` de los 15 minutos y el 422 `INVALID_TRANSITION`). Concreciones de la web donde la spec no llega:
-- **«Nueva incidencia» exige `incidents.create` y `centers.view`.** El desplegable de centros sale de `GET /centers` (`useCenterChoices`, los 100 primeros por nombre), que exige `centers.view`; sin él no habría centro que elegir. Los roles base que crean (Titular, Farmacéutico, Técnico) lo tienen.
-- **`?center_id=`** solo se usa si es uno de esos centros; con un único centro visible, llega elegido; si no, vacío. Un valor no numérico se ignora (`parseId`).
+- **«Nueva incidencia» exige `incidents.create` y `centers.view`** (el botón y la página `/incidencias/nueva`, que responde 404 sin cualquiera de los dos). El desplegable de centros sale de `GET /centers` (`useCenterChoices`, los 100 primeros por nombre), que exige `centers.view`; sin él no habría centro que elegir. Los roles base que crean (Titular, Farmacéutico, Técnico) lo tienen.
+- **`?center_id=`:** si no está entre esos 100, se pide su ficha (`useCenter`) y se añade a la lista, para que «Nueva incidencia» desde la ficha de cualquier centro funcione; si no se ve (404), se ignora. Con un único centro visible, llega elegido. Un valor no numérico se ignora (`parseId`). En la edición el centro no se cambia (se muestra como texto), así que no depende de esa lista. El selector limitado a 100 queda en el backlog.
 - **La página de edición exige solo `incidents.view`:** quien la creó la edita sin `incidents.update` (spec §3.4); decide `abilities.update` (si es `false`, aviso y enlace a la ficha).
 - **Notas de resolución sin menciones:** el editor del diálogo «Resolver» no ofrece @ (la API no crea menciones en las notas; decisión 3 de 6B-1).
 - **Los adjuntos de un comentario se borran con su `can_edit`** (decisión 13 de 6B-1: la regla de editar ese comentario).
+- **Diálogos de resolver y editar comentario:** un 422 `INVALID_TRANSITION` o un 403 `FORBIDDEN` cierran el diálogo, se avisa con el mensaje de la API y la ficha se vuelve a pedir. Escape con la lista de menciones abierta solo cierra la lista, no el diálogo.
 - **Borrar una incidencia invalida también la campana** (`notificationKeys.unreadCount` y `notificationKeys.lists`): la API borra sus avisos.
-- **Enlaces del editor:** solo `http(s)://` y `mailto:`; `www.x.es` pasa a `https://www.x.es`. La extensión Link llega con StarterKit 3 (no hace falta `@tiptap/extension-link` como dependencia directa).
+- **Enlaces del editor:** solo `http(s)://` y `mailto:` (el diálogo de enlace y `isAllowedUri` de la extensión, que también filtra lo que llega al pegar o al mostrar HTML guardado); `www.x.es` pasa a `https://www.x.es`; `//host` y `javascript:` se quedan en texto. La extensión Link llega con StarterKit 3 (no hace falta `@tiptap/extension-link` como dependencia directa).
 - Las comparaciones con HTML devuelto por la API no se hacen en crudo: el saneador codifica `@`, `"`, `+`, `=` y `` ` `` como entidades. Las pruebas comparan texto visible, o usan fixtures con el HTML tal como lo devuelve la API.
 
 ## Global Constraints (restricciones globales)
@@ -35,7 +36,7 @@ Ninguna en rutas, cuerpos ni campos: los tipos de `src/lib/api/types.ts` copian 
   - React Compiler: nada de `watch()` (usar `useWatch`), ni `setState` síncrono dentro de un `useEffect`, ni escribir refs durante el render (los refs que se escriben en efectos acaban en `Ref`);
   - páginas de servidor finas: `requireTenantPermission(...)` + `parseId()`; nunca `component={Link}` de `next/link` en un componente de MUI dentro de una página de servidor (lo hacen los componentes `'use client'`);
   - 422 con `applyFieldErrors` (vía `applyIncidentErrors`/`useActionRunner`); los que no corresponden a un campo, aviso con notistack; formularios y diálogos con `useStepFocus` y `shouldFocusError: false`; alta y edición con `useUnsavedChangesGuard`;
-  - imágenes privadas con `useSignedFileUrl`; abrir con `openUrl()`; todo control propio con error pone `aria-invalid` (el editor lo pone en su `contenteditable`, con `tabindex="0"`).
+  - imágenes privadas con `useSignedFileUrl`; abrir con `openUrl()` (tras un `await`, además aviso con enlace directo, como `FileList`); todo control propio con error pone `aria-invalid` (el editor lo pone en su `contenteditable`, con `tabindex="0"` salvo desactivado, que lleva `aria-disabled` y `aria-readonly`).
 - Spec §6.3: el editor no admite imágenes, títulos, citas, código, tachado, subrayado ni líneas: solo `p`, `br`, `strong`, `em`, `ul`, `ol`, `li`, `a` y la marca de mención `<span data-type="mention" data-id="N" data-label="Nombre">@Nombre</span>`. El HTML guardado se muestra con `RichTextView`, nunca con `dangerouslySetInnerHTML`.
 - Chips de estado (spec §6.1): abierta `warning`, en curso `info`, resuelta `success`. Ayuda del título: «No incluyas nombres de pacientes». Sin centro, la lista de menciones dice «Elige primero un centro».
 - Máximo 10 adjuntos por incidencia o comentario; 10 MB por archivo y los tipos de `features/files/rules.ts` (la API lo vuelve a comprobar por el contenido).
@@ -49,8 +50,8 @@ Ninguna en rutas, cuerpos ni campos: los tipos de `src/lib/api/types.ts` copian 
 1. **Escribir deprisa en un editor controlado.** Si `useEditor` recibe opciones nuevas en cada render (extensiones recreadas, `content: value`) o un efecto recarga `value` mientras se escribe, Tiptap redibuja el documento antes de leer la tecla siguiente y se pierden letras alternas («Nevera rota» → «Nvroa»; ocurrió al preparar este plan). Extensiones y contenido inicial se fijan al montar, `editorProps` va memorizado y `value` solo se recarga si el editor no tiene el foco. Lo prueba la tarea 2 (`RichTextEditor.test.tsx`, con el editor controlado por un `useState`).
 2. **HTML con elementos que la API no conserva** (títulos, citas, código, tachado, `<script>`, `<img onerror>`): el esquema del editor solo tiene lo permitido, así que al pegarlo o al mostrar un HTML antiguo se queda el texto sin ese formato y nunca se pinta un script ni una imagen. Lo prueba la tarea 2 (`extensions.test.ts`, que fija los nodos y marcas del esquema, y `RichTextView.test.tsx`).
 3. **422 de adjuntos y menciones en el alta y en un comentario.** `attachments.1` («el tipo no está permitido») no corresponde a ningún control: se lleva a `attachments` con el nombre del archivo; «No puedes mencionar a este usuario» se pinta en el editor y el foco va al primer campo con error. Lo prueban la tarea 4 (`schemas.test.ts`, `IncidentForm.test.tsx`) y la tarea 5 (`CommentBox.test.tsx`, `IncidentAttachments.test.tsx`).
-4. **El estado cambia entre medias** (otro usuario la resuelve, o pasan los 15 minutos de un comentario): la acción responde 422 `INVALID_TRANSITION` o 403 `FORBIDDEN`, se avisa con el mensaje de la API y la ficha se vuelve a pedir para que desaparezcan los botones. Lo prueban la tarea 1 (`api.test.tsx`: `onError`/`onSettled` invalidan la ficha), la 5 (`IncidentTimeline.test.tsx`, `EditCommentDialog.test.tsx`) y la 6 (`IncidentDetail.test.tsx`, `ResolveDialog.test.tsx`).
-5. **`?center_id=` que no sirve** (de otro cliente, de un centro que ya no se ve, `abc`): el alta no se monta con un valor fuera del desplegable (MUI avisaría de «out-of-range» y se enviaría un centro que la API rechaza); se ignora, y con un solo centro visible se elige ese. Lo prueba la tarea 4 (`IncidentViews.test.tsx`; la página pasa por `parseId`).
+4. **El estado cambia entre medias** (otro usuario la resuelve, o pasan los 15 minutos de un comentario): la acción responde 422 `INVALID_TRANSITION` o 403 `FORBIDDEN`, se avisa con el mensaje de la API, el diálogo (resolver, editar comentario) se cierra y la ficha se vuelve a pedir para que desaparezcan los botones. Lo prueban la tarea 1 (`api.test.tsx`: `onError`/`onSettled` invalidan la ficha), la 5 (`IncidentTimeline.test.tsx`, `EditCommentDialog.test.tsx`) y la 6 (`IncidentDetail.test.tsx`, `ResolveDialog.test.tsx`).
+5. **`?center_id=` fuera de la lista** (un centro más allá de los 100 primeros, de otro cliente, que ya no se ve, `abc`): el alta no se monta con un valor fuera del desplegable (MUI avisaría de «out-of-range» y se enviaría un centro que la API rechaza). Si el centro existe y se ve, se pide su ficha y se añade elegido; si no, se ignora y con un solo centro visible se elige ese. Lo prueba la tarea 4 (`IncidentViews.test.tsx`; la página pasa por `parseId`).
 
 ## Mapa de archivos
 
@@ -59,11 +60,11 @@ Ninguna en rutas, cuerpos ni campos: los tipos de `src/lib/api/types.ts` copian 
 | 1 | `features/incidents/{api.ts,api.test.tsx,labels.ts}` | `package.json`, `pnpm-lock.yaml`, `lib/api/types.ts`, `i18n/es.ts`, `test/fixtures.ts` |
 | 2 | `features/incidents/editor/{extensions.ts,extensions.test.ts,html.ts,RichTextEditor.tsx,RichTextEditor.test.tsx,MentionMenu.tsx,LinkDialog.tsx,RichTextView.tsx,RichTextView.test.tsx}` | `vitest.setup.ts` |
 | 3 | `features/incidents/{columns.tsx,IncidentsTable.tsx,IncidentsTable.test.tsx}`, `app/(app)/(main)/incidencias/page.tsx` | `features/navigation/{nav.ts,nav.test.ts}` |
-| 4 | `features/incidents/{schemas.ts,schemas.test.ts,AttachmentPicker.tsx,IncidentForm.tsx,IncidentForm.test.tsx,NewIncidentView.tsx,IncidentEditView.tsx,IncidentViews.test.tsx}`, `app/(app)/(main)/incidencias/{nueva/page.tsx,[id]/editar/page.tsx}` | `lib/dateTime.ts`, `lib/dateTime.test.ts` |
-| 5 | `features/incidents/{AttachmentList.tsx,IncidentAttachments.tsx,IncidentAttachments.test.tsx,IncidentTimeline.tsx,IncidentTimeline.test.tsx,CommentBox.tsx,CommentBox.test.tsx,dialogs/EditCommentDialog.tsx,dialogs/EditCommentDialog.test.tsx}` | `features/incidents/schemas.ts` |
+| 4 | `features/incidents/{schemas.ts,schemas.test.ts,AttachmentPicker.tsx,AttachmentPicker.test.tsx,IncidentForm.tsx,IncidentForm.test.tsx,NewIncidentView.tsx,IncidentEditView.tsx,IncidentViews.test.tsx}`, `app/(app)/(main)/incidencias/{nueva/page.tsx,[id]/editar/page.tsx}` | `lib/dateTime.ts`, `lib/dateTime.test.ts` |
+| 5 | `features/incidents/{AttachmentList.tsx,IncidentAttachments.tsx,IncidentAttachments.test.tsx,IncidentTimeline.tsx,IncidentTimeline.test.tsx,CommentBox.tsx,CommentBox.test.tsx,dialogs/stale.ts,dialogs/EditCommentDialog.tsx,dialogs/EditCommentDialog.test.tsx}` | `features/incidents/schemas.ts` |
 | 6 | `features/incidents/{IncidentDetail.tsx,IncidentDetail.test.tsx,dialogs/ResolveDialog.tsx,dialogs/ResolveDialog.test.tsx}`, `app/(app)/(main)/incidencias/[id]/page.tsx` | `features/incidents/schemas.ts` |
 | 7 | — | `lib/api/types.ts`, `features/centers/{CenterDetail.tsx,CenterDetail.test.tsx}`, `features/notifications/{preferences.ts,preferences.test.ts,NotificationPreferencesCard.tsx,NotificationPreferencesCard.test.tsx}` |
-| 8 | — | `CLAUDE.md` |
+| 8 | — | `CLAUDE.md`, `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md` |
 
 (Rutas de código relativas a `web/src/`, salvo `package.json`, `pnpm-lock.yaml` y `vitest.setup.ts`, que están en `web/`.)
 
@@ -87,7 +88,7 @@ Se sigue el orden propuesto con dos cambios. **La ficha se parte en dos tareas p
 - Consumes: `useApi` (`@/lib/api/useApi`), `toListQuery`, `ListParams` (`@/lib/api/list`), `NamedRef`, `Paginated`, `StoredFile` (`@/lib/api/types`), `notificationKeys` (`@/features/notifications/api`), `FilterOption`, `ChipColor`.
 - Produces:
   - Tipos: `IncidentStatus`, `IncidentListItem`, `IncidentEntryType`, `IncidentTimelineEntry`, `IncidentAbility`, `IncidentAbilities`, `Incident`, `IncidentPayload = {incident_date; title; description}`, `NewIncidentPayload = IncidentPayload & {center_id: number; attachments: File[]}`; `StoredFile.category` admite `'attachment'`.
-  - `features/incidents/api.ts`: `IncidentFilters = {status: '' | IncidentStatus; center_id; pharmacy_id; from; to; mine: '' | 'true'}`, `IncidentListParams`, `IncidentAction = 'start' | 'resolve' | 'reopen'`, `EMPTY_INCIDENT_FILTERS`, `incidentKeys` (`all`, `lists`, `list(params)`, `detail(id)`, `mentionCandidates(centerId, search)`), `useIncidents(params)`, `useIncident(id, enabled?)`, `useMentionCandidates(centerId: number | null, search: string, enabled: boolean)` (query de `NamedRef[]`), `useCreateIncident()` (`NewIncidentPayload → Incident`), `useUpdateIncident(id)` (`IncidentPayload → Incident`), `useIncidentTransition(id)` (`{action, body?: {resolution_notes}} → Incident`), `useAddIncidentAttachments(id)` (`File[] → Incident`), `useCreateIncidentComment(id)` (`{body, attachments: File[]} → Incident`), `useUpdateIncidentComment(id)` (`{commentId, body} → Incident`), `useDeleteIncidentComment(id)` (`commentId → void`), `useDeleteIncidentAttachment(id)` (`fileId → void`), `useDeleteIncident(id)` (`() → void`).
+  - `features/incidents/api.ts`: `IncidentFilters = {status: '' | IncidentStatus; center_id; pharmacy_id; from; to; mine: '' | 'true'}`, `IncidentListParams`, `IncidentAction = 'start' | 'resolve' | 'reopen'`, `EMPTY_INCIDENT_FILTERS`, `incidentKeys` (`all`, `lists`, `list(params)`, `detail(id)`, `mentionCandidates(centerId, search)`), `useIncidents(params)`, `useIncident(id, enabled = true, options: {refetchOnWindowFocus?: boolean} = {})`, `useMentionCandidates(centerId: number | null, search: string, enabled: boolean)` (query de `NamedRef[]`; conserva la lista anterior mientras cambia la búsqueda, nunca la de otro centro), `useCreateIncident()` (`NewIncidentPayload → Incident`), `useUpdateIncident(id)` (`IncidentPayload → Incident`), `useIncidentTransition(id)` (`{action, body?: {resolution_notes}} → Incident`), `useAddIncidentAttachments(id)` (`File[] → Incident`), `useCreateIncidentComment(id)` (`{body, attachments: File[]} → Incident`), `useUpdateIncidentComment(id)` (`{commentId, body} → Incident`), `useDeleteIncidentComment(id)` (`commentId → void`), `useDeleteIncidentAttachment(id)` (`fileId → void`), `useDeleteIncident(id)` (`() → void`).
   - `features/incidents/labels.ts`: `INCIDENT_STATUSES`, `STATUS_COLORS`, `statusLabel(status)`, `STATUS_OPTIONS`, `MAX_ATTACHMENTS = 10`.
   - `es.incidents.*`, `es.nav.incidents`, `es.centers.tabs.incidents`, `es.notifications.email.incidents`.
   - Fixtures: `NO_INCIDENT_ABILITIES`, `makeAttachment(overrides?)`, `makeIncidentEntry(overrides?)`, `makeIncident(overrides?)`, `makeIncidentListItem(overrides?)`.
@@ -265,6 +266,8 @@ En `web/src/i18n/es.ts`:
       deleted: 'Adjunto eliminado.',
       full: (max: number) => `Esta incidencia ya tiene ${max} adjuntos, el máximo.`,
       tooMany: (max: number) => `Puedes adjuntar como máximo ${max} archivos.`,
+      room: (room: number) =>
+        room === 1 ? 'Solo cabe 1 archivo más: elige menos.' : `Solo caben ${room} archivos más: elige menos.`,
       rules: (max: number) =>
         `Hasta ${max} archivos: PDF, imágenes (JPG, PNG o WEBP), Word, Excel u OpenDocument. Máximo 10 MB cada uno.`,
       loadError: 'No se ha podido cargar la imagen.',
@@ -493,6 +496,23 @@ describe('API de incidencias', () => {
     expect(get).toHaveBeenCalledWith('/incidents/mention-candidates', { params: { center_id: 4, search: 'lu' } })
   })
 
+  it('los candidatos conservan la lista al cambiar la búsqueda, pero no al cambiar de centro', async () => {
+    get.mockResolvedValueOnce({ data: { data: [{ id: 7, name: 'Luis Gil' }] } })
+    get.mockReturnValue(new Promise(() => {}))
+    const { wrapper } = setup()
+    const { result, rerender } = renderHook(
+      ({ centerId, search }: { centerId: number; search: string }) => useMentionCandidates(centerId, search, true),
+      { wrapper, initialProps: { centerId: 4, search: 'l' } }
+    )
+    await waitFor(() => expect(result.current.data).toEqual([{ id: 7, name: 'Luis Gil' }]))
+
+    rerender({ centerId: 4, search: 'lu' })
+    expect(result.current.data).toEqual([{ id: 7, name: 'Luis Gil' }])
+
+    rerender({ centerId: 5, search: 'lu' })
+    expect(result.current.data).toBeUndefined()
+  })
+
   it('el alta va en multipart con attachments[] y guarda la ficha en caché', async () => {
     const incident = makeIncident()
     post.mockResolvedValue({ data: { data: incident } })
@@ -712,14 +732,18 @@ export function useIncidents(params: IncidentListParams) {
   })
 }
 
-/** `enabled` se desactiva al borrar la ficha para que no se vuelva a pedir una incidencia que ya no existe. */
-export function useIncident(id: number, enabled = true) {
+/**
+ * `enabled` se desactiva al borrar la ficha para que no se vuelva a pedir una incidencia que ya no existe. La edición
+ * pasa `refetchOnWindowFocus: false`: volver a la pestaña no debe cambiar los datos bajo un formulario a medias.
+ */
+export function useIncident(id: number, enabled = true, options: { refetchOnWindowFocus?: boolean } = {}) {
   const api = useApi()
 
   return useQuery({
     queryKey: incidentKeys.detail(id),
     queryFn: async () => (await api.get<{ data: Incident }>(`/incidents/${id}`)).data.data,
     enabled,
+    refetchOnWindowFocus: options.refetchOnWindowFocus ?? true,
   })
 }
 
@@ -736,7 +760,9 @@ export function useMentionCandidates(centerId: number | null, search: string, en
         })
       ).data.data,
     enabled: enabled && centerId !== null,
-    placeholderData: keepPreviousData,
+    // Mientras se escribe se conserva la lista anterior, pero nunca la de otro centro.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === (centerId ?? 0) ? previous : undefined,
   })
 }
 
@@ -889,7 +915,7 @@ export function useDeleteIncident(id: number) {
 - [ ] **Step 8: Ejecutar la prueba**
 
 Run: `pnpm test src/features/incidents/api.test.tsx`
-Expected: PASS (8 pruebas).
+Expected: PASS (9 pruebas).
 
 - [ ] **Step 9: Comprobaciones**
 
@@ -922,9 +948,9 @@ MSG
 - Produces:
   - `richTextExtensions(suggestion?: MentionSuggestion): AnyExtension[]`, `type MentionSuggestion`, `SAFE_LINK`, `normalizeLink(value: string): string | null` (`editor/extensions.ts`).
   - `MAX_HTML = 20_000`, `htmlText(html: string): string` (`editor/html.ts`).
-  - `RichTextEditor` con props `{label: string; value: string; onChange(html: string): void; onBlur?(): void; error?: string; helperText?: string; required?: boolean; disabled?: boolean; mentionCenterId?: number | null; debounceMs?: number}`. Emite `''` si no hay texto. `mentionCenterId` `undefined` = sin menciones; `null` = «Elige primero un centro».
+  - `RichTextEditor` con props `{label: string; value: string; onChange(html: string): void; onBlur?(): void; error?: string; helperText?: string; required?: boolean; disabled?: boolean; mentionCenterId?: number | null; debounceMs?: number; autoFocus?: boolean}`. Emite `''` si no hay texto. `mentionCenterId` `undefined` = sin menciones; `null` = «Elige primero un centro». Pide los candidatos (`useMentionCandidates`), maneja las teclas de la lista (flechas, Intro/Tab, Escape sin propagarlo al diálogo que lo contiene) y pone en el `contenteditable` `aria-autocomplete`, `aria-expanded`, `aria-controls` y `aria-activedescendant`.
   - `RichTextView({html: string})`.
-  - `MentionMenu`, `MentionItem`, `MentionSession` y `LinkDialog` (internos del editor).
+  - `MentionMenu({listId, items, current, status, optionId, rect, anchor, onPick})` (solo pinta), `MentionItem`, `MentionSession` y `LinkDialog` (internos del editor).
 
 **Decisión sobre las pruebas:** Tiptap se prueba de verdad en jsdom (no se simula como `SignaturePad`). Antes de escribir este plan se comprobó con Tiptap 3.31.4 + jsdom 30 + user-event 14 que, con `Range.getBoundingClientRect`, `Range.getClientRects` y `document.elementFromPoint` de relleno, funcionan: escribir con `userEvent.type`, la barra (`toggleBold`, listas), `Ctrl+A` + `Backspace`, la sugerencia de @ al escribir (con su `query`), flechas e Intro reenviadas por `onKeyDown`, el modo de solo lectura y `getHTML()`. Lo que no funciona en jsdom son las teclas de movimiento del cursor (`{End}`: user-event lanza «Not implemented»), así que las pruebas no las usan. La posición del desplegable (`clientRect`) no se comprueba en jsdom: queda para el navegador.
 
@@ -970,12 +996,18 @@ describe('normalizeLink', () => {
     expect(normalizeLink(input)).toBe(expected)
   })
 
-  it.each(['javascript:alert(1)', 'data:text/html,x', 'ftp://gesfar.es', 'mailto:nadie', '', 'https://con espacio'])(
-    'rechaza %s',
-    input => {
-      expect(normalizeLink(input)).toBeNull()
-    }
-  )
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'ftp://gesfar.es',
+    'mailto:nadie',
+    '',
+    'https://con espacio',
+    '//evil.example',
+    '/ruta',
+  ])('rechaza %s', input => {
+    expect(normalizeLink(input)).toBeNull()
+  })
 })
 
 describe('htmlText', () => {
@@ -1195,8 +1227,93 @@ describe('RichTextEditor', () => {
     await userEvent.type(box, '@lu')
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-    expect(useMentionCandidates).not.toHaveBeenCalled()
+    expect(useMentionCandidates).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), true)
     expect(onChange).toHaveBeenLastCalledWith('<p>@lu</p>')
+  })
+
+  it('durante la mención el editor apunta a la lista y a la opción resaltada', async () => {
+    useMentionCandidates.mockReturnValue(
+      candidates([
+        { id: 7, name: 'Luis Gil' },
+        { id: 3, name: 'Lucía Mora' },
+      ])
+    )
+    render(<Harness mentionCenterId={4} />)
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+    expect(box).not.toHaveAttribute('aria-activedescendant')
+
+    await userEvent.click(box)
+    await userEvent.type(box, '@lu')
+    const list = await screen.findByRole('listbox', { name: t.mentions })
+
+    expect(box).toHaveAttribute('aria-expanded', 'true')
+    expect(box).toHaveAttribute('aria-controls', list.id)
+    expect(box).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: 'Luis Gil' }).id)
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() =>
+      expect(box).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: 'Lucía Mora' }).id)
+    )
+  })
+
+  it('Escape con la lista abierta la cierra sin llegar al contenedor (un diálogo); sin lista, sí llega', async () => {
+    const onParentKeyDown = vi.fn()
+    render(
+      <div onKeyDown={event => onParentKeyDown(event.key)}>
+        <Harness mentionCenterId={4} />
+      </div>
+    )
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+
+    await userEvent.click(box)
+    await userEvent.type(box, '@lu')
+    await screen.findByRole('listbox', { name: t.mentions })
+    onParentKeyDown.mockClear()
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(onParentKeyDown).not.toHaveBeenCalledWith('Escape')
+
+    await userEvent.keyboard('{Escape}')
+    expect(onParentKeyDown).toHaveBeenCalledWith('Escape')
+  })
+
+  it('al cambiar de centro con la lista abierta no enseña los candidatos del centro anterior', async () => {
+    useMentionCandidates.mockImplementation((centerId: number | null) =>
+      centerId === 4
+        ? candidates([{ id: 7, name: 'Luis Gil' }])
+        : { data: undefined, isPending: true, isFetching: true }
+    )
+    const { rerender } = render(
+      <RichTextEditor label="Descripción" value="" onChange={() => {}} mentionCenterId={4} debounceMs={0} />
+    )
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+    await userEvent.click(box)
+    await userEvent.type(box, '@lu')
+    expect(await screen.findByRole('option', { name: 'Luis Gil' })).toBeInTheDocument()
+
+    rerender(<RichTextEditor label="Descripción" value="" onChange={() => {}} mentionCenterId={5} debounceMs={0} />)
+
+    expect(screen.queryByRole('option', { name: 'Luis Gil' })).not.toBeInTheDocument()
+    expect(screen.getByText(t.searching)).toBeInTheDocument()
+  })
+
+  it('desactivado: sin tabindex, con aria-disabled y aria-readonly', async () => {
+    render(<RichTextEditor label="Descripción" value="<p>Hola</p>" onChange={() => {}} disabled />)
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+
+    expect(box).not.toHaveAttribute('tabindex')
+    expect(box).toHaveAttribute('aria-disabled', 'true')
+    expect(box).toHaveAttribute('aria-readonly', 'true')
+    expect(box).toHaveAttribute('contenteditable', 'false')
+    expect(screen.getByRole('button', { name: t.bold })).toBeDisabled()
+  })
+
+  it('con autoFocus pone el cursor en el editor al montar', async () => {
+    render(<RichTextEditor label="Notas" value="" onChange={() => {}} autoFocus />)
+    const box = await screen.findByRole('textbox', { name: 'Notas' })
+
+    await waitFor(() => expect(box).toHaveFocus())
   })
 
   it('el enlace se añade a la selección y rechaza javascript:', async () => {
@@ -1262,6 +1379,17 @@ describe('RichTextView', () => {
     expect(container.innerHTML).not.toContain('onerror')
   })
 
+  it('un enlace javascript: o //host se queda en texto, sin href', async () => {
+    const { container } = render(
+      <RichTextView html={'<p><a href="javascript:alert(1)">uno</a> <a href="//evil.example/x">dos</a></p>'} />
+    )
+
+    expect(await screen.findByText(/uno/)).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(container.innerHTML).not.toContain('javascript:')
+    expect(container.innerHTML).not.toContain('evil.example')
+  })
+
   it('se actualiza si cambia el HTML (comentario editado)', async () => {
     const { rerender } = render(<RichTextView html="<p>Antes</p>" />)
     expect(await screen.findByText('Antes')).toBeInTheDocument()
@@ -1311,6 +1439,8 @@ export function richTextExtensions(suggestion?: MentionSuggestion): AnyExtension
         autolink: true,
         defaultProtocol: 'https',
         HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
+        // La misma lista blanca que la API: un enlace `javascript:`, `data:` o `//host` se queda en texto.
+        isAllowedUri: url => SAFE_LINK.test(url),
       },
     }),
     // La marca que reconoce la API: <span data-type="mention" data-id="7" data-label="Luis Gil">@Luis Gil</span>.
@@ -1329,7 +1459,8 @@ export const SAFE_LINK = /^(https?:\/\/\S+|mailto:\S+@\S+)$/i
 export function normalizeLink(value: string): string | null {
   const trimmed = value.trim()
 
-  if (trimmed === '') return null
+  // `//host` y rutas relativas no son http(s) ni mailto: no se completan con https.
+  if (trimmed === '' || trimmed.startsWith('/')) return null
 
   const href = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
 
@@ -1362,12 +1493,10 @@ Crear `web/src/features/incidents/editor/MentionMenu.tsx`:
 'use client'
 
 import { List, ListItemButton, ListItemText, Paper, Popper, Typography } from '@mui/material'
-import { useEffect, useMemo, useState, type RefObject } from 'react'
+import type { RefObject } from 'react'
 
 import { es } from '@/i18n/es'
 import type { NamedRef } from '@/lib/api/types'
-
-import { useMentionCandidates } from '../api'
 
 const t = es.incidents.editor
 
@@ -1381,67 +1510,27 @@ export type MentionSession = {
 }
 
 type Props = {
-  session: MentionSession
-  /** `null`: aún no hay centro elegido. */
-  centerId: number | null
-  /** Texto tras la @ ya con debounce. */
-  search: string
+  listId: string
+  items: MentionItem[]
+  /** Índice resaltado (-1 sin candidatos). */
+  current: number
+  /** «Elige primero un centro», «Buscando…» o «Nadie coincide»; `null` cuando hay lista. */
+  status: string | null
+  optionId: (item: MentionItem) => string
+  rect: MentionSession['rect']
   anchor: RefObject<HTMLDivElement | null>
-  keyHandlerRef: RefObject<(event: KeyboardEvent) => boolean>
   onPick: (item: MentionItem) => void
-  onClose: () => void
 }
 
 /**
- * Lista de candidatos junto al cursor. El foco se queda en el editor: las teclas llegan por `keyHandlerRef` (Tiptap las
- * reenvía desde `onKeyDown`) y el ratón no roba el foco (`onMouseDown` con `preventDefault`).
+ * Lista de candidatos junto al cursor. El foco se queda en el editor (que apunta a la opción resaltada con
+ * `aria-activedescendant`): las teclas las maneja el editor y el ratón no roba el foco (`onMouseDown` con
+ * `preventDefault`).
  */
-export function MentionMenu({ session, centerId, search, anchor, keyHandlerRef, onPick, onClose }: Props) {
-  const candidates = useMentionCandidates(centerId, search, true)
-  const [highlight, setHighlight] = useState(0)
-  const items = useMemo(() => (centerId === null ? [] : (candidates.data ?? [])), [centerId, candidates.data])
-  const current = items.length === 0 ? -1 : Math.min(highlight, items.length - 1)
-
-  useEffect(() => {
-    keyHandlerRef.current = event => {
-      if (event.key === 'Escape') {
-        onClose()
-        return true
-      }
-      if (items.length === 0) return false
-      if (event.key === 'ArrowDown') {
-        setHighlight((current + 1) % items.length)
-        return true
-      }
-      if (event.key === 'ArrowUp') {
-        setHighlight((current - 1 + items.length) % items.length)
-        return true
-      }
-      if (event.key === 'Enter' || event.key === 'Tab') {
-        onPick(items[current])
-        return true
-      }
-
-      return false
-    }
-
-    return () => {
-      keyHandlerRef.current = () => false
-    }
-  }, [keyHandlerRef, items, current, onPick, onClose])
-
+export function MentionMenu({ listId, items, current, status, optionId, rect, anchor, onPick }: Props) {
   const virtualAnchor = {
-    getBoundingClientRect: () => session.rect?.() ?? anchor.current?.getBoundingClientRect() ?? new DOMRect(),
+    getBoundingClientRect: () => rect?.() ?? anchor.current?.getBoundingClientRect() ?? new DOMRect(),
   }
-
-  const status =
-    centerId === null
-      ? t.chooseCenterFirst
-      : candidates.isPending || (candidates.isFetching && items.length === 0)
-        ? t.searching
-        : items.length === 0
-          ? t.noMatches
-          : null
 
   return (
     <Popper
@@ -1457,13 +1546,15 @@ export function MentionMenu({ session, centerId, search, anchor, keyHandlerRef, 
             {status}
           </Typography>
         ) : (
-          <List dense role="listbox" aria-label={t.mentions}>
+          <List dense id={listId} role="listbox" aria-label={t.mentions}>
             {items.map((item, index) => (
               <ListItemButton
                 key={item.id}
+                id={optionId(item)}
                 role="option"
                 aria-selected={index === current}
                 selected={index === current}
+                tabIndex={-1}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => onPick(item)}
               >
@@ -1597,6 +1688,8 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { SEARCH_DEBOUNCE_MS } from '@/components/data/useServerList'
 import { es } from '@/i18n/es'
 
+import { useMentionCandidates } from '../api'
+
 import { richTextExtensions, type MentionSuggestion } from './extensions'
 import { LinkDialog } from './LinkDialog'
 import { MentionMenu, type MentionItem, type MentionSession } from './MentionMenu'
@@ -1619,22 +1712,48 @@ type Props = {
   mentionCenterId?: number | null
   /** Espera antes de pedir candidatos mientras se escribe tras la @. */
   debounceMs?: number
+  /** Pone el cursor al final al montar (diálogos de resolver y editar comentario). */
+  autoFocus?: boolean
 }
 
 type EditorAttributes = Record<string, string>
 
-function editorAttributes(labelId: string, describedBy: string | undefined, invalid: boolean, required: boolean) {
+type AttributeOptions = {
+  labelId: string
+  describedBy: string | undefined
+  invalid: boolean
+  required: boolean
+  disabled: boolean
+  /** Sesión de mención abierta: la lista (`listId`) y la opción resaltada (`activeId`). */
+  listId: string | null
+  activeId: string | null
+}
+
+/**
+ * Atributos del `contenteditable`. Durante una mención es un combobox con autocompletado en lista (`aria-expanded`,
+ * `aria-controls`, `aria-activedescendant`): el foco se queda en el editor y el lector anuncia la opción resaltada.
+ */
+function editorAttributes(options: AttributeOptions): EditorAttributes {
   const attributes: EditorAttributes = {
     role: 'textbox',
     'aria-multiline': 'true',
-    'aria-labelledby': labelId,
-    'aria-invalid': String(invalid),
-    'aria-required': String(required),
-    // `useStepFocus` solo enfoca controles con `tabindex`: el contenteditable lo declara.
-    tabindex: '0',
+    'aria-labelledby': options.labelId,
+    'aria-invalid': String(options.invalid),
+    'aria-required': String(options.required),
+    'aria-autocomplete': 'list',
+    'aria-expanded': String(options.listId !== null),
   }
 
-  if (describedBy) attributes['aria-describedby'] = describedBy
+  if (options.disabled) {
+    attributes['aria-disabled'] = 'true'
+    attributes['aria-readonly'] = 'true'
+  } else {
+    // `useStepFocus` solo enfoca controles con `tabindex`: el contenteditable lo declara (no si está desactivado).
+    attributes.tabindex = '0'
+  }
+  if (options.describedBy) attributes['aria-describedby'] = options.describedBy
+  if (options.listId) attributes['aria-controls'] = options.listId
+  if (options.activeId) attributes['aria-activedescendant'] = options.activeId
 
   return attributes
 }
@@ -1691,6 +1810,7 @@ export function RichTextEditor({
   disabled = false,
   mentionCenterId,
   debounceMs = SEARCH_DEBOUNCE_MS,
+  autoFocus = false,
 }: Props) {
   const labelId = useId()
   const helpId = useId()
@@ -1703,9 +1823,25 @@ export function RichTextEditor({
   const [mention, setMention] = useState<MentionSession | null>(null)
   const [search, setSearch] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  // Lo pone `MentionMenu` en un efecto: maneja las teclas con la lista y el resaltado actuales.
+  // Se pone en un efecto: maneja las teclas de la lista con los candidatos y el resaltado actuales.
   const keyHandlerRef = useRef<(event: KeyboardEvent) => boolean>(() => false)
+  const [highlight, setHighlight] = useState(0)
   const [linkOpen, setLinkOpen] = useState(false)
+  const listId = useId()
+  const centerId = mentionCenterId ?? null
+  const candidates = useMentionCandidates(centerId, search, mentionsEnabled && mention !== null)
+  const items = useMemo(() => (centerId === null ? [] : (candidates.data ?? [])), [centerId, candidates.data])
+  const current = items.length === 0 ? -1 : Math.min(highlight, items.length - 1)
+  const optionId = (item: MentionItem) => `${listId}-option-${item.id}`
+  const mentionStatus =
+    centerId === null
+      ? t.chooseCenterFirst
+      : candidates.isPending || (candidates.isFetching && items.length === 0)
+        ? t.searching
+        : items.length === 0
+          ? t.noMatches
+          : null
+  const listOpen = mention !== null && mentionStatus === null
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -1737,8 +1873,10 @@ export function RichTextEditor({
               }
 
               return {
-                onStart: props =>
-                  follow({ query: props.query, command: props.command, rect: props.clientRect ?? null }),
+                onStart: props => {
+                  setHighlight(0)
+                  follow({ query: props.query, command: props.command, rect: props.clientRect ?? null })
+                },
                 onUpdate: props =>
                   follow({ query: props.query, command: props.command, rect: props.clientRect ?? null }),
                 onExit: () => {
@@ -1755,9 +1893,20 @@ export function RichTextEditor({
   )
   const [initialContent] = useState(value)
   const invalid = error !== undefined
+  const activeId = listOpen && current >= 0 ? optionId(items[current]) : null
   const editorProps = useMemo(
-    () => ({ attributes: editorAttributes(labelId, describedBy, invalid, required) }),
-    [labelId, describedBy, invalid, required]
+    () => ({
+      attributes: editorAttributes({
+        labelId,
+        describedBy,
+        invalid,
+        required,
+        disabled,
+        listId: listOpen ? listId : null,
+        activeId,
+      }),
+    }),
+    [labelId, describedBy, invalid, required, disabled, listOpen, listId, activeId]
   )
 
   const editor = useEditor({
@@ -1766,6 +1915,7 @@ export function RichTextEditor({
     extensions,
     content: initialContent,
     editable: !disabled,
+    autofocus: autoFocus ? 'end' : false,
     editorProps,
     onUpdate: ({ editor: current }) => onChangeRef.current(htmlOf(current)),
     onBlur: () => onBlurRef.current?.(),
@@ -1796,6 +1946,30 @@ export function RichTextEditor({
   const pick = (item: MentionItem) => {
     mention?.command({ id: String(item.id), label: item.name })
   }
+
+  useEffect(() => {
+    keyHandlerRef.current = event => {
+      if (event.key === 'Escape') {
+        setMention(null)
+        return true
+      }
+      if (current < 0) return false
+      if (event.key === 'ArrowDown') {
+        setHighlight((current + 1) % items.length)
+        return true
+      }
+      if (event.key === 'ArrowUp') {
+        setHighlight((current - 1 + items.length) % items.length)
+        return true
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        mention?.command({ id: String(items[current].id), label: items[current].name })
+        return true
+      }
+
+      return false
+    }
+  }, [items, current, mention])
 
   const toolbarDisabled = disabled || !editor
 
@@ -1863,6 +2037,10 @@ export function RichTextEditor({
           </ToolbarButton>
         </Stack>
         <Box
+          // Escape con la lista de menciones abierta solo cierra la lista: no llega al diálogo que contiene el editor.
+          onKeyDown={event => {
+            if (event.key === 'Escape' && mention) event.stopPropagation()
+          }}
           sx={{
             px: 1.5,
             '& .ProseMirror': { minHeight: 120, py: 1, outline: 'none' },
@@ -1877,13 +2055,14 @@ export function RichTextEditor({
       {mentionsEnabled && !message && <FormHelperText>{t.mentionHelp}</FormHelperText>}
       {mentionsEnabled && mention && (
         <MentionMenu
-          session={mention}
-          centerId={mentionCenterId ?? null}
-          search={search}
+          listId={listId}
+          items={items}
+          current={current}
+          status={mentionStatus}
+          optionId={optionId}
+          rect={mention.rect}
           anchor={containerRef}
-          keyHandlerRef={keyHandlerRef}
           onPick={pick}
-          onClose={() => setMention(null)}
         />
       )}
       {linkOpen && editor && <LinkDialog editor={editor} onClose={() => setLinkOpen(false)} />}
@@ -1940,12 +2119,12 @@ export function RichTextView({ html }: { html: string }) {
 - [ ] **Step 7: Ejecutar las pruebas**
 
 Run: `pnpm test src/features/incidents/editor`
-Expected: PASS (3 archivos, 27 pruebas). Si «emite el HTML al escribir» recibe letras alternas (`<p>Nvroa</p>`), el editor está recibiendo opciones nuevas en cada render o recargando `value` con el foco dentro: revisar que `extensions` e `initialContent` salen de `useState` y `editorProps` de `useMemo` (Review Focus 1).
+Expected: PASS (3 archivos, 35 pruebas). Si «emite el HTML al escribir» recibe letras alternas (`<p>Nvroa</p>`), el editor está recibiendo opciones nuevas en cada render o recargando `value` con el foco dentro: revisar que `extensions` e `initialContent` salen de `useState` y `editorProps` de `useMemo` (Review Focus 1).
 
 - [ ] **Step 8: Comprobaciones**
 
 Run: `pnpm format && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test`
-Expected: todo en verde (el lint de React Compiler acepta los refs que se escriben solo en efectos y callbacks).
+Expected: todo en verde (el lint de React Compiler acepta los refs que se escriben solo en efectos y callbacks). Los atributos ARIA de la mención cambian `editorProps` mientras se escribe tras la @: las pruebas de menciones (que escriben `@lu` con la lista abierta) confirman que eso no pierde teclas.
 
 - [ ] **Step 9: Commit**
 
@@ -2386,13 +2565,13 @@ MSG
 - Modify: `web/src/lib/dateTime.ts`, `web/src/lib/dateTime.test.ts` (`todayDate`)
 - Create: `web/src/features/incidents/schemas.ts`, `AttachmentPicker.tsx`, `IncidentForm.tsx`, `NewIncidentView.tsx`, `IncidentEditView.tsx`
 - Create: `web/src/app/(app)/(main)/incidencias/nueva/page.tsx`, `web/src/app/(app)/(main)/incidencias/[id]/editar/page.tsx`
-- Test: `web/src/features/incidents/schemas.test.ts`, `IncidentForm.test.tsx`, `IncidentViews.test.tsx`
+- Test: `web/src/features/incidents/schemas.test.ts`, `AttachmentPicker.test.tsx`, `IncidentForm.test.tsx`, `IncidentViews.test.tsx`
 
 **Interfaces:**
-- Consumes: `useCreateIncident`, `useUpdateIncident`, `useIncident`, `MAX_ATTACHMENTS` (tarea 1), `RichTextEditor`, `htmlText`, `MAX_HTML` (tarea 2), `useCenterChoices`, `CenterChoice` (`@/features/centers/api`), `useStepFocus`, `useUnsavedChangesGuard`, `applyFieldErrors`, `requiredString`, `checkFile`, `ACCEPT_ATTRIBUTE`.
+- Consumes: `useCreateIncident`, `useUpdateIncident`, `useIncident`, `MAX_ATTACHMENTS` (tarea 1), `RichTextEditor`, `htmlText`, `MAX_HTML` (tarea 2), `useCenterChoices`, `useCenter(id, enabled)`, `CenterChoice` (`@/features/centers/api`), `hasAny` (`@/lib/auth/permissions`), `useStepFocus`, `useUnsavedChangesGuard`, `applyFieldErrors`, `requiredString`, `checkFile`, `ACCEPT_ATTRIBUTE`.
 - Produces:
   - `todayDate(now?: Date): string` (`@/lib/dateTime`, `YYYY-MM-DD` en Europe/Madrid).
-  - `schemas.ts`: `richTextField()`, `attachmentsField(max?)`, `incidentFormSchema`, `IncidentFormValues = {center_id: string; incident_date: string; title: string; description: string; attachments: File[]}`, `INCIDENT_FIELDS`, `emptyIncidentForm(centerId: number | null, today: string)`, `incidentToForm(incident)`, `toIncidentPayload(values)`, `toNewIncidentPayload(values)`, `remapAttachmentErrors(error, files, field?)`, `applyIncidentErrors(error, setError, fields, files?)`.
+  - `schemas.ts`: `richTextField()`, `attachmentsField(max?)`, `incidentFormSchema`, `IncidentFormValues = {center_id: string; incident_date: string; title: string; description: string; attachments: File[]}`, `INCIDENT_FIELDS`, `emptyIncidentForm(centerId: number | null, today: string)`, `incidentToForm(incident)`, `toIncidentPayload(values)`, `toNewIncidentPayload(values)`, `remapAttachmentErrors(error, files, field?)` (varios `attachments.N` en un solo mensaje), `applyIncidentErrors(error, setError, fields, files?)`.
   - `AttachmentPicker({files, onChange, max?, error?, disabled?})` (la tarea 5 lo reutiliza en el comentario).
   - `IncidentForm({defaultValues, centers?, incident?})`, `NewIncidentView({initialCenterId})`, `IncidentEditView({id})`; páginas `/incidencias/nueva` y `/incidencias/[id]/editar`.
 
@@ -2510,6 +2689,18 @@ describe('formulario de incidencia', () => {
 })
 
 describe('remapAttachmentErrors', () => {
+  it('une en un mensaje los errores de varios archivos', () => {
+    const files = [new File(['x'], 'a.exe'), new File(['x'], 'b.exe')]
+    const error = new ApiError(422, 'VALIDATION_FAILED', 'Datos no válidos', {
+      'attachments.0': ['El tipo no está permitido.'],
+      'attachments.1': ['El tipo no está permitido.'],
+    })
+
+    expect(remapAttachmentErrors(error, files).fieldErrors).toEqual({
+      attachments: ['«a.exe»: El tipo no está permitido. «b.exe»: El tipo no está permitido.'],
+    })
+  })
+
   it('reúne attachments y attachments.N en un campo, con el nombre del archivo', () => {
     const files = [new File(['x'], 'a.pdf'), new File(['x'], 'b.exe')]
     const error = new ApiError(422, 'VALIDATION_FAILED', 'Datos no válidos', {
@@ -2525,10 +2716,68 @@ describe('remapAttachmentErrors', () => {
 })
 ```
 
+Crear `web/src/features/incidents/AttachmentPicker.test.tsx`:
+
+```tsx
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import { es } from '@/i18n/es'
+
+import { AttachmentPicker } from './AttachmentPicker'
+
+const enqueueSnackbar = vi.fn()
+const onChange = vi.fn()
+
+vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar }) }))
+
+const t = es.incidents.attachments
+const pdf = (name: string) => new File(['x'], name, { type: 'application/pdf' })
+
+describe('AttachmentPicker', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('añade los archivos válidos y avisa de los de tipo no permitido', async () => {
+    render(<AttachmentPicker files={[]} onChange={onChange} />)
+
+    await userEvent.upload(screen.getByLabelText(t.choose, { selector: 'input' }), [pdf('a.pdf'), pdf('b.exe')], {
+      applyAccept: false,
+    })
+
+    expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ name: 'a.pdf' })])
+    expect(enqueueSnackbar).toHaveBeenCalledWith(es.files.invalidType('b.exe'), { variant: 'error' })
+  })
+
+  it('si se eligen más de los que caben, añade los que caben y dice cuántos eran', async () => {
+    const chosen = Array.from({ length: 8 }, (_, index) => pdf(`f${index}.pdf`))
+    render(<AttachmentPicker files={chosen} onChange={onChange} />)
+
+    await userEvent.upload(screen.getByLabelText(t.choose, { selector: 'input' }), [
+      pdf('x.pdf'),
+      pdf('y.pdf'),
+      pdf('z.pdf'),
+    ])
+
+    expect(onChange.mock.lastCall?.[0]).toHaveLength(10)
+    expect(enqueueSnackbar).toHaveBeenCalledWith(t.room(2), { variant: 'warning' })
+  })
+
+  it('quita un archivo elegido y marca el error en el botón', async () => {
+    render(<AttachmentPicker files={[pdf('a.pdf'), pdf('b.pdf')]} onChange={onChange} error="Demasiados." />)
+
+    expect(screen.getByRole('button', { name: t.choose })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('Demasiados.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t.remove('a.pdf') }))
+
+    expect(onChange).toHaveBeenCalledWith([expect.objectContaining({ name: 'b.pdf' })])
+  })
+})
+```
+
 Crear `web/src/features/incidents/IncidentForm.test.tsx`:
 
 ```tsx
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -2543,9 +2792,13 @@ const create = vi.fn()
 const update = vi.fn()
 const push = vi.fn()
 const enqueueSnackbar = vi.fn()
+const guard = vi.fn()
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar }) }))
+vi.mock('@/features/centers/useUnsavedChangesGuard', () => ({
+  useUnsavedChangesGuard: (active: boolean, message: string) => guard(active, message),
+}))
 vi.mock('./api', () => ({
   useCreateIncident: () => ({ mutateAsync: create }),
   useUpdateIncident: () => ({ mutateAsync: update }),
@@ -2602,6 +2855,33 @@ describe('IncidentForm', () => {
     })
     expect(enqueueSnackbar).toHaveBeenCalledWith(t.created('INC-2026-0003'), { variant: 'success' })
     expect(push).toHaveBeenCalledWith('/incidencias/12')
+  })
+
+  it('avisa de cambios sin guardar solo cuando hay cambios, y deja de avisar al guardar', async () => {
+    render(<IncidentForm centers={CENTERS} defaultValues={emptyIncidentForm(null, '2026-10-12')} />)
+    expect(guard).toHaveBeenLastCalledWith(false, t.unsavedConfirm)
+
+    await fillRequired()
+    expect(guard).toHaveBeenLastCalledWith(true, t.unsavedConfirm)
+
+    await userEvent.click(screen.getByRole('button', { name: t.create }))
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    expect(guard).toHaveBeenLastCalledWith(false, t.unsavedConfirm)
+  })
+
+  it('aplicar un enlace en la descripción no envía el formulario', async () => {
+    render(<IncidentForm centers={CENTERS} defaultValues={emptyIncidentForm(null, '2026-10-12')} />)
+    await fillRequired()
+    await userEvent.keyboard('{Control>}a{/Control}')
+
+    await userEvent.click(screen.getByRole('button', { name: t.editor.link }))
+    const dialog = screen.getByRole('dialog', { name: t.editor.linkTitle })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: startsWith(t.editor.linkUrl) }), 'gesfar.es')
+    await userEvent.click(within(dialog).getByRole('button', { name: t.editor.linkApply }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(create).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'No enfría' })).toHaveAttribute('href', 'https://gesfar.es')
   })
 
   it('el centro de la URL llega elegido', () => {
@@ -2695,13 +2975,20 @@ import { NewIncidentView } from './NewIncidentView'
 import type { IncidentFormValues } from './schemas'
 
 const useCenterChoices = vi.fn()
+const useCenter = vi.fn()
 const useIncident = vi.fn()
 const formProps = vi.fn()
+const idle = { data: undefined, fetchStatus: 'idle' }
 
-vi.mock('@/features/centers/api', () => ({ useCenterChoices: (enabled: boolean) => useCenterChoices(enabled) }))
-vi.mock('./api', () => ({ useIncident: (id: number) => useIncident(id) }))
+vi.mock('@/features/centers/api', () => ({
+  useCenterChoices: (enabled: boolean) => useCenterChoices(enabled),
+  useCenter: (id: number, enabled: boolean) => useCenter(id, enabled),
+}))
+vi.mock('./api', () => ({
+  useIncident: (id: number, enabled: boolean, options: unknown) => useIncident(id, enabled, options),
+}))
 vi.mock('./IncidentForm', () => ({
-  IncidentForm: (props: { defaultValues: IncidentFormValues }) => {
+  IncidentForm: (props: { defaultValues: IncidentFormValues; centers?: unknown[] }) => {
     formProps(props)
     return <div>formulario</div>
   },
@@ -2711,6 +2998,7 @@ const t = es.incidents
 const centers = (data: { id: number; nombre_centro: string }[]) => ({
   data,
   isPending: false,
+  isSuccess: true,
   isError: false,
   error: null,
   refetch: vi.fn(),
@@ -2719,6 +3007,7 @@ const centers = (data: { id: number; nombre_centro: string }[]) => ({
 describe('NewIncidentView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useCenter.mockReturnValue(idle)
     vi.useFakeTimers({ now: new Date('2026-10-12T10:00:00Z'), toFake: ['Date'] })
   })
   afterEach(() => vi.useRealTimers())
@@ -2737,11 +3026,32 @@ describe('NewIncidentView', () => {
     expect(lastDefaults()).toMatchObject({ center_id: '5', incident_date: '2026-10-12' })
   })
 
-  it('ignora un centro de la URL que no ve; con un solo centro, ese', () => {
+  it('si el centro de la URL no está entre los 100 primeros, pide su ficha y lo añade elegido', () => {
     useCenterChoices.mockReturnValue(centers([{ id: 4, nombre_centro: 'A' }]))
+    useCenter.mockReturnValue({ data: { id: 150, nombre_centro: 'Residencia 150' }, fetchStatus: 'idle' })
+    render(<NewIncidentView initialCenterId={150} />)
+
+    expect(useCenter).toHaveBeenLastCalledWith(150, true)
+    expect(lastDefaults().center_id).toBe('150')
+    expect((formProps.mock.lastCall?.[0] as { centers: unknown[] }).centers).toEqual([
+      { id: 4, nombre_centro: 'A' },
+      { id: 150, nombre_centro: 'Residencia 150' },
+    ])
+  })
+
+  it('ignora un centro de la URL que no ve (404); con un solo centro, ese', () => {
+    useCenterChoices.mockReturnValue(centers([{ id: 4, nombre_centro: 'A' }]))
+    useCenter.mockReturnValue({ data: undefined, fetchStatus: 'idle', isError: true })
     render(<NewIncidentView initialCenterId={99} />)
 
     expect(lastDefaults().center_id).toBe('4')
+  })
+
+  it('un centro de la URL que ya está en la lista no se vuelve a pedir', () => {
+    useCenterChoices.mockReturnValue(centers([{ id: 4, nombre_centro: 'A' }]))
+    render(<NewIncidentView initialCenterId={4} />)
+
+    expect(useCenter).toHaveBeenLastCalledWith(4, false)
   })
 
   it('sin centros visibles, avisa en lugar del formulario', () => {
@@ -2767,11 +3077,20 @@ describe('IncidentEditView', () => {
     expect(screen.getByRole('link', { name: t.backToDetail })).toHaveAttribute('href', '/incidencias/12')
   })
 
-  it('con abilities.update pinta el formulario con el título de edición', () => {
+  it('con abilities.update pinta el formulario con el título de edición, sin refrescar al volver a la pestaña', () => {
     useIncident.mockReturnValue({ data: makeIncident(), isPending: false, error: null, refetch: vi.fn() })
     render(<IncidentEditView id={12} />)
 
+    expect(useIncident).toHaveBeenCalledWith(12, true, { refetchOnWindowFocus: false })
+
     expect(screen.getByRole('heading', { level: 1, name: t.editTitle('INC-2026-0003') })).toBeInTheDocument()
+    expect(screen.getByText('formulario')).toBeInTheDocument()
+  })
+
+  it('si falla un refresco con la ficha ya cargada, el formulario sigue montado', () => {
+    useIncident.mockReturnValue({ data: makeIncident(), isPending: false, error: new Error('red'), refetch: vi.fn() })
+    render(<IncidentEditView id={12} />)
+
     expect(screen.getByText('formulario')).toBeInTheDocument()
   })
 })
@@ -2779,8 +3098,8 @@ describe('IncidentEditView', () => {
 
 - [ ] **Step 3: Ejecutarlas**
 
-Run: `pnpm test src/features/incidents/schemas.test.ts src/features/incidents/IncidentForm.test.tsx src/features/incidents/IncidentViews.test.tsx`
-Expected: FAIL (`Failed to resolve import "./schemas"`, `"./IncidentForm"`, `"./IncidentEditView"`).
+Run: `pnpm test src/features/incidents/schemas.test.ts src/features/incidents/AttachmentPicker.test.tsx src/features/incidents/IncidentForm.test.tsx src/features/incidents/IncidentViews.test.tsx`
+Expected: FAIL (`Failed to resolve import "./schemas"`, `"./AttachmentPicker"`, `"./IncidentForm"`, `"./IncidentEditView"`).
 
 - [ ] **Step 4: Esquemas**
 
@@ -2861,6 +3180,7 @@ export function toNewIncidentPayload(values: IncidentFormValues): NewIncidentPay
 /**
  * Lleva cada 422 de adjuntos a su campo del formulario: `attachments` (cuántos) tal cual y `attachments.N` (tipo o
  * tamaño de uno) a `attachments` con el nombre de ese archivo delante, porque la lista no tiene un control por archivo.
+ * Si hay varios, se unen en un solo mensaje.
  */
 export function remapAttachmentErrors(error: ApiError, files: readonly File[], field = 'attachments'): ApiError {
   const fieldErrors: Record<string, string[]> = {}
@@ -2878,6 +3198,9 @@ export function remapAttachmentErrors(error: ApiError, files: readonly File[], f
 
     fieldErrors[target] = [...(fieldErrors[target] ?? []), ...named]
   }
+
+  // `applyFieldErrors` pinta solo el primer mensaje: los de varios archivos se unen en uno.
+  if ((fieldErrors[field]?.length ?? 0) > 1) fieldErrors[field] = [fieldErrors[field].join(' ')]
 
   return new ApiError(error.status, error.code, error.message, fieldErrors, error.details)
 }
@@ -2952,7 +3275,7 @@ export function AttachmentPicker({ files, onChange, max = MAX_ATTACHMENTS, error
 
     const room = Math.max(max - files.length, 0)
 
-    if (accepted.length > room) enqueueSnackbar(t.tooMany(max), { variant: 'warning' })
+    if (accepted.length > room) enqueueSnackbar(room === 0 ? t.tooMany(max) : t.room(room), { variant: 'warning' })
     if (room > 0 && accepted.length > 0) onChange([...files, ...accepted.slice(0, room)])
   }
 
@@ -3211,8 +3534,8 @@ Crear `web/src/features/incidents/NewIncidentView.tsx`:
 import { Alert, CircularProgress } from '@mui/material'
 import { useState } from 'react'
 
-import { useCenterChoices } from '@/features/centers/api'
 import { LoadError } from '@/components/feedback/LoadError'
+import { useCenter, useCenterChoices, type CenterChoice } from '@/features/centers/api'
 import { es } from '@/i18n/es'
 import { todayDate } from '@/lib/dateTime'
 
@@ -3221,21 +3544,30 @@ import { emptyIncidentForm } from './schemas'
 
 /**
  * Alta (spec §6.2). Espera a los centros visibles para montar el formulario con su valor inicial: el de `?center_id=`
- * si es uno de ellos (pestaña del centro) o el único que hay; si no, sin elegir.
+ * (pestaña del centro) o, si solo hay uno, ese. `useCenterChoices` trae los 100 primeros por nombre: si el de la URL no
+ * está entre ellos se pide su ficha y se añade a la lista; si no se ve (404), se ignora.
  */
 export function NewIncidentView({ initialCenterId }: { initialCenterId: number | null }) {
   const centers = useCenterChoices(true)
+  const listed = initialCenterId !== null && (centers.data ?? []).some(center => center.id === initialCenterId)
+  const extra = useCenter(initialCenterId ?? 0, initialCenterId !== null && centers.isSuccess && !listed)
   const [today] = useState(todayDate)
 
-  if (centers.isPending) return <CircularProgress aria-label={es.common.loading} />
+  if (centers.isPending || extra.fetchStatus === 'fetching') return <CircularProgress aria-label={es.common.loading} />
   if (centers.isError) return <LoadError error={centers.error} onRetry={centers.refetch} />
-  if (centers.data.length === 0) return <Alert severity="info">{es.incidents.noCenters}</Alert>
 
-  const ids = centers.data.map(center => center.id)
+  const choices: CenterChoice[] =
+    !listed && extra.data
+      ? [...centers.data, { id: extra.data.id, nombre_centro: extra.data.nombre_centro }]
+      : centers.data
+
+  if (choices.length === 0) return <Alert severity="info">{es.incidents.noCenters}</Alert>
+
+  const ids = choices.map(center => center.id)
   const centerId =
     initialCenterId !== null && ids.includes(initialCenterId) ? initialCenterId : ids.length === 1 ? ids[0] : null
 
-  return <IncidentForm centers={centers.data} defaultValues={emptyIncidentForm(centerId, today)} />
+  return <IncidentForm centers={choices} defaultValues={emptyIncidentForm(centerId, today)} />
 }
 ```
 
@@ -3258,10 +3590,11 @@ const t = es.incidents
 
 /** Edición: quien la creó o tiene `incidents.update`, y sin resolver (la API lo resume en `abilities.update`). */
 export function IncidentEditView({ id }: { id: number }) {
-  const { data: incident, isPending, error, refetch } = useIncident(id)
+  const { data: incident, isPending, error, refetch } = useIncident(id, true, { refetchOnWindowFocus: false })
 
   if (isPending) return <CircularProgress aria-label={es.common.loading} />
-  if (error || !incident) return <LoadError error={error} onRetry={refetch} />
+  // Un refresco que falla con la ficha ya cargada no desmonta el formulario (se perdería lo escrito).
+  if (!incident) return <LoadError error={error} onRetry={refetch} />
 
   if (!incident.abilities.update) {
     return (
@@ -3292,9 +3625,11 @@ Crear `web/src/app/(app)/(main)/incidencias/nueva/page.tsx`:
 ```tsx
 import { Stack, Typography } from '@mui/material'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 
 import { NewIncidentView } from '@/features/incidents/NewIncidentView'
 import { es } from '@/i18n/es'
+import { hasAny } from '@/lib/auth/permissions'
 import { requireTenantPermission } from '@/lib/auth/session'
 import { parseId } from '@/lib/routeParams'
 
@@ -3305,7 +3640,11 @@ export default async function NewIncidentPage({
 }: {
   searchParams: Promise<{ center_id?: string | string[] }>
 }) {
-  await requireTenantPermission('incidents.create')
+  const { account } = await requireTenantPermission('incidents.create')
+
+  // El centro sale de `GET /centers`, que exige `centers.view`: sin él no hay alta posible (404, como sin permiso).
+  if (!hasAny(account.permissions, 'centers.view')) notFound()
+
   const raw = (await searchParams).center_id
   // `?center_id=` llega desde la pestaña «Incidencias» de la ficha del centro (spec §6.2).
   const centerId = typeof raw === 'string' ? parseId(raw) : null
@@ -3346,7 +3685,7 @@ export default async function EditIncidentPage({ params }: { params: Promise<{ i
 - [ ] **Step 8: Ejecutar las pruebas**
 
 Run: `pnpm test src/features/incidents src/lib/dateTime.test.ts`
-Expected: PASS (`schemas.test.ts` 7, `IncidentForm.test.tsx` 6, `IncidentViews.test.tsx` 5, y las de las tareas anteriores).
+Expected: PASS (`schemas.test.ts` 8, `AttachmentPicker.test.tsx` 3, `IncidentForm.test.tsx` 8, `IncidentViews.test.tsx` 8, y las de las tareas anteriores).
 
 - [ ] **Step 9: Comprobaciones**
 
@@ -3371,12 +3710,12 @@ MSG
 
 **Files:**
 - Modify: `web/src/features/incidents/schemas.ts` (esquemas de comentario)
-- Create: `web/src/features/incidents/AttachmentList.tsx`, `IncidentAttachments.tsx`, `IncidentTimeline.tsx`, `CommentBox.tsx`, `dialogs/EditCommentDialog.tsx`
+- Create: `web/src/features/incidents/AttachmentList.tsx`, `IncidentAttachments.tsx`, `IncidentTimeline.tsx`, `CommentBox.tsx`, `dialogs/stale.ts`, `dialogs/EditCommentDialog.tsx`
 - Test: `web/src/features/incidents/IncidentAttachments.test.tsx`, `IncidentTimeline.test.tsx`, `CommentBox.test.tsx`, `dialogs/EditCommentDialog.test.tsx`
 
 **Interfaces:**
 - Consumes: `useAddIncidentAttachments`, `useDeleteIncidentAttachment`, `useDeleteIncidentComment`, `useCreateIncidentComment`, `useUpdateIncidentComment`, `MAX_ATTACHMENTS`, `statusLabel` (tarea 1), `RichTextEditor`, `RichTextView` (tarea 2), `AttachmentPicker`, `applyIncidentErrors`, `remapAttachmentErrors`, `richTextField`, `attachmentsField` (tarea 4), `useSignedFileUrl`, `useFileUrl` (`@/features/files/api`), `openUrl`, `checkFile`, `ACCEPT_ATTRIBUTE`, `ConfirmDialog`, `ActionDialog` y `useActionRunner` (`@/features/shipments/dialogs/*`), `useStepFocus`, `formatRelative`, `formatDateTime`, `formatBytes`.
-- Produces: `commentSchema`, `CommentValues`, `COMMENT_FIELDS`, `editCommentSchema`, `EditCommentValues`, `EDIT_COMMENT_FIELDS`; `AttachmentList({incidentId, files, canDelete})`, `IncidentAttachments({incident})`, `IncidentTimeline({incident})`, `statusEntryText(entry)`, `CommentBox({incident})`, `EditCommentDialog({incidentId, centerId, entry, onClose})`.
+- Produces: `commentSchema`, `CommentValues`, `COMMENT_FIELDS`, `editCommentSchema`, `EditCommentValues`, `EDIT_COMMENT_FIELDS`; `isStaleError(error)` y `closingWhenStale(request, onClose)` (`dialogs/stale.ts`, la tarea 6 lo usa en «Resolver»); `AttachmentList({incidentId, files, canDelete})`, `IncidentAttachments({incident})`, `IncidentTimeline({incident})`, `statusEntryText(entry)`, `CommentBox({incident})`, `EditCommentDialog({incidentId, centerId, entry, onClose})`.
 
 - [ ] **Step 1: Escribir las pruebas (fallan)**
 
@@ -3385,6 +3724,7 @@ Crear `web/src/features/incidents/IncidentAttachments.test.tsx`:
 ```tsx
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
@@ -3426,6 +3766,12 @@ describe('IncidentAttachments', () => {
     await userEvent.click(screen.getByRole('button', { name: t.openAria('parte.pdf') }))
     expect(fileUrl).toHaveBeenCalledWith(31)
     expect(openUrl).toHaveBeenLastCalledWith('https://files.test/firmada-31')
+    // Por si el navegador bloquea la pestaña abierta tras el `await`: aviso con un enlace directo.
+    const [message, options] = enqueueSnackbar.mock.lastCall as [string, { variant: string; action: () => ReactNode }]
+    expect(message).toBe(es.files.ready('parte.pdf'))
+    expect(options.variant).toBe('info')
+    render(<>{options.action()}</>)
+    expect(screen.getByRole('link', { name: es.files.open })).toHaveAttribute('href', 'https://files.test/firmada-31')
   })
 
   it('con abilities.update añade varios archivos en una petición', async () => {
@@ -3448,6 +3794,19 @@ describe('IncidentAttachments', () => {
     await userEvent.upload(screen.getByLabelText(t.add, { selector: 'input' }), new File(['x'], 'raro.pdf'))
 
     expect(enqueueSnackbar).toHaveBeenCalledWith('«raro.pdf»: El tipo no está permitido.', { variant: 'error' })
+  })
+
+  it('si se eligen más archivos de los que caben, dice cuántos caben y no envía nada', async () => {
+    const attachments = Array.from({ length: 9 }, (_, index) => makeAttachment({ id: 100 + index }))
+    render(<IncidentAttachments incident={makeIncident({ attachments })} />)
+
+    await userEvent.upload(screen.getByLabelText(t.add, { selector: 'input' }), [
+      new File(['x'], 'a.pdf'),
+      new File(['x'], 'b.pdf'),
+    ])
+
+    expect(add).not.toHaveBeenCalled()
+    expect(enqueueSnackbar).toHaveBeenCalledWith(t.room(1), { variant: 'warning' })
   })
 
   it('con 10 adjuntos no deja añadir más', () => {
@@ -3725,17 +4084,32 @@ describe('EditCommentDialog', () => {
     const body = await screen.findByRole('textbox', { name: startsWith(t.comments.label) })
     expect(body).toHaveTextContent('Voy para allá.')
 
-    await userEvent.click(body)
-    await userEvent.type(body, ' Ya')
+    await waitFor(() => expect(body).toHaveFocus())
+    await userEvent.type(body, ' Ya estoy')
     await userEvent.click(screen.getByRole('button', { name: es.common.save }))
 
-    await waitFor(() => expect(updateComment).toHaveBeenCalled())
-    expect(updateComment.mock.lastCall?.[0]).toMatchObject({ commentId: 40 })
+    await waitFor(() =>
+      expect(updateComment).toHaveBeenCalledWith({ commentId: 40, body: '<p>Voy para allá. Ya estoy</p>' })
+    )
     expect(enqueueSnackbar).toHaveBeenCalledWith(t.comments.updated, { variant: 'success' })
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('fuera de los 15 minutos avisa con el motivo de la API', async () => {
+  it('Escape con la lista de menciones abierta no cierra el diálogo', async () => {
+    render(<EditCommentDialog incidentId={12} centerId={4} entry={makeIncidentEntry()} onClose={onClose} />)
+    const body = await screen.findByRole('textbox', { name: startsWith(t.comments.label) })
+    await userEvent.click(body)
+    await userEvent.type(body, ' @lu')
+    expect(await screen.findByText(t.editor.noMatches)).toBeInTheDocument()
+
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByText(t.editor.noMatches)).not.toBeInTheDocument())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: t.comments.editTitle })).toBeInTheDocument()
+  })
+
+  it('fuera de los 15 minutos avisa con el motivo de la API y cierra el diálogo', async () => {
     updateComment.mockRejectedValue(
       new ApiError(
         403,
@@ -3754,6 +4128,7 @@ describe('EditCommentDialog', () => {
         { variant: 'error' }
       )
     )
+    expect(onClose).toHaveBeenCalled()
   })
 })
 ```
@@ -3786,7 +4161,7 @@ Crear `web/src/features/incidents/AttachmentList.tsx`:
 
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined'
-import { Box, Card, CardActionArea, CircularProgress, Grid, IconButton, Stack, Typography } from '@mui/material'
+import { Box, Button, Card, CardActionArea, CircularProgress, Grid, IconButton, Stack, Typography } from '@mui/material'
 import { useSnackbar } from 'notistack'
 import { useState } from 'react'
 
@@ -3845,7 +4220,19 @@ function DocumentTile({ file }: { file: StoredFile }) {
 
   const open = async () => {
     try {
-      openUrl(await fileUrl.mutateAsync(file.id))
+      const url = await fileUrl.mutateAsync(file.id)
+
+      // Tras un `await`, Safari o un bloqueador estricto pueden impedir la pestaña nueva: el aviso deja abrirla con un
+      // clic directo (como `FileList`).
+      openUrl(url)
+      enqueueSnackbar(es.files.ready(file.original_name), {
+        variant: 'info',
+        action: () => (
+          <Button color="inherit" size="small" component="a" href={url} target="_blank" rel="noopener noreferrer">
+            {es.files.open}
+          </Button>
+        ),
+      })
     } catch (error) {
       enqueueSnackbar(toApiError(error).message, { variant: 'error' })
     }
@@ -3981,7 +4368,7 @@ export function IncidentAttachments({ incident }: { incident: Incident }) {
 
     if (accepted.length === 0) return
     if (accepted.length > room) {
-      enqueueSnackbar(t.full(MAX_ATTACHMENTS), { variant: 'warning' })
+      enqueueSnackbar(t.room(room), { variant: 'warning' })
       return
     }
 
@@ -4049,6 +4436,37 @@ export function IncidentAttachments({ incident }: { incident: Incident }) {
 
 - [ ] **Step 5: Editar un comentario, línea de tiempo y caja de comentario**
 
+Crear `web/src/features/incidents/dialogs/stale.ts`:
+
+```ts
+import { toApiError } from '@/lib/api/errors'
+
+/**
+ * La incidencia o el comentario cambiaron entre medias: 422 `INVALID_TRANSITION` (la resolvieron) o 403 `FORBIDDEN`
+ * (pasaron los 15 minutos). El diálogo ya no tiene sentido.
+ */
+export function isStaleError(error: unknown): boolean {
+  const apiError = toApiError(error)
+
+  return apiError.code === 'INVALID_TRANSITION' || (apiError.status === 403 && apiError.code === 'FORBIDDEN')
+}
+
+/**
+ * Envuelve la petición de un diálogo: si responde que el estado cambió, cierra el diálogo y deja que `useActionRunner`
+ * avise con el mensaje de la API (la mutación ya vuelve a pedir la ficha).
+ */
+export function closingWhenStale(request: () => Promise<unknown>, onClose: () => void): () => Promise<unknown> {
+  return async () => {
+    try {
+      return await request()
+    } catch (error) {
+      if (isStaleError(error)) onClose()
+      throw error
+    }
+  }
+}
+```
+
 Crear `web/src/features/incidents/dialogs/EditCommentDialog.tsx`:
 
 ```tsx
@@ -4067,13 +4485,16 @@ import { useUpdateIncidentComment } from '../api'
 import { RichTextEditor } from '../editor/RichTextEditor'
 import { EDIT_COMMENT_FIELDS, editCommentSchema, type EditCommentValues } from '../schemas'
 
+import { closingWhenStale } from './stale'
+
 const t = es.incidents.comments
 
 type Props = { incidentId: number; centerId: number; entry: IncidentTimelineEntry; onClose: () => void }
 
 /**
  * Editar un comentario (autor en sus 15 minutos o `incidents.update`). Fuera de plazo la API responde 403 `FORBIDDEN`
- * con el motivo: se avisa con ese mensaje y la ficha se vuelve a pedir (sin «Editar»).
+ * con el motivo (o 422 `INVALID_TRANSITION` si la resolvieron): el diálogo se cierra, se avisa con ese mensaje y la
+ * ficha se vuelve a pedir (sin «Editar»).
  */
 export function EditCommentDialog({ incidentId, centerId, entry, onClose }: Props) {
   const form = useForm<EditCommentValues>({
@@ -4087,13 +4508,16 @@ export function EditCommentDialog({ incidentId, centerId, entry, onClose }: Prop
 
   const onSubmit = form.handleSubmit(
     values =>
-      run(() => update.mutateAsync({ commentId: entry.id, body: values.body }), {
-        success: t.updated,
-        setError: form.setError,
-        fields: EDIT_COMMENT_FIELDS,
-        onDone: onClose,
-        onFieldErrors: focusFirstError,
-      }),
+      run(
+        closingWhenStale(() => update.mutateAsync({ commentId: entry.id, body: values.body }), onClose),
+        {
+          success: t.updated,
+          setError: form.setError,
+          fields: EDIT_COMMENT_FIELDS,
+          onDone: onClose,
+          onFieldErrors: focusFirstError,
+        }
+      ),
     focusFirstError
   )
 
@@ -4117,6 +4541,7 @@ export function EditCommentDialog({ incidentId, centerId, entry, onClose }: Prop
             onChange={field.onChange}
             onBlur={field.onBlur}
             error={fieldState.error?.message}
+            autoFocus
             mentionCenterId={centerId}
           />
         )}
@@ -4382,7 +4807,7 @@ export function CommentBox({ incident }: { incident: Incident }) {
 - [ ] **Step 6: Ejecutar las pruebas**
 
 Run: `pnpm test src/features/incidents`
-Expected: PASS (`IncidentAttachments` 5, `IncidentTimeline` 5, `CommentBox` 4, `EditCommentDialog` 2, y las anteriores).
+Expected: PASS (`IncidentAttachments` 6, `IncidentTimeline` 5, `CommentBox` 4, `EditCommentDialog` 3, y las anteriores).
 
 - [ ] **Step 7: Comprobaciones**
 
@@ -4412,7 +4837,7 @@ MSG
 - Test: `web/src/features/incidents/dialogs/ResolveDialog.test.tsx`, `web/src/features/incidents/IncidentDetail.test.tsx`
 
 **Interfaces:**
-- Consumes: `useIncident`, `useIncidentTransition`, `useDeleteIncident`, `IncidentAction`, `STATUS_COLORS`, `statusLabel` (tarea 1), `RichTextEditor`, `RichTextView` (tarea 2), `IncidentAttachments`, `IncidentTimeline`, `CommentBox` (tarea 5), `richTextField` (tarea 4), `ActionDialog`, `useActionRunner`, `ConfirmDialog`, `StatusChip`, `LoadError`, `formatDate`, `formatDateTime`.
+- Consumes: `useIncident`, `useIncidentTransition`, `useDeleteIncident`, `IncidentAction`, `STATUS_COLORS`, `statusLabel` (tarea 1), `RichTextEditor`, `RichTextView` (tarea 2), `IncidentAttachments`, `IncidentTimeline`, `CommentBox`, `closingWhenStale` (tarea 5), `richTextField` (tarea 4), `ActionDialog`, `useActionRunner`, `ConfirmDialog`, `StatusChip`, `LoadError`, `formatDate`, `formatDateTime`.
 - Produces: `resolveSchema`, `ResolveValues`, `RESOLVE_FIELDS`; `ResolveDialog({incident, onClose})`; `IncidentDetail({id})`; página `/incidencias/[id]` (destino de la `url` de los avisos).
 
 - [ ] **Step 1: Escribir las pruebas (fallan)**
@@ -4481,7 +4906,14 @@ describe('ResolveDialog', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
-  it('un INVALID_TRANSITION avisa con el mensaje y el diálogo sigue abierto', async () => {
+  it('al abrirse el cursor está en las notas', async () => {
+    render(<ResolveDialog incident={makeIncident()} onClose={onClose} />)
+    const notes = await screen.findByRole('textbox', { name: startsWith(t.resolutionNotes) })
+
+    await waitFor(() => expect(notes).toHaveFocus())
+  })
+
+  it('un INVALID_TRANSITION avisa con el mensaje y cierra el diálogo', async () => {
     transition.mockRejectedValue(new ApiError(422, 'INVALID_TRANSITION', 'La incidencia ya está resuelta.'))
     render(<ResolveDialog incident={makeIncident()} onClose={onClose} />)
     const notes = await screen.findByRole('textbox', { name: startsWith(t.resolutionNotes) })
@@ -4493,7 +4925,7 @@ describe('ResolveDialog', () => {
     await waitFor(() =>
       expect(enqueueSnackbar).toHaveBeenCalledWith('La incidencia ya está resuelta.', { variant: 'error' })
     )
-    expect(onClose).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
   })
 })
 ```
@@ -4661,11 +5093,14 @@ import { useIncidentTransition } from '../api'
 import { RichTextEditor } from '../editor/RichTextEditor'
 import { RESOLVE_FIELDS, resolveSchema, type ResolveValues } from '../schemas'
 
+import { closingWhenStale } from './stale'
+
 const t = es.incidents
 
 /**
- * «Resolver» con notas obligatorias (spec §6.4). Un 422 en `resolution_notes` se pinta en el editor; uno sin campo
- * (`INVALID_TRANSITION`: otro la resolvió entre medias) se avisa y la ficha se vuelve a pedir (`useIncidentTransition`).
+ * «Resolver» con notas obligatorias (spec §6.4). Un 422 en `resolution_notes` se pinta en el editor. Un
+ * `INVALID_TRANSITION` (otro la resolvió entre medias) cierra el diálogo, se avisa con el mensaje de la API y la ficha
+ * se vuelve a pedir (`useIncidentTransition`).
  */
 export function ResolveDialog({ incident, onClose }: { incident: Incident; onClose: () => void }) {
   const form = useForm<ResolveValues>({
@@ -4679,13 +5114,16 @@ export function ResolveDialog({ incident, onClose }: { incident: Incident; onClo
 
   const onSubmit = form.handleSubmit(
     values =>
-      run(() => transition.mutateAsync({ action: 'resolve', body: values }), {
-        success: t.done.resolve,
-        setError: form.setError,
-        fields: RESOLVE_FIELDS,
-        onDone: onClose,
-        onFieldErrors: focusFirstError,
-      }),
+      run(
+        closingWhenStale(() => transition.mutateAsync({ action: 'resolve', body: values }), onClose),
+        {
+          success: t.done.resolve,
+          setError: form.setError,
+          fields: RESOLVE_FIELDS,
+          onDone: onClose,
+          onFieldErrors: focusFirstError,
+        }
+      ),
     focusFirstError
   )
 
@@ -4710,6 +5148,7 @@ export function ResolveDialog({ incident, onClose }: { incident: Incident; onClo
             onChange={field.onChange}
             onBlur={field.onBlur}
             error={fieldState.error?.message}
+            autoFocus
           />
         )}
       />
@@ -4947,7 +5386,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 - [ ] **Step 5: Ejecutar las pruebas**
 
 Run: `pnpm test src/features/incidents`
-Expected: PASS (`ResolveDialog` 3, `IncidentDetail` 6, y las anteriores).
+Expected: PASS (`ResolveDialog` 4, `IncidentDetail` 6, y las anteriores).
 
 - [ ] **Step 6: Comprobaciones**
 
@@ -5190,6 +5629,7 @@ MSG
 
 **Files:**
 - Modify: `CLAUDE.md` (raíz)
+- Modify: `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`
 
 **Interfaces:**
 - Consumes: todo lo anterior y la API de 6B-1 terminada.
@@ -5200,19 +5640,36 @@ MSG
 En «Reglas de la web», en la línea «Pruebas: datos de ejemplo en `src/test/fixtures.ts` (…)», añadir `makeIncident`, `makeIncidentEntry`, `makeIncidentListItem` y `makeAttachment` a la lista entre paréntesis (tras `makeUser`). Y añadir al final de «Reglas de la web»:
 
 ```markdown
-- Incidencias (`src/features/incidents/`): los botones de la ficha salen solo de `abilities` y los de cada comentario de `can_edit`/`can_delete`; los adjuntos de un comentario se borran con su `can_edit`. Toda acción que devuelve la ficha la guarda en caché e invalida los listados; si falla (422 `INVALID_TRANSITION`, 403 `FORBIDDEN` de los 15 minutos) se avisa con el mensaje de la API y la ficha se vuelve a pedir. Borrar una incidencia invalida también la campana (la API borra sus avisos). Alta, comentario y «Añadir adjuntos» van en multipart con `attachments[]`; los 422 `attachments.N` se llevan a `attachments` con el nombre del archivo (`applyIncidentErrors`). «Nueva incidencia» exige `incidents.create` y `centers.view` (el centro sale de `useCenterChoices`); `?center_id=` solo se usa si es uno de esos centros. La edición exige solo `incidents.view` en la página (quien la creó también edita) y decide `abilities.update`.
-- Editor (`features/incidents/editor/`): Tiptap 3 con `richTextExtensions()`, que solo admite lo que conserva el saneado de la API (p, br, strong, em, listas, enlaces http(s)/mailto y la marca de mención); `extensions.test.ts` fija el esquema. `RichTextEditor` crea el editor una vez (extensiones y contenido inicial en `useState`, `editorProps` en `useMemo`) y solo recarga `value` si no tiene el foco: si no, Tiptap redibuja y se pierden teclas. Emite `''` sin texto. Menciones: `mentionCenterId` (`null` = «Elige primero un centro»; sin la prop, sin menciones) y candidatos por `useMentionCandidates` con debounce en `MentionMenu`. El HTML guardado se muestra siempre con `RichTextView`, nunca con `dangerouslySetInnerHTML`. En Vitest, Tiptap funciona de verdad gracias a la geometría de relleno de `vitest.setup.ts`; user-event no mueve el cursor en un `contenteditable` (`{End}`, flechas fuera de la lista de menciones): usar `Ctrl+A`. El HTML de la API llega con entidades (`&#64;`, `&#34;`, `&#43;`…): comparar texto visible, no HTML en crudo.
+- Incidencias (`src/features/incidents/`): los botones de la ficha salen solo de `abilities` y los de cada comentario de `can_edit`/`can_delete`; los adjuntos de un comentario se borran con su `can_edit`. Toda acción que devuelve la ficha la guarda en caché e invalida los listados; si falla (422 `INVALID_TRANSITION`, 403 `FORBIDDEN` de los 15 minutos) se avisa con el mensaje de la API y la ficha se vuelve a pedir. Borrar una incidencia invalida también la campana (la API borra sus avisos). Alta, comentario y «Añadir adjuntos» van en multipart con `attachments[]`; los 422 `attachments.N` se llevan a `attachments` con el nombre del archivo (`applyIncidentErrors`). «Nueva incidencia» (botón y página, 404) exige `incidents.create` y `centers.view` (el centro sale de `useCenterChoices`); un `?center_id=` fuera de esos 100 se pide con `useCenter` y se añade. La edición no refresca al volver a la pestaña (`refetchOnWindowFocus: false`) y un refresco fallido no desmonta el formulario. La edición exige solo `incidents.view` en la página (quien la creó también edita) y decide `abilities.update`.
+- Editor (`features/incidents/editor/`): Tiptap 3 con `richTextExtensions()`, que solo admite lo que conserva el saneado de la API (p, br, strong, em, listas, enlaces http(s)/mailto y la marca de mención); `extensions.test.ts` fija el esquema. `RichTextEditor` crea el editor una vez (extensiones y contenido inicial en `useState`, `editorProps` en `useMemo`) y solo recarga `value` si no tiene el foco: si no, Tiptap redibuja y se pierden teclas. Emite `''` sin texto. Menciones: `mentionCenterId` (`null` = «Elige primero un centro»; sin la prop, sin menciones), candidatos por `useMentionCandidates` con debounce (nunca la lista de otro centro), teclado y `aria-activedescendant` en el propio editor; Escape con la lista abierta no llega al diálogo. Enlaces solo `http(s)`/`mailto` también en `isAllowedUri`. Los diálogos de resolver y editar comentario se cierran ante un 422 `INVALID_TRANSITION` o un 403 `FORBIDDEN` (`closingWhenStale`). El HTML guardado se muestra siempre con `RichTextView`, nunca con `dangerouslySetInnerHTML`. En Vitest, Tiptap funciona de verdad gracias a la geometría de relleno de `vitest.setup.ts`; user-event no mueve el cursor en un `contenteditable` (`{End}`, flechas fuera de la lista de menciones): usar `Ctrl+A`. El HTML de la API llega con entidades (`&#64;`, `&#34;`, `&#43;`…): comparar texto visible, no HTML en crudo.
 ```
 
-- [ ] **Step 2: Comprobaciones completas**
+Sustituir la línea de «Avisos por email» de «Reglas de la web» (la que empieza por «- «Avisos por email» del perfil (`NotificationPreferencesCard`)») por:
+
+```markdown
+- «Avisos por email» del perfil (`NotificationPreferencesCard`): se guarda al cambiar; «Facturación» solo si la API envía `billing` distinto de `null` e «Incidencias» solo si envía `incidents` distinto de `null` (no se deducen de los roles ni de los permisos de la sesión), y entonces `toPreferencesPayload` los lleva en el cuerpo; si son `null`, no. Los interruptores se desactivan mientras se guarda.
+```
+
+- [ ] **Step 2: Backlog**
+
+Añadir al final de `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`:
+
+```markdown
+
+## Tras el hito 6B (web)
+- Selector de centro del alta de incidencias limitado a los 100 primeros de `GET /centers` (el de `?center_id=` se añade aparte): búsqueda en servidor si algún cliente tiene más.
+- `RichTextView` monta un editor de Tiptap por cada texto: si la línea de tiempo de una incidencia se hace larga, pintar el HTML guardado con un render estático (mismo esquema, sin editor).
+```
+
+- [ ] **Step 3: Comprobaciones completas**
 
 Run: `pnpm format && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build`
 Expected: todo en verde; `pnpm build` lista `/incidencias`, `/incidencias/[id]`, `/incidencias/[id]/editar` y `/incidencias/nueva`. Después, `pnpm audit --prod` → `No known vulnerabilities found`.
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-cd .. && git add CLAUDE.md
+cd .. && git add CLAUDE.md docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md
 git commit -m "$(cat <<'MSG'
 docs: reglas de la web de incidencias del hito 6B en CLAUDE.md
 
@@ -5223,7 +5680,7 @@ MSG
 
 Si `pnpm format` cambió archivos de tareas anteriores, añadirlos antes en un commit `style(web): formato de Prettier` con el mismo trailer.
 
-- [ ] **Step 4: Prueba en el navegador (spec §7 «Navegador») — la hace el controlador**
+- [ ] **Step 5: Prueba en el navegador (spec §7 «Navegador») — la hace el controlador**
 
 Requisitos: API de 6B-1 en `http://localhost:8001` (`php artisan serve --port=8001`), `php artisan queue:work` en otra terminal (sin él no salen avisos ni emails), `MAIL_MAILER` apuntando a Mailtrap y la web con `pnpm dev`. **No ejecutar ningún comando destructivo contra `gesfar`**: comprobar con `php artisan about` (o `.env`) que `DB_DATABASE=gesfar` es la de desarrollo y limitarse a altas por la interfaz. Si hace falta un cliente de prueba, `php artisan db:seed --class=LocalDemoSeeder` (solo añade). En el cliente de prueba deben existir: una técnica (rol Técnico) asignada al centro A, otra técnica asignada solo al centro B y un farmacéutico que vea el centro A.
 
@@ -5233,7 +5690,7 @@ Requisitos: API de 6B-1 en `http://localhost:8001` (`php artisan serve --port=80
    - Volver como la técnica: la campana tiene «Nuevo comentario…», «Incidencia en curso» e «Incidencia resuelta»; Mailtrap tiene el email de resuelta. En el perfil, «Avisos por email» muestra «Incidencias»; desactivarlo, reabrir la incidencia como el farmacéutico y comprobar que la campana avisa pero no llega email.
 2. **Otra técnica sin ese centro no la ve:** con la técnica del centro B, `/incidencias` no lista la incidencia, `/incidencias/{id}` muestra el 404 de la API («Reintentar») y la pestaña «Incidencias» de su centro no la incluye.
 3. **La descripción va cifrada en la base:** solo lectura, en `gesfar`: `SELECT description FROM incidents ORDER BY id DESC LIMIT 1;` devuelve un texto `eyJpdiI6…` (cifrado de Laravel), no el HTML.
-4. **Detalles de la interfaz:** el diálogo de editar comentario muestra la lista de menciones por encima del diálogo; el borrado de la incidencia avisa de que no se puede deshacer, vuelve al listado y el contador de la campana se actualiza; «Nueva incidencia» desde la pestaña del centro llega con el centro elegido; con la consola del navegador abierta no hay errores de hidratación ni avisos de MUI («out-of-range value»).
+4. **Detalles de la interfaz:** el diálogo de editar comentario muestra la lista de menciones por encima del diálogo y Escape con la lista abierta no cierra el diálogo; con un lector de pantalla (VoiceOver), las flechas anuncian el candidato resaltado; el borrado de la incidencia avisa de que no se puede deshacer, vuelve al listado y el contador de la campana se actualiza; «Nueva incidencia» desde la pestaña del centro llega con el centro elegido; con la consola del navegador abierta no hay errores de hidratación ni avisos de MUI («out-of-range value»).
 
 ---
 
@@ -5253,6 +5710,6 @@ Requisitos: API de 6B-1 en `http://localhost:8001` (`php artisan serve --port=80
 ## Autorrevisión
 
 1. **Cobertura de la especificación:** §6.1 → tarea 3; §6.2 → tarea 4; §6.3 → tarea 2; §6.4 → tareas 5 y 6; §6.5 → tareas 3 y 7; §7 web → tabla anterior; §7 navegador → tarea 8. §8 «6B-2» (editor; listado y menú; alta y edición; ficha, línea de tiempo y diálogos; pestaña del centro y preferencia) → tareas 2–7.
-2. **Marcadores:** ningún «TBD», «TODO» ni «como en la tarea N»; todo paso de código lleva el código completo. Todo el código de este plan se escribió y se ejecutó (lint, format, typecheck, las 783 pruebas de la web y `pnpm build`) sobre una copia de `web/` antes de escribir el plan.
-3. **Coherencia de nombres y firmas:** `useMentionCandidates(centerId, search, enabled)` igual en `api.ts`, `MentionMenu` y las pruebas; `IncidentFormValues` y `emptyIncidentForm(centerId, today)` iguales en tarea 4; `applyIncidentErrors(error, setError, fields, files)` en `IncidentForm` y `CommentBox`; `remapAttachmentErrors` en `IncidentAttachments`; `AttachmentList({incidentId, files, canDelete})` en `IncidentAttachments` y `IncidentTimeline`; `IncidentsTable({centerId})` en la tarea 3 y la ficha del centro; `toPreferencesPayload(current, group, value)` con `PreferenceGroup` de tres valores.
+2. **Marcadores:** ningún «TBD», «TODO» ni «como en la tarea N»; todo paso de código lleva el código completo. Todo el código de este plan se escribió y se ejecutó (lint, format, typecheck, las 804 pruebas de la web y `pnpm build`) sobre una copia de `web/` antes de escribir el plan (y otra vez tras las correcciones de la revisión).
+3. **Coherencia de nombres y firmas:** `useMentionCandidates(centerId, search, enabled)` igual en `api.ts`, `RichTextEditor` y las pruebas; `closingWhenStale` en `ResolveDialog` y `EditCommentDialog`; `useIncident(id, enabled, options)` en la ficha y la edición; `IncidentFormValues` y `emptyIncidentForm(centerId, today)` iguales en tarea 4; `applyIncidentErrors(error, setError, fields, files)` en `IncidentForm` y `CommentBox`; `remapAttachmentErrors` en `IncidentAttachments`; `AttachmentList({incidentId, files, canDelete})` en `IncidentAttachments` y `IncidentTimeline`; `IncidentsTable({centerId})` en la tarea 3 y la ficha del centro; `toPreferencesPayload(current, group, value)` con `PreferenceGroup` de tres valores.
 4. **Review Focus:** las cinco líneas tienen prueba en su tarea (2; 2; 4 y 5; 1, 5 y 6; 4).
