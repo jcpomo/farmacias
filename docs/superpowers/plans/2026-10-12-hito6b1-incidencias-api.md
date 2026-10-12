@@ -7,7 +7,7 @@
 **Arquitectura (Architecture):**
 - Tres tablas con `tenant_id` (`incidents`, `incident_comments`, `incident_mentions`) y adjuntos en `files` (categoría `attachment`, dueño `Incident` o `IncidentComment`). La línea de tiempo es `incident_comments` con un `type` (`comment`, `status_changed`, `resolved`, `reopened`). `description`, `resolution_notes` y `body` llevan el cast `encrypted` y se guardan ya saneados por `IncidentHtml::sanitize()` (`symfony/html-sanitizer`, lista blanca de §4.3).
 - Reglas en un solo sitio cada una: `Incident::visibleTo` (centros de `Center::visibleTo` y `incidents.view`), `IncidentStateMachine` (transiciones y «no resuelta»), `IncidentAbilities` (quién puede qué: la usan `IncidentPolicy`, la ficha y `FilePolicy`), `IncidentAudience` (quién puede ser mencionado, candidatos y quién resuelve) e `IncidentMentions` (extraer, validar y sincronizar menciones).
-- Controller fino → FormRequest → Policy → Service (`IncidentService`, `IncidentWorkflow`, `IncidentComments`, `IncidentAttachments`) → Model → Resource. Toda acción relee la incidencia con `lockForUpdate` dentro de `DB::transaction`; los ficheros nuevos se borran si la transacción falla y los borrados se quitan del disco con `DB::afterCommit`.
+- Controller fino → FormRequest → Policy → Service (`IncidentService`, `IncidentWorkflow`, `IncidentComments`, `IncidentAttachments`) → Model → Resource. Toda acción relee la incidencia con `lockForUpdate` dentro de `DB::transaction` y revalida estado y reglas; los ficheros nuevos se suben al disco antes de la transacción (`FileStorage::put`), sus filas se crean dentro (`FileStorage::attach`) y se borran si la transacción falla; los borrados se quitan del disco con `DB::afterCommit`.
 - `IncidentNotifier` es el único punto que decide destinatarios; se llama dentro de la transacción de cada acción y las seis clases de aviso siguen el patrón del 6A (`ShouldQueue`, `ShouldBeEncrypted`, `afterCommit`, `SetTenantContext`, `BellData`). Grupo de email nuevo `incidents` en `NotificationPreferences`.
 
 **Stack técnico (Tech Stack):** Laravel 12, PHP 8.4, Sanctum, Spatie Permission (teams), `symfony/html-sanitizer` 7.4 (nueva), Pest, Pint, Larastan nivel 6, MariaDB (`gesfar_test` para las pruebas).
@@ -49,14 +49,14 @@ Ninguna en rutas, métodos, cuerpos ni nombres de campos de §4.1. Concreciones 
   - `GET /me/notification-preferences` → `{data: {shipments: bool, billing: bool|null, incidents: bool|null}}` (`incidents` null sin `incidents.view`).
 - **Sin permisos nuevos ni códigos de error nuevos** (los permisos `incidents.*` ya están en `config/gesfar/permissions.php` y en los roles base).
 - **Única dependencia nueva:** `symfony/html-sanitizer` (`^7.4`, la misma rama que el resto de Symfony del proyecto).
-- **Ningún comando destructivo contra la base de desarrollo `gesfar`:** prohibidos `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `db:wipe`, `DROP` y `migrate` sobre `gesfar`. Las migraciones se prueban solo a través de `RefreshDatabase` en `gesfar_test` (`composer test` / `./vendor/bin/pest`). Las comprobaciones finales son solo `composer test`, `composer lint`, `composer analyse` y `composer format`.
+- **Ningún comando destructivo contra la base de desarrollo `gesfar`:** prohibidos siempre `migrate:fresh`, `migrate:refresh`, `migrate:reset`, `db:wipe` y `DROP`. El `migrate` normal (hacia delante) sobre `gesfar` solo lo ejecuta el controlador para la prueba en navegador; **ninguna tarea de este plan lo ejecuta**. Las migraciones se prueban solo a través de `RefreshDatabase` en `gesfar_test` (`composer test` / `./vendor/bin/pest`). Las comprobaciones finales son solo `composer test`, `composer lint`, `composer analyse` y `composer format`.
 - `Notification::fake()` registra el envío en el momento (ignora `afterCommit`): las pruebas de «transacción deshecha» y de filas de `notifications` usan los canales reales (cola `sync`, `MAIL_MAILER=array`) con `recordSentNotifications()`.
 - Pest no admite dos funciones globales con el mismo nombre: los helpers de cada archivo de prueba llevan nombres propios. Solo se comparten los de `tests/Pest.php` y `tests/Support/*`.
 - Todos los comandos se ejecutan desde `api/` salvo que se indique otra cosa.
 
 ## Review Focus
 
-1. **Multipart malformado en las altas**: `attachments` enviado como un solo archivo (sin `[]`), como texto, como array vacío o con un archivo cuyo nombre dice `.jpg` y su contenido es texto: 422 en `attachments` o `attachments.N`, nunca un 500 ni un archivo guardado. Lo prueba la tarea 5 (y la 8 para `POST /incidents/{id}/attachments`).
+1. **Multipart malformado en las altas**: `attachments` enviado como un solo archivo (sin `[]`), como texto, con 11 archivos o con un archivo cuyo nombre dice `.jpg` y su contenido es texto: 422 en `attachments` o `attachments.N`, nunca un 500 ni un archivo guardado. `attachments: []` en el alta se acepta como «sin adjuntos» (201, ningún fichero); en `POST /incidents/{id}/attachments` es 422 (obligatorio). Lo prueba la tarea 5 (y la 8 para `POST /incidents/{id}/attachments`).
 2. **Marcas de mención malformadas o tramposas**: `data-id` no numérico, un id de otro cliente, el mismo usuario mencionado dos veces, un `span` sin `data-type="mention"` y quien se menciona a sí mismo: 422 «No puedes mencionar a este usuario» para el ajeno, una sola fila para el repetido, nada para lo que no es mención y ningún aviso a uno mismo. Lo prueban las tareas 4 y 9.
 3. **El borde exacto de los 15 minutos y comentarios de otra incidencia**: a los 14:59 el autor edita; a los 15:00 recibe 403 con el motivo; `PUT/DELETE /incidents/{A}/comments/{id de un comentario de B}` y el id de una entrada de estado responden 404. Lo prueba la tarea 7.
 4. **Centro borrado (y restaurado) con incidencias**: sus incidencias desaparecen del listado, la ficha responde 404, los candidatos a mención responden 422 y no sale ningún aviso; al restaurar el centro vuelven a verse. Lo prueba la tarea 5.
@@ -75,7 +75,7 @@ Ninguna en rutas, métodos, cuerpos ni nombres de campos de §4.1. Concreciones 
 | `app/Models/Incident.php` (scope) | `visibleTo` / `isVisibleTo` | 3 |
 | `app/Support/Incidents/{IncidentStateMachine,IncidentAbilities}.php`, `app/Policies/IncidentPolicy.php` | Estados, reglas de §3.4 y Policy | 3 |
 | `app/Services/Incidents/{IncidentAudience,IncidentMentions}.php` | Mencionables, candidatos, quién resuelve; sincronización de menciones | 4 |
-| `app/Support/Incidents/IncidentCodes.php`, `app/Services/Incidents/{IncidentService,IncidentAttachments}.php`, `app/Services/Files/FileStorage.php` | Alta, edición y borrado; adjuntos | 5 |
+| `app/Support/Incidents/IncidentCodes.php`, `app/Services/Incidents/{IncidentService,IncidentAttachments}.php`, `app/Services/Files/{FileStorage,PendingUpload}.php` | Alta, edición y borrado; subida de ficheros antes de la transacción (`put`/`attach`/`discard`); adjuntos | 5 |
 | `app/Rules/RichText.php`, `app/Http/Requests/Incidents/{IncidentRules,StoreIncidentRequest,UpdateIncidentRequest,MentionCandidatesRequest}.php` | Validación | 5 |
 | `app/Http/Resources/{IncidentResource,IncidentListResource}.php` | Ficha y fila del listado | 5 |
 | `app/Http/Controllers/Incidents/{IncidentController,MentionCandidatesController}.php`, `routes/api.php` | Endpoints de incidencias y candidatos | 5 |
@@ -85,9 +85,9 @@ Ninguna en rutas, métodos, cuerpos ni nombres de campos de §4.1. Concreciones 
 | `app/Notifications/Incidents/*.php`, `app/Services/Incidents/IncidentNotifier.php` | Avisos | 9 |
 | `app/Support/Notifications/NotificationPreferences.php`, `app/Http/Requests/Notifications/UpdateNotificationPreferencesRequest.php` | Grupo `incidents` | 9 |
 | `app/Services/Purge/IncidentsPurger.php`, `app/Providers/AppServiceProvider.php` | Purga | 10 |
-| `CLAUDE.md` | Reglas nuevas | 11 |
+| `CLAUDE.md`, `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md` | Reglas nuevas; pendiente de seguridad del hito 7 | 11 |
 
-Pruebas nuevas en `tests/Feature/Incidents/` (una por tarea de la 2 a la 9) y cambios en `tests/Feature/Notifications/{BillingNoticesTest,NotificationModelTest,NotificationPreferencesApiTest}.php` y `tests/Feature/Billing/PurgeTenantsTest.php`.
+Pruebas nuevas en `tests/Feature/Incidents/` (una por tarea de la 2 a la 9) y `tests/Feature/Files/PendingUploadsTest.php` y cambios en `tests/Feature/Notifications/{BillingNoticesTest,NotificationModelTest,NotificationPreferencesApiTest}.php` y `tests/Feature/Billing/PurgeTenantsTest.php`.
 
 ## Orden de las tareas (respecto al encargo)
 
@@ -96,14 +96,14 @@ Se sigue el orden propuesto con un cambio: **las menciones (y `IncidentAudience`
 ## Decisiones donde la especificación no concreta
 
 1. **Visibilidad sin `incidents.view`:** `Incident::visibleTo` no devuelve nada; la ficha responde 404 y el listado 403 (`viewAny`). Un creador que pierde `incidents.view` ya no ve su incidencia.
-2. **Solo se validan las menciones nuevas.** Una mención que ya estaba en ese texto se conserva aunque esa persona ya no se pueda mencionar (inactiva, sin el centro): si no, editar una errata bloquearía la incidencia. Las nuevas se validan todas; una no válida → 422 en `description` o `body`.
-3. **Las notas de resolución no generan menciones** (§4.2 solo nombra descripción y comentarios); se sanean igual y un `span` de mención se guarda tal cual, sin fila en `incident_mentions` ni aviso.
+2. **Solo se validan las menciones nuevas** (decisión del controlador; la especificación se actualizará para recogerla). Una mención que ya estaba en ese texto se conserva aunque esa persona ya no se pueda mencionar (inactiva, sin el centro): si no, editar una errata bloquearía la incidencia. Las nuevas se validan todas; una no válida → 422 en `description` o `body`.
+3. **Las notas de resolución no admiten menciones** (§4.2 solo nombra descripción y comentarios): se sanean con `IncidentHtml::sanitizeNotes()`, la misma lista blanca sin `span`; una marca de mención queda como texto («@Luis Gil»), sin fila en `incident_mentions` ni aviso.
 4. **Editar un comentario con una mención nueva avisa** con `incident.mentioned` (§4.2: «al guardar … un comentario»), igual que editar la descripción.
-5. **Los ficheros se escriben dentro de la transacción y se borran si esta falla** (la ruta lleva el id de la incidencia o del comentario, que no existe antes del `INSERT`), con el mismo patrón que `ShipmentEvidence::addPhoto`. Lo que importa de §3.5 se cumple: si la transacción se deshace no queda fichero.
-6. **Orden dentro del alta y del comentario:** fila → adjuntos → menciones → aviso. Una mención no válida deshace todo y borra los ficheros ya escritos.
-7. **Elementos no permitidos se eliminan con su contenido** (acción por defecto `drop` de `symfony/html-sanitizer`): `<div>texto</div>` desaparece entero. El editor de 6B-2 solo produce elementos permitidos.
+5. **Los ficheros se escriben ANTES de la transacción** (§3.5) con `FileStorage::put()` en `tenants/{tenant_id}/incidents/{uuid}.{ext}`, una ruta que no depende del id del dueño; dentro de la transacción `FileStorage::attach()` crea la fila de `files` con su dueño, y si la transacción falla se borran los ficheros subidos (`FileStorage::discard()`). Si falla la escritura de uno, se borran los ya escritos antes de responder.
+6. **Orden:** ficheros al disco → transacción (fila → filas de adjuntos → menciones → aviso). Una mención no válida deshace todo y borra los ficheros subidos.
+7. **Elementos no permitidos:** los de bloque y en línea habituales (`div`, `h1`–`h6`, `blockquote`, `pre`, `code`, `s`, `u`, `b`, `i`, `hr`, tablas…, lista `IncidentHtml::BLOCKED`) se eliminan conservando su texto (`blockElement`); un `span` que no es una mención válida se desenvuelve (queda su texto); `script`, `style`, `iframe`, `img` y cualquier otro elemento no listado se eliminan con su contenido (acción por defecto `drop`).
 8. **Fecha «no futura»:** `incident_date` ≤ hoy en `display_timezone` (Europe/Madrid).
-9. **Filtros:** `filter[status]`, `filter[center_id]` y `filter[pharmacy_id]` con valor exacto; `filter[from]`/`filter[to]` solo si son fechas `YYYY-MM-DD` válidas (inclusivas); `filter[mine]` solo con el valor exacto `true`. Desempate del orden: `id` descendente.
+9. **Filtros:** `filter[status]` con valor exacto; `filter[center_id]` y `filter[pharmacy_id]` solo si son enteros (`ctype_digit`), si no se ignoran; `filter[from]`/`filter[to]` solo si son fechas `YYYY-MM-DD` válidas (inclusivas); `filter[mine]` solo con el valor exacto `true`. Desempate del orden: `id` descendente.
 10. **`comments_count`** cuenta solo las entradas `comment`, no las de estado.
 11. **«Participantes»** se evalúan después de guardar la acción: incluyen a quien comenta en ese momento (que se excluye por ser el autor) y a los recién mencionados (que reciben solo `incident.mentioned`).
 12. **Textos de los avisos** (título / cuerpo; el asunto del email es «{título}: {código}» y el botón «Ver incidencia»):
@@ -113,8 +113,11 @@ Se sigue el orden propuesto con un cambio: **las menciones (y `IncidentAudience`
     - `incident.started`: «Incidencia en curso» / «INC-2026-0003 · Residencia Los Olivos: pasada a en curso por Luis Gil»;
     - `incident.resolved`: «Incidencia resuelta» / «INC-2026-0003 · Residencia Los Olivos: resuelta por Luis Gil»;
     - `incident.reopened`: «Incidencia reabierta» / «INC-2026-0003 · Residencia Los Olivos: reabierta por Luis Gil».
-13. **Borrar un adjunto** (`DELETE /files/{id}`) bloquea la incidencia y exige que no esté resuelta (422 `INVALID_TRANSITION`); el fichero se quita del disco tras el commit. Los adjuntos de un comentario siguen la regla de editar ese comentario (autor en 15 minutos o `incidents.update`).
+13. **Borrar un adjunto** (`DELETE /files/{id}`) bloquea la incidencia, exige que no esté resuelta (422 `INVALID_TRANSITION`) y revalida con la fila bloqueada la visibilidad (404) y la regla de editar la incidencia o el comentario del que cuelga (403 con el motivo); el fichero se quita del disco tras el commit. Lo mismo al editar o borrar un comentario: tras el `lockForUpdate` se revalidan visibilidad, autoría y ventana de 15 minutos con `IncidentAbilities`.
 14. **`IncidentsPurger`** borra las filas de las tres tablas; las filas de `files` y los ficheros (todos bajo `tenants/{id}`) los borran `FilesPurger` y `TenantFilesPurger`, como en albaranes. Va justo después de `ShipmentsPurger` (antes de `FilesPurger`, `CentersPurger` y `CoreTenantPurger`).
+15. **Comprobación del centro en el alta:** dentro de la transacción, `Center::query()->visibleTo($actor)->whereKey($id)->sharedLock()->first()`; si no está (borrado o ya no visible), 422 en `center_id` (lo mismo que responde `StoreIncidentRequest`). Se elige el bloqueo compartido de la fila del centro y no `TenantLock`: `CenterService::delete` actualiza esa fila (borrado lógico) y espera a que el alta confirme, sin serializar todas las altas del cliente. No hay ciclo de bloqueos: el borrado toma `TenantLock` → fila del centro y el alta, fila del centro → fila de `tenant_sequences`.
+16. **Unicidad de `incident_mentions`:** el índice único (`incident_id`, `incident_comment_id`, `user_id`) no impide duplicados con `incident_comment_id` NULL (MariaDB admite varios NULL). La unicidad de las menciones de la descripción la garantiza `IncidentMentions::sync`, que siempre se ejecuta con la fila de la incidencia bloqueada (`lockForUpdate`); no se añade columna generada.
+17. **Borrar una incidencia borra sus avisos de campana** (`notifications` con `data.subject = {type: incident, id}`) en la misma transacción: sin la incidencia, la campana llevaría a un 404.
 
 ## Contrato para la web (6B-2)
 
@@ -370,7 +373,7 @@ MSG
   - `App\Models\IncidentComment` (constantes `TYPE_COMMENT`, `TYPE_STATUS_CHANGED`, `TYPE_RESOLVED`, `TYPE_REOPENED`; `$fillable = ['user_id', 'type', 'body', 'status_from', 'status_to']`; relaciones `incident()`, `author()`, `attachments()`, `mentions()`; `files()`).
   - `App\Models\IncidentMention` (`$fillable = ['incident_id', 'incident_comment_id', 'user_id']`, sin `updated_at`).
   - `File::CATEGORY_ATTACHMENT = 'attachment'`.
-  - `App\Support\Incidents\IncidentHtml::sanitize(?string $html): string`, `::isBlank(string $sanitized): bool`, `::mentionIds(string $sanitized): list<int>`.
+  - `App\Support\Incidents\IncidentHtml::sanitize(?string $html): string` (con menciones), `::sanitizeNotes(?string $html): string` (sin menciones), `::isBlank(string $sanitized): bool`, `::mentionIds(string $sanitized): list<int>`, constante `BLOCKED`.
   - Helpers de prueba: `incidentScenario(): array{tenant: Tenant, pharmacy: Pharmacy, center: Center, otherCenter: Center, owner: User, pharmacist: User, technician: User, outsider: User}`, `makeIncident(Tenant $tenant, Center $center, User $creator, array $attributes = []): Incident`, `makeIncidentComment(Incident $incident, User $author, string $body = '<p>Comentario</p>', array $attributes = []): IncidentComment`.
 
 - [ ] **Step 1: Instalar la dependencia**
@@ -455,13 +458,32 @@ dataset('html peligroso', [
     'script' => ['<p>Hola<script>alert(1)</script></p>', '<p>Hola</p>'],
     'atributos de evento' => ['<p onclick="alert(1)">Hola</p><img src="x" onerror="alert(1)">', '<p>Hola</p>'],
     'javascript:' => ['<p><a href="javascript:alert(1)">pulsa</a></p>', '<p><a target="_blank" rel="noopener noreferrer">pulsa</a></p>'],
-    'elementos no permitidos' => ['<h1>Título</h1><div>caja</div><p>queda</p>', '<p>queda</p>'],
-    'span que no es mención' => ['<p><span data-type="link" data-id="abc" data-label="x">texto</span></p>', '<p><span data-label="x">texto</span></p>'],
+    'style e iframe, con su contenido' => ['<style>p{}</style><iframe src="https://example.com">marco</iframe><p>queda</p>', '<p>queda</p>'],
 ]);
 
-it('el saneado elimina lo peligroso y lo que no está en la lista blanca', function (string $input, string $expected) {
+it('el saneado elimina lo peligroso con su contenido', function (string $input, string $expected) {
     expect(IncidentHtml::sanitize($input))->toBe($expected);
 })->with('html peligroso');
+
+it('los elementos de bloque y en línea no permitidos se quitan conservando su texto', function (string $input, string $expected) {
+    expect(IncidentHtml::sanitize($input))->toBe($expected);
+})->with([
+    'título, cita, subrayado, tachado y separador' => ['<h1>Título</h1><blockquote>cita <u>sub</u> <s>tachado</s></blockquote><hr><p>queda</p>', 'Títulocita sub tachado<p>queda</p>'],
+    'div y code' => ['<div><p>Dentro de <code>div</code></p></div>', '<p>Dentro de div</p>'],
+    'span que no es mención' => ['<p><span data-type="link" data-id="abc" data-label="x">texto</span></p>', '<p>texto</p>'],
+    'span con estilo alrededor de una mención' => [
+        '<p><span style="x">a <span data-type="mention" data-id="3" data-label="Ana">@Ana</span> b</span></p>',
+        '<p>a <span data-type="mention" data-id="3" data-label="Ana">&#64;Ana</span> b</p>',
+    ],
+]);
+
+it('las notas de resolución no admiten menciones: la marca queda como texto', function () {
+    $notes = IncidentHtml::sanitizeNotes('<p>Avisado <span data-type="mention" data-id="5" data-label="Luis Gil">@Luis Gil</span><script>x</script></p>');
+
+    expect($notes)->toBe('<p>Avisado &#64;Luis Gil</p>')
+        ->and(IncidentHtml::mentionIds($notes))->toBe([])
+        ->and(IncidentHtml::sanitizeNotes('<p><strong>Hecho</strong></p>'))->toBe('<p><strong>Hecho</strong></p>');
+});
 
 it('el saneado conserva el formato básico, los enlaces http(s) y mailto (con target y rel forzados) y las menciones', function () {
     expect(IncidentHtml::sanitize('<p><strong>Negrita</strong> <em>cursiva</em><br></p><ul><li>uno</li></ul><ol><li>dos</li></ol>'))
@@ -478,7 +500,8 @@ it('un texto que queda sin contenido tras sanear cuenta como vacío', function (
 })->with([
     'espacios y nbsp' => ['<p>&nbsp;</p><p><br></p>', true],
     'solo script' => ['<script>alert(1)</script>', true],
-    'solo un div' => ['<div>texto</div>', true],
+    'solo un iframe' => ['<iframe>texto</iframe>', true],
+    'solo un div con texto' => ['<div>texto</div>', false],
     'texto' => ['<p>a</p>', false],
     'solo una mención' => ['<span data-type="mention" data-id="3" data-label="Ana">@Ana</span>', false],
 ]);
@@ -570,7 +593,9 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
             $table->timestamp('created_at')->nullable();
 
-            // Nombre explícito: el automático roza el límite de 64 caracteres de MariaDB.
+            // Nombre explícito: el automático roza el límite de 64 caracteres de MariaDB. Con incident_comment_id NULL
+            // (menciones de la descripción) MariaDB admite duplicados: la unicidad la garantiza IncidentMentions::sync,
+            // que siempre se ejecuta con la fila de la incidencia bloqueada (lockForUpdate). Sin columna generada.
             $table->unique(['incident_id', 'incident_comment_id', 'user_id'], 'incident_mentions_unique');
         });
     }
@@ -720,7 +745,10 @@ class Incident extends Model
      */
     public function comments(): HasMany
     {
-        return $this->hasMany(IncidentComment::class)->where('type', IncidentComment::TYPE_COMMENT);
+        return $this->hasMany(IncidentComment::class)
+            ->where('type', IncidentComment::TYPE_COMMENT)
+            ->orderBy('created_at')
+            ->orderBy('id');
     }
 
     /**
@@ -936,16 +964,38 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 /**
  * HTML de descripciones, comentarios y notas de resolución (hito 6B, §4.3). Lista blanca: p, br, strong, em, ul, ol,
- * li; a con href http(s) o mailto (target y rel forzados); span de mención (data-type, data-id, data-label). Lo demás
- * se elimina con su contenido. La salida es la que se guarda (cifrada) y la que se devuelve a la web.
+ * li; a con href http(s) o mailto (target y rel forzados); span de mención (data-type, data-id, data-label), salvo en
+ * las notas. Los elementos de BLOCKED se quitan conservando su texto; un span que no es una mención válida se
+ * desenvuelve; todo lo demás (script, style, iframe, img…) se elimina con su contenido. La salida es la que se guarda
+ * (cifrada) y la que se devuelve a la web.
  */
 final class IncidentHtml
 {
-    private static ?HtmlSanitizer $sanitizer = null;
+    /** Elementos que se quitan conservando su contenido (blockElement). */
+    public const BLOCKED = [
+        'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 's', 'u', 'del', 'ins', 'b', 'i',
+        'sub', 'sup', 'small', 'mark', 'hr', 'section', 'article', 'header', 'footer', 'main', 'nav', 'aside', 'font',
+        'label', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'dl', 'dt', 'dd', 'figure', 'figcaption',
+    ];
 
+    private static ?HtmlSanitizer $rich = null;
+
+    private static ?HtmlSanitizer $notes = null;
+
+    /**
+     * Descripción y comentarios: admite marcas de mención.
+     */
     public static function sanitize(?string $html): string
     {
-        return trim(self::sanitizer()->sanitize($html ?? ''));
+        return self::unwrapNonMentionSpans(trim(self::rich()->sanitize($html ?? '')));
+    }
+
+    /**
+     * Notas de resolución: la misma lista blanca sin span (una marca de mención queda como texto).
+     */
+    public static function sanitizeNotes(?string $html): string
+    {
+        return trim(self::notes()->sanitize($html ?? ''));
     }
 
     /**
@@ -970,14 +1020,9 @@ final class IncidentHtml
         $ids = [];
 
         foreach ($tags[1] as $attributes) {
-            preg_match_all('/\b(data-[a-z]+)="([^"]*)"/', $attributes, $pairs, PREG_SET_ORDER);
-            $map = [];
+            $map = self::attributes($attributes);
 
-            foreach ($pairs as [, $name, $value]) {
-                $map[$name] = $value;
-            }
-
-            if (($map['data-type'] ?? null) === 'mention' && isset($map['data-id'])) {
+            if (self::isMention($map)) {
                 $ids[] = (int) $map['data-id'];
             }
         }
@@ -985,27 +1030,97 @@ final class IncidentHtml
         return array_values(array_unique($ids));
     }
 
-    private static function sanitizer(): HtmlSanitizer
+    /**
+     * Quita las etiquetas de los span que no son una mención válida y conserva su contenido. La salida del sanitizer
+     * está bien formada, así que basta una pila para emparejar aperturas y cierres.
+     */
+    private static function unwrapNonMentionSpans(string $html): string
     {
-        return self::$sanitizer ??= new HtmlSanitizer(
-            (new HtmlSanitizerConfig)
-                ->allowElement('p')
-                ->allowElement('br')
-                ->allowElement('strong')
-                ->allowElement('em')
-                ->allowElement('ul')
-                ->allowElement('ol')
-                ->allowElement('li')
-                ->allowElement('a', ['href'])
+        $parts = preg_split('/(<span\b[^>]*>|<\/span>)/i', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+        $output = '';
+        $stack = [];
+
+        foreach ($parts === false ? [] : $parts as $part) {
+            if (preg_match('/^<span\b([^>]*)>$/i', $part, $match) === 1) {
+                $keep = self::isMention(self::attributes($match[1]));
+                $stack[] = $keep;
+                $output .= $keep ? $part : '';
+
+                continue;
+            }
+
+            if (strcasecmp($part, '</span>') === 0) {
+                $output .= array_pop($stack) === true ? $part : '';
+
+                continue;
+            }
+
+            $output .= $part;
+        }
+
+        return $output;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function attributes(string $attributes): array
+    {
+        preg_match_all('/\b(data-[a-z]+)="([^"]*)"/', $attributes, $pairs, PREG_SET_ORDER);
+        $map = [];
+
+        foreach ($pairs as [, $name, $value]) {
+            $map[$name] = $value;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, string>  $attributes
+     */
+    private static function isMention(array $attributes): bool
+    {
+        return ($attributes['data-type'] ?? null) === 'mention' && isset($attributes['data-id']);
+    }
+
+    private static function base(): HtmlSanitizerConfig
+    {
+        $config = (new HtmlSanitizerConfig)
+            ->allowElement('p')
+            ->allowElement('br')
+            ->allowElement('strong')
+            ->allowElement('em')
+            ->allowElement('ul')
+            ->allowElement('ol')
+            ->allowElement('li')
+            ->allowElement('a', ['href'])
+            ->allowLinkSchemes(['http', 'https', 'mailto'])
+            ->allowRelativeLinks(false)
+            ->forceAttribute('a', 'target', '_blank')
+            ->forceAttribute('a', 'rel', 'noopener noreferrer')
+            // El tamaño ya lo limita la validación (IncidentRules::MAX_HTML): nunca truncar en medio de una etiqueta.
+            ->withMaxInputLength(-1);
+
+        foreach (self::BLOCKED as $element) {
+            $config = $config->blockElement($element);
+        }
+
+        return $config;
+    }
+
+    private static function rich(): HtmlSanitizer
+    {
+        return self::$rich ??= new HtmlSanitizer(
+            self::base()
                 ->allowElement('span', ['data-type', 'data-id', 'data-label'])
-                ->allowLinkSchemes(['http', 'https', 'mailto'])
-                ->allowRelativeLinks(false)
-                ->forceAttribute('a', 'target', '_blank')
-                ->forceAttribute('a', 'rel', 'noopener noreferrer')
                 ->withAttributeSanitizer(new MentionAttributeSanitizer)
-                // El tamaño ya lo limita la validación (IncidentRules::MAX_HTML): nunca truncar en medio de una etiqueta.
-                ->withMaxInputLength(-1)
         );
+    }
+
+    private static function notes(): HtmlSanitizer
+    {
+        return self::$notes ??= new HtmlSanitizer(self::base()->blockElement('span'));
     }
 }
 ```
@@ -1149,9 +1264,9 @@ MSG
 - Consumes: `Center::scopeVisibleTo`, `ApiException::invalidTransition()`, `ErrorCode::Forbidden`, modelos de la tarea 2, `incidentScenario()`, `makeIncident()`, `makeIncidentComment()`.
 - Produces:
   - `Incident::scopeVisibleTo(Builder $query, User $user): void` y `Incident::isVisibleTo(User $user): bool`.
-  - `IncidentStateMachine`: `TRANSITIONS` (acciones `start`, `resolve`, `reopen`), `ENTRY_TYPES` (acción → `type` de la entrada), `RESOLVED` (mensaje), `can(string $action, string $status): bool`, `target(string $action, string $status): string` (o 422 `INVALID_TRANSITION`), `isResolved(string $status): bool`, `assertNotResolved(string $status): void`.
+  - `IncidentStateMachine`: `TRANSITIONS` (acciones `start`, `resolve`, `reopen`), `ENTRY_TYPES` (acción → `type` de la entrada), `RESOLVED` (mensaje), `can(string $action, string $status): bool`, `target(string $action, string $status): string` (o 422 `INVALID_TRANSITION`; `LogicException` con una acción desconocida), `isResolved(string $status): bool`, `assertNotResolved(string $status): void`.
   - `IncidentAbilities`: `COMMENT_EDIT_MINUTES = 15`, `COMMENT_WINDOW_EXPIRED`, `NOT_COMMENT_AUTHOR`, `mayEdit(User, Incident): bool`, `mayProgress(User, Incident): bool`, `mayReopen(User): bool`, `mayComment(User): bool`, `mayDelete(User): bool`, `commentDenial(User, IncidentComment): ?string`, `for(Incident, User): array{update: bool, start: bool, resolve: bool, reopen: bool, comment: bool, delete: bool}`, `forEntry(IncidentComment, Incident, User): array{can_edit: bool, can_delete: bool}`.
-  - `IncidentPolicy`: `viewAny(User): bool`, `create(User): bool`, y con `Response` (404 si no se ve): `view`, `update`, `addAttachments`, `start`, `resolve`, `reopen`, `comment`, `delete` (`User, Incident`), `updateComment` y `deleteComment` (`User, Incident, IncidentComment`).
+  - `IncidentPolicy`: `viewAny(User): bool`, `create(User): bool` (`incidents.create` e `incidents.view`), y con `Response` (404 si no se ve): `view`, `update`, `addAttachments`, `start`, `resolve`, `reopen`, `comment`, `delete` (`User, Incident`), `updateComment` y `deleteComment` (`User, Incident, IncidentComment`).
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -1235,6 +1350,10 @@ it('una transición no válida es 422 INVALID_TRANSITION con el motivo', functio
     'reabrir una abierta' => ['reopen', 'open', 'No se puede reabrir una incidencia en estado «Abierta».'],
     'reabrir una en curso' => ['reopen', 'in_progress', 'No se puede reabrir una incidencia en estado «En curso».'],
 ]);
+
+it('una acción desconocida es un error de programación, no un 422', function () {
+    expect(fn () => IncidentStateMachine::target('archive', 'open'))->toThrow(LogicException::class, 'Acción de incidencia desconocida: archive.');
+});
 
 it('assertNotResolved deja pasar abiertas y en curso y para las resueltas con 422', function () {
     IncidentStateMachine::assertNotResolved('open');
@@ -1324,6 +1443,10 @@ it('la Policy responde 404 si no se ve, 403 si falta el permiso y da el motivo d
             ->and(Gate::forUser($s['technician'])->allows('create', Incident::class))->toBeTrue();
     });
 
+    // Crear exige también incidents.view (no se puede crear lo que no se va a ver).
+    $creatorOnly = makeTenantUser($s['tenant'], ['incidents.create', 'pharmacies.access_all']);
+    expect(inTenant($s['tenant'], fn () => Gate::forUser($creatorOnly)->allows('create', Incident::class)))->toBeFalse();
+
     $this->travelTo(Carbon::parse('2026-10-12 10:16:00', 'UTC'));
 
     inTenant($s['tenant'], function () use ($s, $incident, $comment): void {
@@ -1388,6 +1511,7 @@ namespace App\Support\Incidents;
 use App\Exceptions\ApiException;
 use App\Models\Incident;
 use App\Models\IncidentComment;
+use LogicException;
 
 /**
  * Único sitio que conoce los estados de una incidencia (hito 6B, §3.3). Lo usan IncidentWorkflow (con la fila
@@ -1423,10 +1547,15 @@ final class IncidentStateMachine
     }
 
     /**
-     * Estado de destino de la acción desde $status, o 422 INVALID_TRANSITION.
+     * Estado de destino de la acción desde $status, o 422 INVALID_TRANSITION. Una acción desconocida es un error de
+     * programación (LogicException), nunca un 422.
      */
     public static function target(string $action, string $status): string
     {
+        if (! isset(self::TRANSITIONS[$action])) {
+            throw new LogicException("Acción de incidencia desconocida: {$action}.");
+        }
+
         if (! self::can($action, $status)) {
             $label = Incident::STATUS_LABELS[$status] ?? $status;
 
@@ -1591,11 +1720,12 @@ final class IncidentPolicy
     }
 
     /**
-     * Que el centro sea visible y no esté borrado lo valida StoreIncidentRequest (422 en center_id).
+     * incidents.create y también incidents.view: no se crea lo que no se va a poder ver. Que el centro sea visible y no
+     * esté borrado lo valida StoreIncidentRequest (422 en center_id) y lo revalida IncidentService dentro de la transacción.
      */
     public function create(User $user): bool
     {
-        return $user->checkPermissionTo('incidents.create');
+        return $user->checkPermissionTo('incidents.create') && $user->checkPermissionTo('incidents.view');
     }
 
     public function view(User $user, Incident $incident): Response
@@ -1702,7 +1832,7 @@ MSG
 **Interfaces:**
 - Consumes: `Incident::isVisibleTo`, `Center::isVisibleTo`, `User::scopeInCurrentTenant`, `IncidentHtml::mentionIds`, `ListQuery::like`, `IncidentMention`.
 - Produces:
-  - `IncidentAudience::CANDIDATES_LIMIT = 20`; `canBeMentioned(User $user, Center $center): bool`; `mentionCandidates(Center $center, ?string $search): Collection<int, User>`; `resolvers(Incident $incident): Collection<int, User>`; `canSee(User $user, Incident $incident): bool` (activo, no borrado y `Incident::isVisibleTo`).
+  - `IncidentAudience::CANDIDATES_LIMIT = 20`; `canBeMentioned(User $user, Center $center): bool`; `mentionCandidates(Center $center, ?string $search): Illuminate\Database\Eloquent\Collection<int, User>` (SQL acota a quien podría ver el centro; recorre por lotes y corta en 20); `resolvers(Incident $incident): Illuminate\Database\Eloquent\Collection<int, User>`; `canSee(User $user, Incident $incident): bool` (activo, no borrado y `Incident::isVisibleTo`).
   - `IncidentMentions::NOT_MENTIONABLE = 'No puedes mencionar a este usuario'`; `sync(Incident $incident, ?IncidentComment $comment, string $html, string $field): list<int>` (ids NUEVOS; 422 en `$field` si alguno no es válido).
 
 - [ ] **Step 1: Escribir la prueba que falla**
@@ -1889,12 +2019,14 @@ use App\Models\Incident;
 use App\Models\User;
 use App\Support\Api\ListQuery;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
- * A quién afecta una incidencia (hito 6B, §4.1, §4.2 y §5): quién puede ser mencionado, los candidatos del editor y
- * quiénes la resuelven. La visibilidad del centro depende de los permisos de cada persona (pharmacies.access_all,
- * centers.view_assigned_only, Titular), así que se filtra persona a persona sobre una lista corta del cliente.
+ * A quién afecta una incidencia (hito 6B, §4.1, §4.2 y §5): quién puede ser mencionado, los candidatos del editor,
+ * quiénes la resuelven y quién puede recibir un aviso. La visibilidad exacta del centro sigue siendo la de
+ * Center::isVisibleTo (única fuente); en SQL solo se aplica una condición necesaria (couldSeeCenter) que deja una lista
+ * corta, y los candidatos se recorren por lotes (lazy) cortando en CANDIDATES_LIMIT.
  */
 final class IncidentAudience
 {
@@ -1927,16 +2059,29 @@ final class IncidentAudience
      */
     public function mentionCandidates(Center $center, ?string $search): Collection
     {
-        return $this->activeWith('incidents.view')
+        $candidates = new Collection;
+
+        $query = $this->activeWith('incidents.view')
+            ->where(fn (Builder $query) => $this->couldSeeCenter($query, $center))
             ->when($search !== null, fn (Builder $query) => $query->whereRaw(
                 "CONCAT(users.name, ' ', COALESCE(users.last_name, '')) LIKE ?",
                 [ListQuery::like((string) $search)],
             ))
-            ->orderBy('users.name')->orderBy('users.last_name')->orderBy('users.id')
-            ->get()
-            ->filter(fn (User $user): bool => $center->isVisibleTo($user))
-            ->take(self::CANDIDATES_LIMIT)
-            ->values();
+            ->orderBy('users.name')->orderBy('users.last_name')->orderBy('users.id');
+
+        foreach ($query->lazy(50) as $user) {
+            if (! $center->isVisibleTo($user)) {
+                continue;
+            }
+
+            $candidates->push($user);
+
+            if ($candidates->count() === self::CANDIDATES_LIMIT) {
+                break;
+            }
+        }
+
+        return $candidates;
     }
 
     /**
@@ -1946,7 +2091,10 @@ final class IncidentAudience
      */
     public function resolvers(Incident $incident): Collection
     {
+        $center = Center::withTrashed()->findOrFail($incident->center_id);
+
         return $this->activeWith('incidents.resolve')
+            ->where(fn (Builder $query) => $this->couldSeeCenter($query, $center))
             ->get()
             ->filter(fn (User $user): bool => $incident->isVisibleTo($user))
             ->values();
@@ -1962,10 +2110,34 @@ final class IncidentAudience
     {
         return User::query()->inCurrentTenant()
             ->where('users.active', true)
-            ->where(fn (Builder $query) => $query
-                ->whereHas('roles', fn (Builder $roles) => $roles
-                    ->whereHas('permissions', fn (Builder $p) => $p->where('permissions.name', $permission)))
-                ->orWhereHas('permissions', fn (Builder $p) => $p->where('permissions.name', $permission)));
+            ->where(fn (Builder $query) => $this->withPermission($query, $permission));
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     */
+    private function withPermission(Builder $query, string $permission): void
+    {
+        $query->whereHas('roles', fn (Builder $roles) => $roles
+            ->whereHas('permissions', fn (Builder $p) => $p->where('permissions.name', $permission)))
+            ->orWhereHas('permissions', fn (Builder $p) => $p->where('permissions.name', $permission));
+    }
+
+    /**
+     * Condición necesaria (no suficiente) para ver el centro: pharmacies.access_all o tener asignada una farmacia viva
+     * que lo atiende. centers.view_assigned_only y la excepción del Titular los decide después Center::isVisibleTo.
+     *
+     * @param  Builder<User>  $query
+     */
+    private function couldSeeCenter(Builder $query, Center $center): void
+    {
+        $query->where(fn (Builder $all) => $this->withPermission($all, 'pharmacies.access_all'))
+            ->orWhereIn('users.id', DB::table('pharmacy_user')
+                ->join('center_pharmacy', 'center_pharmacy.pharmacy_id', '=', 'pharmacy_user.pharmacy_id')
+                ->join('pharmacies', 'pharmacies.id', '=', 'pharmacy_user.pharmacy_id')
+                ->where('center_pharmacy.center_id', $center->id)
+                ->whereNull('pharmacies.deleted_at')
+                ->select('pharmacy_user.user_id'));
     }
 }
 ```
@@ -2075,20 +2247,22 @@ MSG
 - Create: `api/app/Support/Incidents/IncidentCodes.php`
 - Create: `api/app/Services/Incidents/IncidentAttachments.php`
 - Create: `api/app/Services/Incidents/IncidentService.php`
-- Modify: `api/app/Services/Files/FileStorage.php` (dueños `Incident` e `IncidentComment`)
+- Create: `api/app/Services/Files/PendingUpload.php`
+- Modify: `api/app/Services/Files/FileStorage.php` (`put()`, `attach()`, `discard()`; dueños `Incident` e `IncidentComment`)
 - Create: `api/app/Rules/RichText.php`
 - Create: `api/app/Http/Requests/Incidents/IncidentRules.php`, `StoreIncidentRequest.php`, `UpdateIncidentRequest.php`, `MentionCandidatesRequest.php`
 - Create: `api/app/Http/Resources/IncidentResource.php`, `api/app/Http/Resources/IncidentListResource.php`
 - Create: `api/app/Http/Controllers/Incidents/IncidentController.php`, `api/app/Http/Controllers/Incidents/MentionCandidatesController.php`
 - Modify: `api/routes/api.php`
-- Test: `api/tests/Feature/Incidents/IncidentsApiTest.php`
+- Test: `api/tests/Feature/Incidents/IncidentsApiTest.php`, `api/tests/Feature/Files/PendingUploadsTest.php`
 
 **Interfaces:**
 - Consumes: tareas 2–4 (`Incident`, `IncidentHtml`, `IncidentStateMachine`, `IncidentAbilities`, `IncidentPolicy`, `IncidentAudience`, `IncidentMentions`), `TenantSequence::next()`, `FileStorage::store()`, `FileResource`, `TenantExists`, `VisibleTo`, `ListQuery`, `ApiResponse`, `assertTenantIsolation()`, `uploadWithContent()`, `pdfUpload()`.
 - Produces:
   - `IncidentCodes::next(): string` (`INC-{año}-{0000}`, clave `incidents.{año}`).
-  - `IncidentAttachments` (`MAX = 10`, `FULL`): `store(Incident|IncidentComment $owner, list<UploadedFile> $uploads, User $actor, list<File> &$stored): void`, `assertRoom(Incident $incident, int $adding): void`, `static discard(iterable<File> $files): void`, `static discardAfterCommit(Collection<int, File> $files): void`. La tarea 8 le añade `add()` y `delete()`.
-  - `IncidentService` (`CENTER_GONE`): `create(array{center_id: int, incident_date: string, title: string, description: string} $attributes, list<UploadedFile> $uploads, User $actor): Incident`, `update(Incident $incident, array{incident_date: string, title: string, description: string} $attributes, User $actor): Incident`, `delete(Incident $incident): void`.
+  - `App\Services\Files\PendingUpload(string $path, string $originalName, string $mime, int $size)`; `FileStorage::put(string $area, UploadedFile $upload): PendingUpload` (escribe en `tenants/{tenant_id}/{area}/{uuid}.{ext}` sin fila), `FileStorage::attach(Pharmacy|User|Center|Shipment|Incident|IncidentComment $owner, PendingUpload $pending, string $category, ?User $uploader): File`, `FileStorage::discard(iterable<PendingUpload> $pending): void`.
+  - `IncidentAttachments` (`MAX = 10`, `FULL`, `AREA = 'incidents'`): `upload(list<UploadedFile> $uploads): list<PendingUpload>` (antes de la transacción), `attach(Incident|IncidentComment $owner, list<PendingUpload> $pending, User $actor): void` (dentro), `discardPending(list<PendingUpload> $pending): void` (si falla), `assertRoom(Incident $incident, int $adding): void`, `static discard(iterable<File> $files): void`, `static discardAfterCommit(Collection<int, File> $files): void`. La tarea 8 le añade `owns()`, `add()` y `delete()`.
+  - `IncidentService` (`CENTER_GONE`): `create(array{center_id: int, incident_date: string, title: string, description: string} $attributes, list<UploadedFile> $uploads, User $actor): Incident` (centro revalidado con `sharedLock` dentro de la transacción), `update(Incident $incident, array{incident_date: string, title: string, description: string} $attributes, User $actor): Incident`, `delete(Incident $incident): void` (borra también los avisos de campana de la incidencia).
   - `RichText(string $requiredMessage)` (regla: vacío tras sanear → falla con ese mensaje).
   - `IncidentRules`: `MAX_HTML = 20000`, mensajes `DESCRIPTION_REQUIRED`, `BODY_REQUIRED`, `NOTES_REQUIRED`, `FUTURE_DATE`, `TOO_MANY`, `BAD_TYPE`; `html(string $requiredMessage): list<mixed>`, `incidentFields(): array<string, list<mixed>>`, `fieldValues(FormRequest $request): array{incident_date: string, title: string, description: string}`, `attachments(bool $required): array<string, list<mixed>>`, `messages(): array<string, string>`, `uploads(FormRequest $request): list<UploadedFile>`, `today(): string`.
   - `IncidentResource::detail(Incident $incident): IncidentResource` y `IncidentResource::person(?User $user): array{id: int, name: string}|null`.
@@ -2108,16 +2282,19 @@ use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\IncidentMention;
+use App\Models\Notification as BellNotification;
 use App\Models\Pharmacy;
 use App\Models\User;
 use App\Services\Files\FileStorage;
 use App\Services\Incidents\IncidentService;
+use App\Support\Notifications\BellData;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(fn () => $this->travelTo(Carbon::parse('2026-10-12 10:00:00', 'UTC')));
@@ -2190,7 +2367,8 @@ it('crea la incidencia con un adjunto y responde 201 con la ficha', function () 
         'updated_at' => '2026-10-12T10:00:00+00:00',
     ])
         ->and($file->fileable_type)->toBe(Incident::class)
-        ->and($file->path)->toStartWith("tenants/{$s['tenant']->id}/incidents/{$id}/")
+        // Subido antes de la transacción: la ruta no lleva el id de la incidencia.
+        ->and($file->path)->toMatch('#^tenants/'.$s['tenant']->id.'/incidents/[0-9a-f-]{36}\.pdf$#')
         ->and(Storage::disk('files')->exists($file->path))->toBeTrue();
 });
 
@@ -2278,6 +2456,18 @@ it('rechaza adjuntos malformados sin guardar la incidencia ni ningún fichero', 
         ->and(Storage::disk('files')->allFiles())->toBe([]);
 })->with('adjuntos malformados');
 
+it('attachments vacío en el alta cuenta como «sin adjuntos»', function () {
+    $s = incidentScenario();
+    Sanctum::actingAs($s['technician']);
+
+    $this->postJson('/api/incidents', incidentBody($s, ['attachments' => []]))
+        ->assertCreated()
+        ->assertJsonPath('data.attachments', []);
+
+    expect(DB::table('files')->count())->toBe(0)
+        ->and(Storage::disk('files')->allFiles())->toBe([]);
+});
+
 it('una mención no válida deshace el alta y borra los adjuntos ya escritos', function () {
     $s = incidentScenario();
     Sanctum::actingAs($s['technician']);
@@ -2362,7 +2552,7 @@ it('ignora parámetros de listado malformados', function () {
     [$s, $a, $b, $c] = incidentListScenario();
     Sanctum::actingAs($s['pharmacist']);
 
-    $this->getJson('/api/incidents?filter[from]=2026-13-45&filter[to]=ayer&filter[mine]=1&filter[status][]=open&sort=-description&search[]=x')
+    $this->getJson('/api/incidents?filter[from]=2026-13-45&filter[to]=ayer&filter[mine]=1&filter[status][]=open&filter[center_id]=abc&filter[pharmacy_id]=1x&sort=-description&search[]=x')
         ->assertOk()
         ->assertJsonPath('data.*.id', [$c->id, $b->id, $a->id]);
 });
@@ -2456,9 +2646,17 @@ function incidentWithFiles(array $s): array
     });
 }
 
-it('borra la incidencia definitivamente con comentarios, menciones y adjuntos (también del disco)', function () {
+it('borra la incidencia definitivamente con comentarios, menciones, adjuntos (también del disco) y sus avisos de campana', function () {
     $s = incidentScenario();
     [$incident, $incidentFile, $commentFile] = incidentWithFiles($s);
+    $bell = fn (string $type, int $subjectId): BellNotification => inTenant($s['tenant'], fn (): BellNotification => $s['pharmacist']->notifications()->create([
+        'id' => (string) Str::uuid(),
+        'type' => 'Tests\\IncidentBell',
+        'data' => BellData::make("{$type}.created", 'Aviso', 'INC-2026-0001 · Residencia Los Olivos', "/incidencias/{$subjectId}", null, ['type' => $type, 'id' => $subjectId]),
+    ]));
+    $bell('incident', $incident->id);
+    $otherIncident = $bell('incident', $incident->id + 1000);
+    $sameIdShipment = $bell('shipment', $incident->id);
 
     Sanctum::actingAs($s['pharmacist']);
     $this->deleteJson("/api/incidents/{$incident->id}")->assertForbidden();
@@ -2471,7 +2669,8 @@ it('borra la incidencia definitivamente con comentarios, menciones y adjuntos (t
         ->and(DB::table('incident_mentions')->count())->toBe(0)
         ->and(DB::table('files')->count())->toBe(0)
         ->and(Storage::disk('files')->exists($incidentFile->path))->toBeFalse()
-        ->and(Storage::disk('files')->exists($commentFile->path))->toBeFalse();
+        ->and(Storage::disk('files')->exists($commentFile->path))->toBeFalse()
+        ->and(DB::table('notifications')->orderBy('id')->pluck('id')->all())->toEqualCanonicalizing([$otherIncident->id, $sameIdShipment->id]);
 });
 
 it('si la transacción del borrado se deshace, los ficheros siguen en el disco', function () {
@@ -2532,7 +2731,7 @@ it('aísla las incidencias entre clientes', function () {
 Run: `./vendor/bin/pest tests/Feature/Incidents/IncidentsApiTest.php`
 Expected: FAIL (404 en `/api/incidents`: la ruta no existe).
 
-- [ ] **Step 3: Código, adjuntos y `FileStorage`**
+- [ ] **Step 3: Código, subida previa de ficheros y adjuntos**
 
 Crear `api/app/Support/Incidents/IncidentCodes.php`:
 
@@ -2560,6 +2759,135 @@ final class IncidentCodes
 }
 ```
 
+Crear `api/app/Services/Files/PendingUpload.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Files;
+
+/**
+ * Fichero ya escrito en el disco por FileStorage::put() y aún sin fila en `files` (la crea attach() dentro de la
+ * transacción de quien lo sube).
+ */
+final readonly class PendingUpload
+{
+    public function __construct(
+        public string $path,
+        public string $originalName,
+        public string $mime,
+        public int $size,
+    ) {}
+}
+```
+
+En `api/app/Services/Files/FileStorage.php`:
+
+1. Añadir `use App\Models\Incident;` y `use App\Models\IncidentComment;`.
+2. Cambiar la firma de `store()` a `public function store(Pharmacy|User|Center|Shipment|Incident|IncidentComment $owner, UploadedFile $upload, string $category, ?User $uploader): File` (las pruebas la usan para preparar adjuntos) y, dentro, sustituir la línea `$extension = array_search($mime, self::OFFICE_MIMES, true) ?: ($upload->guessExtension() ?? 'bin');` por `$extension = self::extensionFor($upload, $mime);`.
+3. Añadir tras `storeContents()`:
+
+```php
+    /**
+     * Sube un fichero ANTES de la transacción que creará su fila (hito 6B, §3.5). La ruta no depende del id del dueño,
+     * que aún puede no existir: tenants/{tenant_id}/{area}/{uuid}.{ext} (la extensión, por el contenido). La fila la crea
+     * attach() dentro de la transacción; si la transacción falla, quien llama borra el fichero con discard().
+     */
+    public function put(string $area, UploadedFile $upload): PendingUpload
+    {
+        $directory = sprintf('tenants/%d/%s', $this->context->id(), $area);
+        $mime = self::detectMime($upload);
+        $name = Str::uuid()->toString().'.'.self::extensionFor($upload, $mime);
+
+        $this->disk()->putFileAs($directory, $upload, $name);
+
+        return new PendingUpload($directory.'/'.$name, self::cleanName($upload->getClientOriginalName()), $mime, (int) $upload->getSize());
+    }
+
+    /**
+     * Fila de un fichero ya subido con put(), colgada de su dueño. Se llama dentro de la transacción.
+     */
+    public function attach(Pharmacy|User|Center|Shipment|Incident|IncidentComment $owner, PendingUpload $pending, string $category, ?User $uploader): File
+    {
+        return $owner->files()->create([
+            'category' => $category,
+            'disk' => self::DISK,
+            'path' => $pending->path,
+            'original_name' => $pending->originalName,
+            'mime' => $pending->mime,
+            'size' => $pending->size,
+            'uploaded_by' => $uploader?->id,
+        ]);
+    }
+
+    /**
+     * Borra del disco ficheros subidos con put() cuya fila no llegó a confirmarse.
+     *
+     * @param  iterable<PendingUpload>  $pending
+     */
+    public function discard(iterable $pending): void
+    {
+        foreach ($pending as $upload) {
+            $this->disk()->delete($upload->path);
+        }
+    }
+```
+
+4. Añadir junto a los otros métodos privados estáticos:
+
+```php
+    private static function extensionFor(UploadedFile $upload, string $mime): string
+    {
+        return array_search($mime, self::OFFICE_MIMES, true) ?: ($upload->guessExtension() ?? 'bin');
+    }
+```
+
+Crear `api/tests/Feature/Files/PendingUploadsTest.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+use App\Models\File;
+use App\Models\Incident;
+use App\Services\Files\FileStorage;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+it('put sube el fichero sin fila y con una ruta que no depende del dueño; attach crea la fila; discard lo borra', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
+    $storage = app(FileStorage::class);
+    $tenantId = $s['tenant']->id;
+
+    $pending = inTenant($s['tenant'], fn () => $storage->put('incidents', pdfUpload('parte.pdf')));
+
+    expect($pending->path)->toMatch("#^tenants/{$tenantId}/incidents/[0-9a-f-]{36}\\.pdf$#")
+        ->and($pending->originalName)->toBe('parte.pdf')
+        ->and($pending->mime)->toBe('application/pdf')
+        ->and(Storage::disk('files')->exists($pending->path))->toBeTrue()
+        ->and(DB::table('files')->count())->toBe(0);
+
+    $file = inTenant($s['tenant'], fn (): File => $storage->attach($incident, $pending, File::CATEGORY_ATTACHMENT, $s['technician']));
+
+    expect($file->path)->toBe($pending->path)
+        ->and($file->tenant_id)->toBe($tenantId)
+        ->and($file->fileable_type)->toBe(Incident::class)
+        ->and($file->fileable_id)->toBe($incident->id)
+        ->and($file->size)->toBe($pending->size)
+        ->and($file->uploaded_by)->toBe($s['technician']->id);
+
+    $orphan = inTenant($s['tenant'], fn () => $storage->put('incidents', pdfUpload('huérfano.pdf')));
+    $storage->discard([$orphan]);
+
+    expect(Storage::disk('files')->exists($orphan->path))->toBeFalse()
+        ->and(Storage::disk('files')->exists($file->path))->toBeTrue();
+});
+```
+
 Crear `api/app/Services/Incidents/IncidentAttachments.php`:
 
 ```php
@@ -2574,16 +2902,18 @@ use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\User;
 use App\Services\Files\FileStorage;
+use App\Services\Files\PendingUpload;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Adjuntos de incidencias y comentarios (hito 6B, §3.1 y §3.5): files de categoría attachment, hasta MAX por dueño.
- * Los ficheros se escriben dentro de la transacción de quien llama (la ruta lleva el id del dueño) y se borran si
- * falla; los ficheros de lo que se borra se quitan del disco solo después del commit.
+ * Los ficheros se suben ANTES de la transacción (upload), sus filas se crean dentro (attach) y, si la transacción falla,
+ * quien llama los borra (discardPending). Los ficheros de lo que se borra salen del disco después del commit.
  */
 final class IncidentAttachments
 {
@@ -2591,20 +2921,54 @@ final class IncidentAttachments
 
     public const FULL = 'Esta incidencia ya tiene el máximo de 10 adjuntos.';
 
+    /** Carpeta de tenants/{id}/ donde se suben los adjuntos de incidencias y de sus comentarios. */
+    public const AREA = 'incidents';
+
     public function __construct(private readonly FileStorage $files) {}
 
     /**
-     * Guarda cada adjunto y lo añade a $stored en cuanto existe, para que quien llama pueda borrar los ficheros ya
-     * escritos (discard) si después algo falla.
+     * Sube los ficheros al disco, fuera de cualquier transacción. Si falla uno, borra los ya subidos.
      *
      * @param  list<UploadedFile>  $uploads
-     * @param  list<File>  $stored
+     * @return list<PendingUpload>
      */
-    public function store(Incident|IncidentComment $owner, array $uploads, User $actor, array &$stored): void
+    public function upload(array $uploads): array
     {
-        foreach ($uploads as $upload) {
-            $stored[] = $this->files->store($owner, $upload, File::CATEGORY_ATTACHMENT, $actor);
+        $pending = [];
+
+        try {
+            foreach ($uploads as $upload) {
+                $pending[] = $this->files->put(self::AREA, $upload);
+            }
+        } catch (Throwable $e) {
+            $this->files->discard($pending);
+
+            throw $e;
         }
+
+        return $pending;
+    }
+
+    /**
+     * Dentro de la transacción: crea las filas de files de los ficheros ya subidos.
+     *
+     * @param  list<PendingUpload>  $pending
+     */
+    public function attach(Incident|IncidentComment $owner, array $pending, User $actor): void
+    {
+        foreach ($pending as $upload) {
+            $this->files->attach($owner, $upload, File::CATEGORY_ATTACHMENT, $actor);
+        }
+    }
+
+    /**
+     * Si la transacción falla: borra del disco los ficheros subidos con upload().
+     *
+     * @param  list<PendingUpload>  $pending
+     */
+    public function discardPending(array $pending): void
+    {
+        $this->files->discard($pending);
     }
 
     /**
@@ -2640,14 +3004,6 @@ final class IncidentAttachments
 }
 ```
 
-En `api/app/Services/Files/FileStorage.php`, añadir `use App\Models\Incident;` y `use App\Models\IncidentComment;` y cambiar la firma de `store()` a:
-
-```php
-    public function store(Pharmacy|User|Center|Shipment|Incident|IncidentComment $owner, UploadedFile $upload, string $category, ?User $uploader): File
-```
-
-(La ruta queda `tenants/{tenant_id}/incidents/{id}/…` o `tenants/{tenant_id}/incident_comments/{id}/…`, por `getTable()`.)
-
 - [ ] **Step 4: Servicio**
 
 Crear `api/app/Services/Incidents/IncidentService.php`:
@@ -2663,6 +3019,7 @@ use App\Models\Center;
 use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
+use App\Models\Notification;
 use App\Models\User;
 use App\Support\Incidents\IncidentCodes;
 use App\Support\Incidents\IncidentStateMachine;
@@ -2686,23 +3043,19 @@ final class IncidentService
     ) {}
 
     /**
-     * Fila → adjuntos → menciones. El código sale dentro de la transacción; si algo falla (una mención no válida), se
-     * deshace todo y se borran los ficheros ya escritos.
+     * Ficheros al disco → transacción (centro con bloqueo compartido → fila → filas de adjuntos → menciones). El código
+     * sale dentro de la transacción; si algo falla (una mención no válida), se deshace todo y se borran los ficheros.
      *
      * @param  array{center_id: int, incident_date: string, title: string, description: string}  $attributes
      * @param  list<UploadedFile>  $uploads
      */
     public function create(array $attributes, array $uploads, User $actor): Incident
     {
-        /** @var list<File> $stored */
-        $stored = [];
+        $pending = $this->attachments->upload($uploads);
 
         try {
-            return DB::transaction(function () use ($attributes, $uploads, $actor, &$stored): Incident {
-                // El FormRequest lo comprobó fuera de la transacción: un borrado del centro pudo ganar la carrera.
-                if (! Center::query()->whereKey($attributes['center_id'])->exists()) {
-                    throw ValidationException::withMessages(['center_id' => [self::CENTER_GONE]]);
-                }
+            return DB::transaction(function () use ($attributes, $pending, $actor): Incident {
+                $this->assertCenter($attributes['center_id'], $actor);
 
                 $incident = new Incident([
                     'incident_date' => $attributes['incident_date'],
@@ -2717,13 +3070,13 @@ final class IncidentService
                     'updated_by' => $actor->id,
                 ])->save();
 
-                $this->attachments->store($incident, $uploads, $actor, $stored);
+                $this->attachments->attach($incident, $pending, $actor);
                 $this->mentions->sync($incident, null, $attributes['description'], 'description');
 
                 return $incident->refresh();
             });
         } catch (Throwable $e) {
-            IncidentAttachments::discard($stored);
+            $this->attachments->discardPending($pending);
 
             throw $e;
         }
@@ -2747,7 +3100,7 @@ final class IncidentService
 
     /**
      * Borrado definitivo: comentarios y menciones caen en cascada; las filas de files de la incidencia y de sus
-     * comentarios se borran aquí y sus ficheros, después del commit.
+     * comentarios y sus avisos de campana se borran aquí, y los ficheros, después del commit.
      */
     public function delete(Incident $incident): void
     {
@@ -2763,10 +3116,30 @@ final class IncidentService
                         ->whereIn('fileable_id', $commentIds)))
                 ->get();
 
+            // Sin la incidencia, la campana llevaría a un 404.
+            Notification::query()
+                ->where('data->subject->type', 'incident')
+                ->where('data->subject->id', $locked->id)
+                ->delete();
+
             $locked->delete();
             File::query()->whereKey($files->modelKeys())->delete();
             IncidentAttachments::discardAfterCommit($files);
         });
+    }
+
+    /**
+     * Dentro de la transacción, con bloqueo compartido de la fila del centro: un borrado del centro (CenterService::delete,
+     * que actualiza esa fila) espera a que el alta confirme, sin serializar todas las altas del cliente con TenantLock.
+     * Si el centro ya no existe o ya no es visible para quien crea, 422 en center_id (como StoreIncidentRequest).
+     */
+    private function assertCenter(int $centerId, User $actor): void
+    {
+        $center = Center::query()->visibleTo($actor)->whereKey($centerId)->sharedLock()->first();
+
+        if ($center === null) {
+            throw ValidationException::withMessages(['center_id' => [self::CENTER_GONE]]);
+        }
     }
 }
 ```
@@ -3296,15 +3669,16 @@ class IncidentController extends Controller
             $query->where('status', $status);
         }
 
+        // Ids solo si son enteros; cualquier otro valor se ignora.
         $centerId = ListQuery::filter($request, 'center_id');
 
-        if ($centerId !== null) {
+        if ($centerId !== null && ctype_digit($centerId)) {
             $query->where('center_id', (int) $centerId);
         }
 
         $pharmacyId = ListQuery::filter($request, 'pharmacy_id');
 
-        if ($pharmacyId !== null) {
+        if ($pharmacyId !== null && ctype_digit($pharmacyId)) {
             $query->whereIn('center_id', DB::table('center_pharmacy')->where('pharmacy_id', (int) $pharmacyId)->select('center_id'));
         }
 
@@ -3430,12 +3804,12 @@ y, dentro del grupo `['auth:sanctum', 'tenant']`, justo después de la línea `R
 - [ ] **Step 8: Ejecutar las pruebas y comprobar que pasan**
 
 Run: `./vendor/bin/pest tests/Feature/Incidents tests/Feature/Security/RouteAuditTest.php tests/Feature/Files`
-Expected: PASS (las rutas nuevas cumplen la auditoría: grupo `tenant`, `can:` y orden de middleware).
+Expected: PASS (las rutas nuevas cumplen la auditoría: grupo `tenant`, `can:` y orden de middleware; `FileStorage::store()` sigue igual para farmacias, usuarios, centros y albaranes).
 
 - [ ] **Step 9: Commit**
 
 ```bash
-git add app/Support/Incidents/IncidentCodes.php app/Services/Incidents app/Services/Files/FileStorage.php app/Rules/RichText.php app/Http/Requests/Incidents app/Http/Resources/IncidentResource.php app/Http/Resources/IncidentListResource.php app/Http/Controllers/Incidents routes/api.php tests/Feature/Incidents/IncidentsApiTest.php
+git add app/Support/Incidents/IncidentCodes.php app/Services/Incidents app/Services/Files/FileStorage.php app/Services/Files/PendingUpload.php app/Rules/RichText.php app/Http/Requests/Incidents app/Http/Resources/IncidentResource.php app/Http/Resources/IncidentListResource.php app/Http/Controllers/Incidents routes/api.php tests/Feature/Incidents/IncidentsApiTest.php tests/Feature/Files/PendingUploadsTest.php
 git commit -m "$(cat <<'MSG'
 feat(api): listado, alta, ficha, edición y borrado de incidencias
 
@@ -3456,8 +3830,8 @@ MSG
 - Test: `api/tests/Feature/Incidents/IncidentTransitionsTest.php`
 
 **Interfaces:**
-- Consumes: `IncidentStateMachine::{target, ENTRY_TYPES}`, `IncidentRules::{html, messages, NOTES_REQUIRED}`, `IncidentHtml::sanitize`, `IncidentResource::detail`, `IncidentPolicy::{start, resolve, reopen}`.
-- Produces: `IncidentWorkflow::start(Incident $incident, User $actor): Incident`, `resolve(Incident $incident, User $actor, string $notes): Incident`, `reopen(Incident $incident, User $actor): Incident`; rutas `POST /incidents/{incident}/start|resolve|reopen` (200 con la ficha).
+- Consumes: `IncidentStateMachine::{target, ENTRY_TYPES}`, `IncidentRules::{html, messages, NOTES_REQUIRED}`, `IncidentHtml::{sanitizeNotes, isBlank}`, `IncidentResource::detail`, `IncidentPolicy::{start, resolve, reopen}`.
+- Produces: `IncidentWorkflow::start(Incident $incident, User $actor): Incident`, `resolve(Incident $incident, User $actor, string $notes): Incident` (`LogicException` si `$notes` está en blanco), `reopen(Incident $incident, User $actor): Incident`; rutas `POST /incidents/{incident}/start|resolve|reopen` (200 con la ficha).
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -3469,6 +3843,7 @@ Crear `api/tests/Feature/Incidents/IncidentTransitionsTest.php`:
 declare(strict_types=1);
 
 use App\Models\Incident;
+use App\Services\Incidents\IncidentWorkflow;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -3545,6 +3920,28 @@ it('resolver exige notas que no queden vacías tras sanear', function (?string $
         ->assertJsonPath('errors.resolution_notes.0', 'Escribe las notas de resolución.');
 })->with([null, '', '<p>&nbsp;</p>', '<script>alert(1)</script>']);
 
+it('las notas no admiten menciones: la marca queda como texto y no se guarda ninguna mención', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
+    Sanctum::actingAs($s['pharmacist']);
+    $mark = "<span data-type=\"mention\" data-id=\"{$s['owner']->id}\" data-label=\"Olga Pérez\">@Olga Pérez</span>";
+
+    $this->postJson("/api/incidents/{$incident->id}/resolve", ['resolution_notes' => "<p>Avisada {$mark}</p>"])
+        ->assertOk()
+        ->assertJsonPath('data.resolution_notes', '<p>Avisada &#64;Olga Pérez</p>');
+
+    expect(DB::table('incident_mentions')->count())->toBe(0);
+});
+
+it('IncidentWorkflow::resolve no acepta notas en blanco aunque se salte la validación', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
+
+    expect(fn () => inTenant($s['tenant'], fn () => app(IncidentWorkflow::class)->resolve($incident, $s['pharmacist'], '<p> </p>')))
+        ->toThrow(LogicException::class);
+    expect(DB::table('incidents')->where('id', $incident->id)->value('status'))->toBe(Incident::STATUS_OPEN);
+});
+
 it('quien la creó puede pasarla a en curso y resolverla, pero no reabrirla; otra técnica, nada', function () {
     $s = incidentScenario();
     $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
@@ -3595,8 +3992,10 @@ namespace App\Services\Incidents;
 
 use App\Models\Incident;
 use App\Models\User;
+use App\Support\Incidents\IncidentHtml;
 use App\Support\Incidents\IncidentStateMachine;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 /**
  * Cambios de estado de una incidencia (hito 6B, §3.3). Cada uno vuelve a leer la fila con lockForUpdate dentro de la
@@ -3610,10 +4009,16 @@ final class IncidentWorkflow
     }
 
     /**
-     * Rellena resolution_notes, resolved_at y resolved_by; la entrada `resolved` guarda también las notas.
+     * Rellena resolution_notes, resolved_at y resolved_by; la entrada `resolved` guarda también las notas. $notes llega
+     * ya saneado (IncidentHtml::sanitizeNotes); unas notas en blanco son un error de programación (la validación las
+     * rechaza antes con 422).
      */
     public function resolve(Incident $incident, User $actor, string $notes): Incident
     {
+        if (IncidentHtml::isBlank($notes)) {
+            throw new LogicException('Resolver una incidencia exige notas de resolución.');
+        }
+
         return $this->transition($incident, 'resolve', $actor, $notes);
     }
 
@@ -3697,9 +4102,12 @@ class ResolveIncidentRequest extends FormRequest
         return IncidentRules::messages();
     }
 
+    /**
+     * Las notas no admiten menciones: se sanean sin la marca de mención (queda como texto).
+     */
     public function notes(): string
     {
-        return IncidentHtml::sanitize((string) $this->validated('resolution_notes'));
+        return IncidentHtml::sanitizeNotes((string) $this->validated('resolution_notes'));
     }
 }
 ```
@@ -3790,8 +4198,8 @@ MSG
 - Test: `api/tests/Feature/Incidents/IncidentCommentsTest.php`
 
 **Interfaces:**
-- Consumes: `IncidentMentions::sync`, `IncidentAttachments::{store, discard, discardAfterCommit}`, `IncidentStateMachine::assertNotResolved`, `IncidentRules::{html, attachments, messages, uploads, BODY_REQUIRED}`, `IncidentPolicy::{comment, updateComment, deleteComment}`, `Incident::comments()`.
-- Produces: `IncidentComments::add(Incident $incident, string $body, list<UploadedFile> $uploads, User $actor): Incident`, `edit(Incident $incident, IncidentComment $comment, string $body, User $actor): Incident`, `delete(Incident $incident, IncidentComment $comment): void`; rutas `POST /incidents/{incident}/comments` (201 con la ficha), `PUT /incidents/{incident}/comments/{comment}` (200 con la ficha), `DELETE /incidents/{incident}/comments/{comment}` (204), con `scopeBindings()`.
+- Consumes: `IncidentMentions::sync`, `IncidentAttachments::{upload, attach, discardPending, discardAfterCommit}`, `IncidentAbilities::commentDenial`, `IncidentStateMachine::assertNotResolved`, `IncidentRules::{html, attachments, messages, uploads, BODY_REQUIRED}`, `IncidentPolicy::{comment, updateComment, deleteComment}`, `Incident::comments()`.
+- Produces: `IncidentComments::add(Incident $incident, string $body, list<UploadedFile> $uploads, User $actor): Incident`, `edit(Incident $incident, IncidentComment $comment, string $body, User $actor): Incident`, `delete(Incident $incident, IncidentComment $comment, User $actor): void` (editar y borrar revalidan visibilidad, autoría y ventana con las filas bloqueadas); rutas `POST /incidents/{incident}/comments` (201 con la ficha), `PUT /incidents/{incident}/comments/{comment}` (200 con la ficha), `DELETE /incidents/{incident}/comments/{comment}` (204), con `scopeBindings()`.
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -3802,12 +4210,15 @@ Crear `api/tests/Feature/Incidents/IncidentCommentsTest.php`:
 
 declare(strict_types=1);
 
+use App\Exceptions\ApiException;
 use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\IncidentMention;
 use App\Services\Files\FileStorage;
+use App\Services\Incidents\IncidentComments;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -3852,7 +4263,8 @@ it('comenta con un adjunto y responde 201 con la ficha y la entrada del contrato
     ])
         ->and($response->json('data.attachments'))->toBe([])
         ->and($file->fileable_type)->toBe(IncidentComment::class)
-        ->and($file->path)->toStartWith("tenants/{$s['tenant']->id}/incident_comments/{$entry['id']}/")
+        ->and($file->fileable_id)->toBe($entry['id'])
+        ->and($file->path)->toMatch('#^tenants/'.$s['tenant']->id.'/incidents/[0-9a-f-]{36}\.pdf$#')
         ->and(Storage::disk('files')->exists($file->path))->toBeTrue()
         ->and((string) DB::table('incident_comments')->value('body'))->not->toContain('Voy para allá');
 });
@@ -3967,6 +4379,41 @@ it('borra el comentario con sus menciones y adjuntos (el fichero, tras el commit
         ->and(Storage::disk('files')->exists($file->path))->toBeFalse();
 });
 
+it('si la transacción del borrado de un comentario se deshace, el comentario y su fichero siguen', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['pharmacist']);
+    $comment = makeIncidentComment($incident, $s['technician']);
+    $file = inTenant($s['tenant'], fn (): File => app(FileStorage::class)->store($comment, pdfUpload(), File::CATEGORY_ATTACHMENT, $s['technician']));
+
+    expect(fn () => inTenant($s['tenant'], fn () => DB::transaction(function () use ($incident, $comment, $s): void {
+        app(IncidentComments::class)->delete($incident, $comment, $s['technician']);
+
+        throw new RuntimeException('Fallo posterior al borrado');
+    })))->toThrow(RuntimeException::class);
+
+    expect(DB::table('incident_comments')->count())->toBe(1)
+        ->and(DB::table('files')->count())->toBe(1)
+        ->and(Storage::disk('files')->exists($file->path))->toBeTrue();
+});
+
+it('el servicio revalida con la fila bloqueada la ventana, la autoría y la visibilidad', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['pharmacist']);
+    $comment = makeIncidentComment($incident, $s['technician']);
+    $comments = app(IncidentComments::class);
+
+    $this->travelTo(Carbon::parse('2026-10-12 10:15:00', 'UTC'));
+
+    expect(fn () => inTenant($s['tenant'], fn () => $comments->edit($incident, $comment, '<p>Tarde</p>', $s['technician'])))
+        ->toThrow(ApiException::class, 'Solo puedes editar o borrar tu comentario durante los 15 minutos siguientes a publicarlo.')
+        ->and(fn () => inTenant($s['tenant'], fn () => $comments->delete($incident, $comment, $s['technician'])))
+        ->toThrow(ApiException::class)
+        ->and(fn () => inTenant($s['tenant'], fn () => $comments->delete($incident, $comment, $s['outsider'])))
+        ->toThrow(ModelNotFoundException::class);
+
+    expect(DB::table('incident_comments')->count())->toBe(1);
+});
+
 it('no se editan ni borran entradas de estado, comentarios de otra incidencia ni comentarios de una resuelta', function () {
     $s = incidentScenario();
     $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
@@ -4039,18 +4486,22 @@ declare(strict_types=1);
 
 namespace App\Services\Incidents;
 
+use App\Exceptions\ApiException;
 use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\User;
+use App\Support\Incidents\IncidentAbilities;
 use App\Support\Incidents\IncidentStateMachine;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
  * Comentarios de una incidencia (hito 6B, §4.1). Cada acción bloquea la incidencia (lockForUpdate) y exige que no esté
- * resuelta; quién puede editar o borrar (autor en 15 minutos o incidents.update) lo decide IncidentPolicy.
+ * resuelta. Editar y borrar revalidan con las filas bloqueadas lo que la Policy comprobó antes (visibilidad, autoría y
+ * ventana de 15 minutos): pudo cambiar mientras se esperaba el bloqueo.
  */
 final class IncidentComments
 {
@@ -4060,18 +4511,19 @@ final class IncidentComments
     ) {}
 
     /**
-     * Entrada → adjuntos → menciones. Si algo falla, se deshace todo y se borran los ficheros ya escritos.
+     * Ficheros al disco → transacción (entrada → filas de adjuntos → menciones). Si algo falla, se deshace todo y se
+     * borran los ficheros subidos.
      *
      * @param  list<UploadedFile>  $uploads
      */
     public function add(Incident $incident, string $body, array $uploads, User $actor): Incident
     {
-        /** @var list<File> $stored */
-        $stored = [];
+        $pending = $this->attachments->upload($uploads);
 
         try {
-            return DB::transaction(function () use ($incident, $body, $uploads, $actor, &$stored): Incident {
-                $locked = $this->lockUnresolved($incident);
+            return DB::transaction(function () use ($incident, $body, $pending, $actor): Incident {
+                $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+                IncidentStateMachine::assertNotResolved($locked->status);
 
                 $comment = $locked->timeline()->create([
                     'user_id' => $actor->id,
@@ -4079,13 +4531,13 @@ final class IncidentComments
                     'body' => $body,
                 ]);
 
-                $this->attachments->store($comment, $uploads, $actor, $stored);
+                $this->attachments->attach($comment, $pending, $actor);
                 $this->mentions->sync($locked, $comment, $body, 'body');
 
                 return $locked;
             });
         } catch (Throwable $e) {
-            IncidentAttachments::discard($stored);
+            $this->attachments->discardPending($pending);
 
             throw $e;
         }
@@ -4093,9 +4545,8 @@ final class IncidentComments
 
     public function edit(Incident $incident, IncidentComment $comment, string $body, User $actor): Incident
     {
-        return DB::transaction(function () use ($incident, $comment, $body): Incident {
-            $locked = $this->lockUnresolved($incident);
-            $row = $locked->comments()->whereKey($comment->id)->lockForUpdate()->firstOrFail();
+        return DB::transaction(function () use ($incident, $comment, $body, $actor): Incident {
+            [$locked, $row] = $this->lockComment($incident, $comment, $actor);
 
             $row->forceFill(['body' => $body, 'edited_at' => now()])->save();
             $this->mentions->sync($locked, $row, $body, 'body');
@@ -4107,11 +4558,10 @@ final class IncidentComments
     /**
      * Las menciones del comentario caen en cascada; sus adjuntos se borran aquí y sus ficheros, después del commit.
      */
-    public function delete(Incident $incident, IncidentComment $comment): void
+    public function delete(Incident $incident, IncidentComment $comment, User $actor): void
     {
-        DB::transaction(function () use ($incident, $comment): void {
-            $locked = $this->lockUnresolved($incident);
-            $row = $locked->comments()->whereKey($comment->id)->lockForUpdate()->firstOrFail();
+        DB::transaction(function () use ($incident, $comment, $actor): void {
+            [, $row] = $this->lockComment($incident, $comment, $actor);
             $files = $row->files()->get();
 
             $row->delete();
@@ -4120,17 +4570,33 @@ final class IncidentComments
         });
     }
 
-    private function lockUnresolved(Incident $incident): Incident
+    /**
+     * Incidencia y comentario bloqueados y revalidados: visible para $actor (si no, 404), $actor puede todavía editar o
+     * borrar el comentario (si no, 403 con el motivo de IncidentAbilities) y la incidencia sin resolver (si no, 422).
+     *
+     * @return array{0: Incident, 1: IncidentComment}
+     */
+    private function lockComment(Incident $incident, IncidentComment $comment, User $actor): array
     {
         $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+
+        if (! $locked->isVisibleTo($actor)) {
+            throw (new ModelNotFoundException)->setModel(Incident::class, [$incident->id]);
+        }
+
+        $row = $locked->comments()->whereKey($comment->id)->lockForUpdate()->firstOrFail();
+        $denial = IncidentAbilities::commentDenial($actor, $row);
+
+        if ($denial !== null) {
+            throw ApiException::forbidden($denial);
+        }
+
         IncidentStateMachine::assertNotResolved($locked->status);
 
-        return $locked;
+        return [$locked, $row];
     }
 }
 ```
-
-(`$actor` en `edit()` lo usa la tarea 9 para el aviso de las menciones nuevas; hasta entonces no se captura en el cierre.)
 
 - [ ] **Step 4: FormRequests, controlador y rutas**
 
@@ -4276,9 +4742,9 @@ class IncidentCommentController extends Controller
         return IncidentResource::detail($this->comments->edit($incident, $comment, $request->body(), $this->actor($request)));
     }
 
-    public function destroy(Incident $incident, IncidentComment $comment): Response
+    public function destroy(Request $request, Incident $incident, IncidentComment $comment): Response
     {
-        $this->comments->delete($incident, $comment);
+        $this->comments->delete($incident, $comment, $this->actor($request));
 
         return response()->noContent();
     }
@@ -4335,8 +4801,8 @@ MSG
 - Test: `api/tests/Feature/Incidents/IncidentAttachmentsTest.php`
 
 **Interfaces:**
-- Consumes: `IncidentAttachments::{store, assertRoom, discard, discardAfterCommit, MAX, FULL}`, `IncidentPolicy::{view, update, addAttachments, updateComment}`, `IncidentRules::{attachments, messages, uploads}`, `FileStorage::temporaryUrl()`.
-- Produces: `IncidentAttachments::add(Incident $incident, list<UploadedFile> $uploads, User $actor): Incident` y `IncidentAttachments::delete(File $file): void`; ruta `POST /incidents/{incident}/attachments` (200 con la ficha); `GET /files/{id}/url` y `DELETE /files/{id}` funcionan con adjuntos de incidencias y comentarios.
+- Consumes: `IncidentAttachments::{upload, attach, discardPending, assertRoom, discardAfterCommit, MAX, FULL}`, `IncidentAbilities::{mayEdit, commentDenial}`, `IncidentPolicy::{view, update, addAttachments, updateComment}`, `IncidentRules::{attachments, messages, uploads}`, `FileStorage::temporaryUrl()`.
+- Produces: `IncidentAttachments::owns(File $file): bool` (por `fileable_type`), `IncidentAttachments::add(Incident $incident, list<UploadedFile> $uploads, User $actor): Incident` y `IncidentAttachments::delete(File $file, User $actor): void` (revalida visibilidad, reglas y estado con la incidencia bloqueada); ruta `POST /incidents/{incident}/attachments` (200 con la ficha); `GET /files/{id}/url` y `DELETE /files/{id}` funcionan con adjuntos de incidencias y comentarios.
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -4347,12 +4813,14 @@ Crear `api/tests/Feature/Incidents/IncidentAttachmentsTest.php`:
 
 declare(strict_types=1);
 
+use App\Exceptions\ApiException;
 use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Services\Files\FileStorage;
 use App\Services\Incidents\IncidentAttachments;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -4493,14 +4961,32 @@ it('si la transacción del borrado de un adjunto se deshace, el fichero sigue en
     $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
     $file = storeIncidentFile($s, $incident);
 
-    expect(fn () => inTenant($s['tenant'], fn () => DB::transaction(function () use ($file): void {
-        app(IncidentAttachments::class)->delete($file);
+    expect(fn () => inTenant($s['tenant'], fn () => DB::transaction(function () use ($file, $s): void {
+        app(IncidentAttachments::class)->delete($file, $s['technician']);
 
         throw new RuntimeException('Fallo posterior');
     })))->toThrow(RuntimeException::class);
 
     expect(DB::table('files')->count())->toBe(1)
         ->and(Storage::disk('files')->exists($file->path))->toBeTrue();
+});
+
+it('el borrado de un adjunto revalida con la incidencia bloqueada la ventana del comentario y la visibilidad', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['pharmacist']);
+    $comment = makeIncidentComment($incident, $s['technician']);
+    $file = storeIncidentFile($s, $comment);
+    $attachments = app(IncidentAttachments::class);
+
+    $this->travelTo(Carbon::parse('2026-10-12 10:15:00', 'UTC'));
+
+    expect(fn () => inTenant($s['tenant'], fn () => $attachments->delete($file, $s['technician'])))
+        ->toThrow(ApiException::class, 'Solo puedes editar o borrar tu comentario durante los 15 minutos siguientes a publicarlo.')
+        ->and(fn () => inTenant($s['tenant'], fn () => $attachments->delete($file, $s['outsider'])))
+        ->toThrow(ModelNotFoundException::class);
+
+    expect(DB::table('files')->count())->toBe(1)
+        ->and(IncidentAttachments::owns($file))->toBeTrue();
 });
 
 it('aísla los adjuntos entre clientes', function () {
@@ -4525,49 +5011,85 @@ Expected: FAIL (la ruta de adjuntos no existe y `FilePolicy` responde 404 para d
 
 - [ ] **Step 3: Servicio**
 
-En `api/app/Services/Incidents/IncidentAttachments.php`, añadir `use App\Support\Incidents\IncidentStateMachine;` y `use Throwable;`, y estos dos métodos tras `assertRoom()`:
+En `api/app/Services/Incidents/IncidentAttachments.php`, añadir los `use`:
+
+```php
+use App\Exceptions\ApiException;
+use App\Support\Incidents\IncidentAbilities;
+use App\Support\Incidents\IncidentStateMachine;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use LogicException;
+```
+
+y estos tres métodos tras `assertRoom()`:
 
 ```php
     /**
-     * POST /incidents/{id}/attachments: incidencia bloqueada y sin resolver, sin pasar de MAX. Si algo falla después de
-     * escribir ficheros, se borran.
+     * El archivo es un adjunto de incidencia o de comentario. Decide por fileable_type, sin cargar el dueño.
+     */
+    public static function owns(File $file): bool
+    {
+        return in_array($file->fileable_type, [(new Incident)->getMorphClass(), (new IncidentComment)->getMorphClass()], true);
+    }
+
+    /**
+     * POST /incidents/{id}/attachments: ficheros al disco → transacción (incidencia bloqueada y sin resolver, sin pasar
+     * de MAX → filas). Si algo falla, se borran los ficheros subidos.
      *
      * @param  list<UploadedFile>  $uploads
      */
     public function add(Incident $incident, array $uploads, User $actor): Incident
     {
-        /** @var list<File> $stored */
-        $stored = [];
+        $pending = $this->upload($uploads);
 
         try {
-            return DB::transaction(function () use ($incident, $uploads, $actor, &$stored): Incident {
+            return DB::transaction(function () use ($incident, $pending, $actor): Incident {
                 $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
                 IncidentStateMachine::assertNotResolved($locked->status);
-                $this->assertRoom($locked, count($uploads));
+                $this->assertRoom($locked, count($pending));
 
-                $this->store($locked, $uploads, $actor, $stored);
+                $this->attach($locked, $pending, $actor);
                 $locked->forceFill(['updated_by' => $actor->id])->save();
 
                 return $locked;
             });
         } catch (Throwable $e) {
-            self::discard($stored);
+            $this->discardPending($pending);
 
             throw $e;
         }
     }
 
     /**
-     * DELETE /files/{id} de un adjunto de incidencia o de comentario (FilePolicy ya autorizó). La incidencia se bloquea
-     * y debe seguir sin resolver; el fichero sale del disco después del commit.
+     * DELETE /files/{id} de un adjunto de incidencia o de comentario. FilePolicy autorizó antes; aquí, con la incidencia
+     * bloqueada, se revalida: visible para $actor (404), regla de editar la incidencia o el comentario del que cuelga
+     * (403 con el motivo) y sin resolver (422). El fichero sale del disco después del commit.
      */
-    public function delete(File $file): void
+    public function delete(File $file, User $actor): void
     {
-        DB::transaction(function () use ($file): void {
-            $owner = $file->fileable;
-            $incidentId = $owner instanceof IncidentComment ? $owner->incident_id : $file->fileable_id;
+        DB::transaction(function () use ($file, $actor): void {
+            $comment = match ($file->fileable_type) {
+                (new IncidentComment)->getMorphClass() => IncidentComment::query()->findOrFail($file->fileable_id),
+                (new Incident)->getMorphClass() => null,
+                default => throw new LogicException('El archivo no es un adjunto de incidencia.'),
+            };
 
-            $locked = Incident::query()->whereKey($incidentId)->lockForUpdate()->firstOrFail();
+            $locked = Incident::query()->whereKey($comment?->incident_id ?? $file->fileable_id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->isVisibleTo($actor)) {
+                throw (new ModelNotFoundException)->setModel(Incident::class, [$locked->id]);
+            }
+
+            if ($comment === null && ! IncidentAbilities::mayEdit($actor, $locked)) {
+                throw ApiException::forbidden();
+            }
+
+            $denial = $comment === null ? null : IncidentAbilities::commentDenial($actor, $comment);
+
+            if ($denial !== null) {
+                throw ApiException::forbidden($denial);
+            }
+
             IncidentStateMachine::assertNotResolved($locked->status);
 
             File::query()->whereKey($file->id)->delete();
@@ -4719,15 +5241,15 @@ En `api/app/Http/Controllers/Files/FileController.php`, sustituir `destroy()` po
 
 ```php
     /**
-     * Los adjuntos de incidencias se borran con la incidencia bloqueada y sin resolver (IncidentAttachments); el resto,
-     * directamente.
+     * Los adjuntos de incidencias se borran con la incidencia bloqueada y las reglas revalidadas (IncidentAttachments);
+     * el resto, directamente.
      */
-    public function destroy(File $file, IncidentAttachments $attachments): Response
+    public function destroy(Request $request, File $file, IncidentAttachments $attachments): Response
     {
-        $owner = $file->fileable;
-
-        if ($owner instanceof Incident || $owner instanceof IncidentComment) {
-            $attachments->delete($file);
+        if (IncidentAttachments::owns($file)) {
+            $actor = $request->user();
+            assert($actor instanceof User);
+            $attachments->delete($file, $actor);
         } else {
             $this->storage->delete($file);
         }
@@ -4739,9 +5261,9 @@ En `api/app/Http/Controllers/Files/FileController.php`, sustituir `destroy()` po
 y añadir los `use`:
 
 ```php
-use App\Models\Incident;
-use App\Models\IncidentComment;
+use App\Models\User;
 use App\Services\Incidents\IncidentAttachments;
+use Illuminate\Http\Request;
 ```
 
 - [ ] **Step 6: Ejecutar las pruebas y comprobar que pasan**
@@ -4802,6 +5324,7 @@ use App\Notifications\Incidents\IncidentNotification;
 use App\Notifications\Incidents\IncidentReopenedNotification;
 use App\Notifications\Incidents\IncidentResolvedNotification;
 use App\Notifications\Incidents\IncidentStartedNotification;
+use App\Services\Incidents\IncidentNotifier;
 use App\Services\Incidents\IncidentWorkflow;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -4994,22 +5517,50 @@ it('reabrir avisa a los participantes y a quienes pueden resolverla, sin repetir
     Notification::assertCount(3);
 });
 
-it('no avisa a quien está inactivo, borrado, ya no ve la incidencia o perdió incidents.view', function (string $case) {
+// En el alta el destinatario es Luis (puede resolverla); en el resto, Ana (quien la creó y única participante).
+it('no avisa a quien está inactivo, borrado, ya no ve la incidencia o perdió incidents.view', function (string $kind, string $case) {
     $s = incidentScenario();
     $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
+    $target = $kind === 'created' ? $s['pharmacist'] : $s['technician'];
     inTenant($s['tenant'], fn () => match ($case) {
-        'inactiva' => $s['technician']->forceFill(['active' => false])->save(),
-        'borrada' => $s['technician']->delete(),
-        'sin el centro' => $s['technician']->centers()->detach(),
-        'sin incidents.view' => $s['technician']->syncRoles([BaseRole::DRIVER]),
+        'inactiva' => $target->forceFill(['active' => false])->save(),
+        'borrada' => $target->delete(),
+        'sin el centro' => $kind === 'created' ? $target->pharmacies()->detach() : $target->centers()->detach(),
+        'sin incidents.view' => $target->syncRoles([BaseRole::DRIVER]),
     });
     Notification::fake();
-    Sanctum::actingAs($s['pharmacist']);
 
-    $this->postJson("/api/incidents/{$incident->id}/start")->assertOk();
+    if ($kind === 'created') {
+        Sanctum::actingAs($s['technician']);
+        $this->postJson('/api/incidents', noticeIncidentBody($s))->assertCreated();
+    } else {
+        Sanctum::actingAs($s['pharmacist']);
+        match ($kind) {
+            'commented' => $this->postJson("/api/incidents/{$incident->id}/comments", ['body' => '<p>Hola</p>'])->assertCreated(),
+            'started' => $this->postJson("/api/incidents/{$incident->id}/start")->assertOk(),
+            'resolved' => $this->postJson("/api/incidents/{$incident->id}/resolve", ['resolution_notes' => '<p>Hecho</p>'])->assertOk(),
+        };
+    }
+
+    Notification::assertNothingSentTo($target);
+})->with(['created', 'commented', 'started', 'resolved'])->with(['inactiva', 'borrada', 'sin el centro', 'sin incidents.view']);
+
+it('con el centro borrado no sale ningún aviso de sus incidencias', function () {
+    $s = incidentScenario();
+    $marta = noticeColleague($s);
+    $incident = makeIncident($s['tenant'], $s['center'], $s['technician']);
+    makeIncidentComment($incident, $marta);
+    inTenant($s['tenant'], fn () => $s['center']->delete());
+    Notification::fake();
+
+    inTenant($s['tenant'], function () use ($incident, $s): void {
+        foreach ([IncidentNotifier::RESOLVED, IncidentNotifier::REOPENED, IncidentNotifier::COMMENTED] as $kind) {
+            app(IncidentNotifier::class)->notify($incident, $kind, $s['owner'], [$s['pharmacist']->id]);
+        }
+    });
 
     Notification::assertNothingSent();
-})->with(['inactiva', 'borrada', 'sin el centro', 'sin incidents.view']);
+});
 
 it('con «Incidencias» desactivado los avisos con email solo van a la campana', function () {
     Notification::fake();
@@ -5824,13 +6375,15 @@ final class IncidentNotifier
      */
     private function recipientIds(Incident $incident, string $kind): array
     {
-        return match ($kind) {
+        $ids = match ($kind) {
             self::CREATED => $this->audience->resolvers($incident)->modelKeys(),
             self::COMMENTED, self::RESOLVED => $this->participants($incident),
             self::STARTED => [$incident->created_by],
             self::REOPENED => [...$this->participants($incident), ...$this->audience->resolvers($incident)->modelKeys()],
             default => [],
         };
+
+        return array_values(array_map(intval(...), $ids));
     }
 
     /**
@@ -5935,7 +6488,7 @@ En `api/app/Services/Incidents/IncidentComments.php`:
                 $this->notifier->notify($locked, IncidentNotifier::COMMENTED, $actor, $mentioned);
 ```
 
-- en `edit()`, cambiar `use ($incident, $comment, $body)` por `use ($incident, $comment, $body, $actor)` y sustituir `$this->mentions->sync($locked, $row, $body, 'body');` por:
+- en `edit()`, sustituir `$this->mentions->sync($locked, $row, $body, 'body');` por:
 
 ```php
             $mentioned = $this->mentions->sync($locked, $row, $body, 'body');
@@ -6092,10 +6645,11 @@ MSG
 
 **Files:**
 - Modify: `CLAUDE.md` (raíz del repositorio)
+- Modify: `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`
 
 **Interfaces:**
 - Consumes: todo lo anterior.
-- Produces: reglas documentadas del módulo de incidencias para 6B-2 y siguientes.
+- Produces: reglas documentadas del módulo de incidencias para 6B-2 y siguientes; pendiente de seguridad para el hito 7.
 
 - [ ] **Step 1: Actualizar `CLAUDE.md`**
 
@@ -6108,43 +6662,51 @@ En «Reglas de arquitectura (no negociables)», en la línea de helpers de prueb
 Añadir al final de «Reglas de arquitectura (no negociables)»:
 
 ```markdown
-- **Incidencias (hito 6B):** especificación `docs/superpowers/specs/2026-10-12-gesfar-hito6b-incidencias-design.md`. Tablas `incidents`, `incident_comments` (línea de tiempo: `comment`, `status_changed`, `resolved`, `reopened`) e `incident_mentions`; adjuntos en `files` (categoría `attachment`, dueño `Incident` o `IncidentComment`, hasta 10 por dueño). `description`, `resolution_notes` y `body` llevan el cast `encrypted` (columnas `mediumText`) y se guardan ya saneados con `IncidentHtml::sanitize()` (`symfony/html-sanitizer`; lista blanca p, br, strong, em, ul, ol, li, a http(s)/mailto con `target`/`rel` forzados y `span` de mención; lo demás se elimina con su contenido). El título va en claro y la búsqueda es por código y título. El HTML se valida con `IncidentRules::html()` (regla `RichText`: vacío tras sanear = vacío). Código `INC-{año}-{0000}` con `IncidentCodes::next()` dentro de la transacción del alta.
-- Reglas de incidencias en un solo sitio: `Incident::visibleTo`/`isVisibleTo` (centros de `Center::visibleTo` y `incidents.view`; un centro borrado oculta sus incidencias), `IncidentStateMachine` (transiciones y `assertNotResolved`), `IncidentAbilities` (quién puede qué y la ventana de 15 minutos de los comentarios; la usan `IncidentPolicy`, la ficha y `FilePolicy`), `IncidentAudience` (mencionables, candidatos, quién resuelve, quién puede recibir un aviso) e `IncidentMentions::sync` (única fuente: las marcas `span[data-type=mention][data-id]` del HTML saneado; solo se validan y avisan las nuevas; 422 «No puedes mencionar a este usuario»). La Policy solo mira permisos y autoría (404/403); el estado lo revalidan los servicios con `lockForUpdate` (422 `INVALID_TRANSITION`). Los comentarios se enlazan con `scopeBindings()` sobre `Incident::comments()` (solo `type = comment`).
-- Adjuntos de incidencias: los ficheros se escriben dentro de la transacción y se borran (`IncidentAttachments::discard`) si falla; los de lo que se borra salen del disco con `IncidentAttachments::discardAfterCommit` (`DB::afterCommit`). `DELETE /files/{id}` de un adjunto de incidencia o comentario pasa por `IncidentAttachments::delete` (incidencia bloqueada y sin resolver).
+- **Incidencias (hito 6B):** especificación `docs/superpowers/specs/2026-10-12-gesfar-hito6b-incidencias-design.md`. Tablas `incidents`, `incident_comments` (línea de tiempo: `comment`, `status_changed`, `resolved`, `reopened`) e `incident_mentions`; adjuntos en `files` (categoría `attachment`, dueño `Incident` o `IncidentComment`, hasta 10 por dueño). `description`, `resolution_notes` y `body` llevan el cast `encrypted` (columnas `mediumText`) y se guardan ya saneados con `IncidentHtml::sanitize()` (`symfony/html-sanitizer`; lista blanca p, br, strong, em, ul, ol, li, a http(s)/mailto con `target`/`rel` forzados y `span` de mención; los elementos de `IncidentHtml::BLOCKED` y los `span` que no son mención se quitan conservando su texto; script, style, iframe y el resto, con su contenido). Las notas de resolución usan `IncidentHtml::sanitizeNotes()` (sin menciones). El título va en claro y la búsqueda es por código y título. El HTML se valida con `IncidentRules::html()` (regla `RichText`: vacío tras sanear = vacío). Código `INC-{año}-{0000}` con `IncidentCodes::next()` dentro de la transacción del alta.
+- Reglas de incidencias en un solo sitio: `Incident::visibleTo`/`isVisibleTo` (centros de `Center::visibleTo` y `incidents.view`; un centro borrado oculta sus incidencias), `IncidentStateMachine` (transiciones y `assertNotResolved`), `IncidentAbilities` (quién puede qué y la ventana de 15 minutos de los comentarios; la usan `IncidentPolicy`, la ficha y `FilePolicy`), `IncidentAudience` (mencionables, candidatos, quién resuelve, quién puede recibir un aviso) e `IncidentMentions::sync` (única fuente: las marcas `span[data-type=mention][data-id]` del HTML saneado; solo se validan y avisan las nuevas; 422 «No puedes mencionar a este usuario»). `IncidentPolicy::create` exige `incidents.create` e `incidents.view`. La Policy solo mira permisos y autoría (404/403); los servicios, con la fila bloqueada (`lockForUpdate`), revalidan el estado (422 `INVALID_TRANSITION`) y, al editar o borrar comentarios y borrar adjuntos, también visibilidad, autoría y ventana (404/403). El alta revalida el centro con `Center::query()->visibleTo($actor)->sharedLock()`. Los comentarios se enlazan con `scopeBindings()` sobre `Incident::comments()` (solo `type = comment`).
+- Adjuntos de incidencias: se suben ANTES de la transacción con `FileStorage::put()` (ruta `tenants/{id}/incidents/{uuid}.{ext}`, sin depender del dueño; `IncidentAttachments::upload`), sus filas se crean dentro con `FileStorage::attach()` y, si la transacción falla, se borran con `discardPending`. Los ficheros de lo que se borra salen del disco con `IncidentAttachments::discardAfterCommit` (`DB::afterCommit`). `DELETE /files/{id}` de un adjunto (`IncidentAttachments::owns`, por `fileable_type`) pasa por `IncidentAttachments::delete($file, $actor)`. Borrar una incidencia borra también sus avisos de campana (`data.subject`).
 - Los avisos de incidencias solo salen por `IncidentNotifier::notify($incidencia, IncidentNotifier::X, $autor, $mencionesNuevas)`, dentro de la transacción de cada acción: un aviso por persona y acción (los mencionados nuevos reciben solo `incident.mentioned`), nunca al autor, a inactivos o borrados ni a quien no ve la incidencia, y con textos de solo código, centro y autor. Grupo de email `incidents` en `NotificationPreferences` (`null` en `GET /me/notification-preferences` sin `incidents.view`). `IncidentsPurger` va justo después de `ShipmentsPurger` en `gesfar.purgers`.
 ```
 
-- [ ] **Step 2: Formato**
+- [ ] **Step 2: Pendiente para el hito 7**
+
+En `docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md`, sección «Hito 7 (despliegue; antes llamado hito 6)» → «### Seguridad de los datos», añadir al final de la lista:
+
+```markdown
+- Los adjuntos de incidencias pueden contener datos de salud: cifrado del bucket en reposo (SSE) y nombres de archivo; la exportación por cliente debe incluir las incidencias descifradas.
+```
+
+- [ ] **Step 3: Formato**
 
 Run: `composer format`
 Expected: Pint corrige el estilo de los archivos nuevos o modificados (si cambia algo, revisar el diff).
 
-- [ ] **Step 3: Lint**
+- [ ] **Step 4: Lint**
 
 Run: `composer lint`
 Expected: PASS sin archivos pendientes.
 
-- [ ] **Step 4: Análisis estático**
+- [ ] **Step 5: Análisis estático**
 
 Run: `composer analyse`
-Expected: `[OK] No errors`. Si Larastan marca el parámetro por referencia `array &$stored` de `IncidentAttachments::store()` (`list<File>` que pasa a `non-empty-list<File>`), añadir `@param-out list<File> $stored` al docblock; si marca `$user->active` en `IncidentAudience`, usar `(bool) $user->active`. No se añaden entradas a `phpstan.neon`.
+Expected: `[OK] No errors`. Si marca `$user->active` en `IncidentAudience`, usar `(bool) $user->active`; si marca el `match` con brazos no constantes de `IncidentAttachments::delete()`, sustituirlo por un `if`/`elseif` sobre `$file->fileable_type` con el mismo `LogicException` final. No se añaden entradas a `phpstan.neon`.
 
-- [ ] **Step 5: Suite completa**
+- [ ] **Step 6: Suite completa**
 
 Run: `composer test`
 Expected: PASS (toda la suite, contra `gesfar_test`). No ejecutar `migrate`, `migrate:fresh`, `migrate:refresh`, `migrate:reset` ni `db:wipe` contra `gesfar`.
 
-- [ ] **Step 6: Auditoría de dependencias**
+- [ ] **Step 7: Auditoría de dependencias**
 
 Run: `composer audit`
 Expected: `No security vulnerability advisories found.` (incluida `symfony/html-sanitizer`).
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add ../CLAUDE.md
+git add ../CLAUDE.md ../docs/superpowers/backlog/2026-10-06-pendientes-tras-hito1.md
 git commit -m "$(cat <<'MSG'
-docs: reglas de incidencias del hito 6B en CLAUDE.md
+docs: reglas de incidencias del hito 6B en CLAUDE.md y pendiente del hito 7
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 MSG
@@ -6167,7 +6729,7 @@ Si `composer format` cambió archivos de tareas anteriores, añadirlos antes en 
 | Cifrado: la columna no contiene el texto en claro | Tarea 2 (las tres columnas) y tareas 5 y 7 (por HTTP) |
 | Menciones: válidas, no válidas (422), sincronización al editar y solo avisan las nuevas | Tarea 4 (`sync`), tareas 5 y 7 (422 por HTTP con rollback), tarea 9 (avisos) |
 | Avisos: cada `kind`, no al autor, inactivos ni a quien no ve; un aviso por persona; preferencia `incidents` | Tarea 9 |
-| Si la transacción se deshace, no hay aviso ni archivo | Tarea 5 (alta con mención no válida, borrado deshecho), 7 (comentario), 8 (borrado de adjunto deshecho), 9 (aviso con canales reales) |
+| Si la transacción se deshace, no hay aviso ni archivo | Tarea 5 (alta con mención no válida, borrado deshecho), 7 (comentario con mención no válida, borrado de comentario deshecho), 8 (borrado de adjunto deshecho), 9 (aviso con canales reales) |
 | Adjuntos: límite de 10, tipo por contenido, borrado del disco tras el commit | Tareas 5, 7 y 8 |
 | Candidatos a mención | Tarea 4 (servicio) y tarea 5 (endpoint) |
 | Purga, `RouteAuditTest`, `afterCommit` en `BillingNotification` | Tarea 10, tareas 5–8 (`RouteAuditTest` en cada ejecución), tarea 1 |
@@ -6176,5 +6738,5 @@ Si `composer format` cambió archivos de tareas anteriores, añadirlos antes en 
 
 1. **Cobertura de la especificación:** §2 (decisiones) → tareas 2, 4, 5, 8, 9. §3.1 (tablas, adjuntos) → tarea 2 y 5/8. §3.2 (visibilidad) → tarea 3. §3.3 (estados) → tareas 3 y 6. §3.4 (quién puede qué) → tareas 3, 5–8. §3.5 (concurrencia, ficheros) → tareas 5–8. §4.1 (endpoints) → tareas 5–8. §4.2 (menciones) → tareas 4, 5, 7, 9. §4.3 (saneado) → tarea 2. §4.4 (purga) → tarea 10. §5 (avisos y preferencia; `afterCommit` previo) → tareas 1 y 9. §7 API → tabla anterior. §8 6B-1 → las 11 tareas; ninguna toca la base `gesfar`. §9 (guardar `APP_KEY`) queda para el hito 7, como dice la especificación.
 2. **Marcadores:** ningún «TBD», «TODO» ni «similar a la tarea N»; todo paso de código lleva el código. Las únicas instrucciones condicionales (Larastan en la tarea 11) indican el cambio exacto.
-3. **Coherencia de nombres y firmas:** `IncidentMentions::sync(Incident, ?IncidentComment, string, string): list<int>` igual en las tareas 4, 5, 7 y 9; `IncidentAttachments::store(owner, uploads, actor, &$stored)`, `discard()`, `discardAfterCommit()` (tarea 5) y `add()`/`delete()` (tarea 8); `IncidentNotifier::notify(Incident, string, User, list<int>)` y sus seis constantes iguales en las clases de aviso; `IncidentAbilities::{mayEdit, mayProgress, mayReopen, mayComment, mayDelete, commentDenial, for, forEntry}` iguales en Policy, recurso y pruebas; `IncidentRules::{html, incidentFields, fieldValues, attachments, messages, uploads, today}` iguales en los cinco FormRequest; helpers `incidentScenario()`, `makeIncident()`, `makeIncidentComment()` con la misma firma en todas las pruebas; los helpers locales de cada archivo de prueba tienen nombres únicos (`mentionMark`, `storedMentions`, `incidentBody`, `colleagueTechnician`, `incidentListScenario`, `incidentWithFiles`, `storeIncidentFile`, `incidentNoticeMark`, `noticeColleague`, `noticeIncidentBody`).
+3. **Coherencia de nombres y firmas:** `IncidentMentions::sync(Incident, ?IncidentComment, string, string): list<int>` igual en las tareas 4, 5, 7 y 9; `FileStorage::{put, attach, discard}` y `IncidentAttachments::{upload, attach, discardPending, discard, discardAfterCommit}` (tarea 5), `owns()`, `add()` y `delete(File, User)` (tarea 8); `IncidentComments::delete(Incident, IncidentComment, User)` igual en el controlador y las pruebas; `IncidentNotifier::notify(Incident, string, User, list<int>)` y sus seis constantes iguales en las clases de aviso; `IncidentAbilities::{mayEdit, mayProgress, mayReopen, mayComment, mayDelete, commentDenial, for, forEntry}` iguales en Policy, recurso y pruebas; `IncidentRules::{html, incidentFields, fieldValues, attachments, messages, uploads, today}` iguales en los cinco FormRequest; helpers `incidentScenario()`, `makeIncident()`, `makeIncidentComment()` con la misma firma en todas las pruebas; los helpers locales de cada archivo de prueba tienen nombres únicos (`mentionMark`, `storedMentions`, `incidentBody`, `colleagueTechnician`, `incidentListScenario`, `incidentWithFiles`, `storeIncidentFile`, `incidentNoticeMark`, `noticeColleague`, `noticeIncidentBody`).
 4. **Review Focus:** las cinco líneas tienen prueba en su tarea (5 y 8; 2, 4 y 9; 3 y 7; 5; 5).
