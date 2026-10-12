@@ -21,11 +21,12 @@ describe('navegación', () => {
         'pharmacies.view',
         'centers.view',
         'shipments.view',
+        'incidents.view',
         'users.view',
         'roles.manage',
         'billing.manage',
       ]).map(i => i.href)
-    ).toEqual(['/', '/farmacias', '/centros', '/albaranes', '/usuarios', '/roles', '/suscripcion'])
+    ).toEqual(['/', '/farmacias', '/centros', '/albaranes', '/incidencias', '/usuarios', '/roles', '/suscripcion'])
   })
 
   it('filtra por permisos', () => {
