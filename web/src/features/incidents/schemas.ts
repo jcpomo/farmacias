@@ -106,3 +106,11 @@ export function applyIncidentErrors<T extends FieldValues>(
 ): boolean {
   return applyFieldErrors(remapAttachmentErrors(error, files), setError, fields)
 }
+
+export const commentSchema = z.object({ body: richTextField(), attachments: attachmentsField() })
+export type CommentValues = z.infer<typeof commentSchema>
+export const COMMENT_FIELDS = ['body', 'attachments'] as const
+
+export const editCommentSchema = z.object({ body: richTextField() })
+export type EditCommentValues = z.infer<typeof editCommentSchema>
+export const EDIT_COMMENT_FIELDS = ['body'] as const
