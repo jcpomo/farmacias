@@ -5,12 +5,15 @@ declare(strict_types=1);
 use App\Contracts\BillingGateway;
 use App\Contracts\Geocoder;
 use App\Models\Center;
+use App\Models\Incident;
+use App\Models\IncidentComment;
 use App\Models\Notification as BellNotification;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Notifications\BellData;
+use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\TenantRoleProvisioner;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonInterface;
@@ -216,4 +219,64 @@ function recordSentNotifications(): ArrayObject
     });
 
     return $sent;
+}
+
+/**
+ * Cliente de las pruebas de incidencias: «Farmacia Norte» atiende «Residencia Los Olivos» ($center) y «Residencia El
+ * Pinar» ($otherCenter). Olga Pérez es Titular; Luis Gil, Farmacéutico con la farmacia; Ana Ruiz, Técnica asignada a
+ * Los Olivos; Eva Sanz, Técnica asignada solo a El Pinar (no ve Los Olivos).
+ *
+ * @return array{tenant: Tenant, pharmacy: Pharmacy, center: Center, otherCenter: Center, owner: User, pharmacist: User, technician: User, outsider: User}
+ */
+function incidentScenario(): array
+{
+    $tenant = makeTenant();
+    $pharmacy = inTenant($tenant, fn () => Pharmacy::factory()->create(['name' => 'Farmacia Norte']));
+    $center = makeCenter($tenant, [$pharmacy], ['nombre_centro' => 'Residencia Los Olivos']);
+    $otherCenter = makeCenter($tenant, [$pharmacy], ['nombre_centro' => 'Residencia El Pinar']);
+    $owner = makeTenantUser($tenant, role: BaseRole::OWNER, attributes: ['name' => 'Olga', 'last_name' => 'Pérez']);
+    $pharmacist = makeTenantUser($tenant, role: BaseRole::PHARMACIST, attributes: ['name' => 'Luis', 'last_name' => 'Gil']);
+    $technician = makeTenantUser($tenant, role: BaseRole::TECHNICIAN, attributes: ['name' => 'Ana', 'last_name' => 'Ruiz']);
+    $outsider = makeTenantUser($tenant, role: BaseRole::TECHNICIAN, attributes: ['name' => 'Eva', 'last_name' => 'Sanz']);
+
+    foreach ([$pharmacist, $technician, $outsider] as $user) {
+        $user->pharmacies()->attach($pharmacy->id);
+    }
+
+    $technician->centers()->attach($center->id);
+    $outsider->centers()->attach($otherCenter->id);
+
+    return compact('tenant', 'pharmacy', 'center', 'otherCenter', 'owner', 'pharmacist', 'technician', 'outsider');
+}
+
+/**
+ * Incidencia de la factoría (abierta) en $center, creada por $creator.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeIncident(Tenant $tenant, Center $center, User $creator, array $attributes = []): Incident
+{
+    return inTenant($tenant, fn (): Incident => Incident::factory()->create([
+        'center_id' => $center->id,
+        'created_by' => $creator->id,
+        'updated_by' => $creator->id,
+        ...$attributes,
+    ]));
+}
+
+/**
+ * Entrada de la línea de tiempo (un comentario salvo que $attributes diga otro `type`), sin menciones ni avisos.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeIncidentComment(Incident $incident, User $author, string $body = '<p>Comentario</p>', array $attributes = []): IncidentComment
+{
+    $tenant = Tenant::query()->findOrFail($incident->tenant_id);
+
+    return inTenant($tenant, fn (): IncidentComment => $incident->timeline()->create([
+        'user_id' => $author->id,
+        'type' => IncidentComment::TYPE_COMMENT,
+        'body' => $body,
+        ...$attributes,
+    ]));
 }

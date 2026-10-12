@@ -36,6 +36,9 @@ class File extends Model
     /** Foto de un albarán. */
     public const CATEGORY_PHOTO = 'photo';
 
+    /** Adjunto de una incidencia o de un comentario (hito 6B). */
+    public const CATEGORY_ATTACHMENT = 'attachment';
+
     protected $fillable = ['category', 'disk', 'path', 'original_name', 'mime', 'size', 'uploaded_by'];
 
     protected function casts(): array
@@ -44,7 +47,7 @@ class File extends Model
     }
 
     /**
-     * Ficha dueña (Pharmacy, User, Center o Shipment). Es null si la ficha está borrada: sus archivos ya no se sirven.
+     * Ficha dueña (Pharmacy, User, Center, Shipment, Incident o IncidentComment). Es null si la ficha está borrada: sus archivos ya no se sirven.
      *
      * @return MorphTo<Model, $this>
      */
