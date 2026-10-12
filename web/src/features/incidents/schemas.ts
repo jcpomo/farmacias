@@ -114,3 +114,7 @@ export const COMMENT_FIELDS = ['body', 'attachments'] as const
 export const editCommentSchema = z.object({ body: richTextField() })
 export type EditCommentValues = z.infer<typeof editCommentSchema>
 export const EDIT_COMMENT_FIELDS = ['body'] as const
+
+export const resolveSchema = z.object({ resolution_notes: richTextField() })
+export type ResolveValues = z.infer<typeof resolveSchema>
+export const RESOLVE_FIELDS = ['resolution_notes'] as const
