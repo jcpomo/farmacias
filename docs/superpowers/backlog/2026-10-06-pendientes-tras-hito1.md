@@ -35,6 +35,7 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Archivos en S3 real (o MinIO): comprobar la URL firmada con `ResponseContentDisposition`, y que la versión de libmagic del servidor detecta DOCX, XLSX, ODT y ODS con su MIME propio (si no, salen como `application/zip` y se rechazan).
 - Rellenar `FILES_DISK=s3` y las variables `AWS_*` en producción.
 - `DB_CONNECTION=mysql` también en producción (MariaDB): con el driver `mariadb` las columnas `uuid()` pasan al tipo nativo `UUID` y los ids de los avisos (`Str::orderedUuid`) dejan de ordenarse por tiempo.
+- Guardar `APP_KEY` (y `APP_PREVIOUS_KEYS`) fuera del servidor y aparte de las copias: desde el hito 6B hay campos cifrados con ella (incidencias) que sin la clave no se pueden recuperar.
 - Vaciar la cola antes de desplegar el hito 6A: los trabajos antiguos de `ShipmentAssignedMail` fallarían porque la clase ya no existe.
 
 ### Web
