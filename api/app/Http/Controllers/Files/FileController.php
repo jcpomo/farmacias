@@ -6,8 +6,11 @@ namespace App\Http\Controllers\Files;
 
 use App\Http\Controllers\Controller;
 use App\Models\File;
+use App\Models\User;
 use App\Services\Files\FileStorage;
+use App\Services\Incidents\IncidentAttachments;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class FileController extends Controller
@@ -19,9 +22,19 @@ class FileController extends Controller
         return response()->json(['data' => $this->storage->temporaryUrl($file)]);
     }
 
-    public function destroy(File $file): Response
+    /**
+     * Los adjuntos de incidencias se borran con la incidencia bloqueada y las reglas revalidadas (IncidentAttachments);
+     * el resto, directamente.
+     */
+    public function destroy(Request $request, File $file, IncidentAttachments $attachments): Response
     {
-        $this->storage->delete($file);
+        if (IncidentAttachments::owns($file)) {
+            $actor = $request->user();
+            assert($actor instanceof User);
+            $attachments->delete($file, $actor);
+        } else {
+            $this->storage->delete($file);
+        }
 
         return response()->noContent();
     }

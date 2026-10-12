@@ -6,6 +6,8 @@ namespace App\Policies;
 
 use App\Models\Center;
 use App\Models\File;
+use App\Models\Incident;
+use App\Models\IncidentComment;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\User;
@@ -14,7 +16,7 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Un archivo se autoriza con la Policy de su ficha dueña. Si la ficha no existe o está borrada, 404.
+ * Un archivo se autoriza con la Policy de su ficha dueña (los adjuntos de un comentario, con la de su incidencia). Si la ficha no existe o está borrada, 404.
  */
 final class FilePolicy
 {
@@ -28,6 +30,9 @@ final class FilePolicy
             $owner instanceof Center => $this->ownerAbility($user, 'view', $owner),
             // Firma y fotos de un albarán: las ve quien ve el albarán (no en la papelera: fileable es null → 404).
             $owner instanceof Shipment => $this->ownerAbility($user, 'view', $owner),
+            // Adjuntos de una incidencia o de sus comentarios: los ve quien ve la incidencia.
+            $owner instanceof Incident => $this->ownerAbility($user, 'view', $owner),
+            $owner instanceof IncidentComment => $this->incidentCommentAbility($user, 'view', $owner),
             $owner instanceof User && $file->category === File::CATEGORY_AVATAR && $owner->is($user) => Response::allow(),
             $owner instanceof User && $file->category === File::CATEGORY_AVATAR => $this->ownerAbility($user, 'view', $owner),
             $owner instanceof User => $this->ownerAbility($user, 'viewFiles', $owner),
@@ -40,6 +45,10 @@ final class FilePolicy
         $owner = $file->fileable;
 
         return match (true) {
+            // Regla de editar la incidencia o el comentario del que cuelgan (hito 6B, §3.4). El estado (sin resolver) lo
+            // revalida IncidentAttachments::delete con la incidencia bloqueada.
+            $owner instanceof Incident => $this->ownerAbility($user, 'update', $owner),
+            $owner instanceof IncidentComment => $this->incidentCommentAbility($user, 'updateComment', $owner),
             $owner instanceof Pharmacy => $this->ownerAbility($user, 'update', $owner),
             $owner instanceof Center && $file->category === File::CATEGORY_AVATAR => $this->centerAvatarDeletion($user, $owner),
             $owner instanceof Center => $this->ownerAbility($user, 'manageDocuments', $owner),
@@ -74,8 +83,25 @@ final class FilePolicy
             : $view;
     }
 
-    private function ownerAbility(User $user, string $ability, Pharmacy|User|Center|Shipment $owner): Response
+    private function ownerAbility(User $user, string $ability, Pharmacy|User|Center|Shipment|Incident $owner): Response
     {
         return Gate::forUser($user)->inspect($ability, $owner);
+    }
+
+    /**
+     * Un comentario se autoriza con IncidentPolicy sobre su incidencia: `view` (ver la incidencia) o `updateComment`
+     * (autor en 15 minutos o incidents.update).
+     */
+    private function incidentCommentAbility(User $user, string $ability, IncidentComment $comment): Response
+    {
+        $incident = $comment->incident;
+
+        if (! $incident instanceof Incident) {
+            return Response::denyAsNotFound();
+        }
+
+        return $ability === 'view'
+            ? Gate::forUser($user)->inspect('view', $incident)
+            : Gate::forUser($user)->inspect($ability, [$incident, $comment]);
     }
 }

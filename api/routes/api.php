@@ -20,6 +20,7 @@ use App\Http\Controllers\Files\PharmacyFileController;
 use App\Http\Controllers\Files\UserFileController;
 use App\Http\Controllers\GeocodeController;
 use App\Http\Controllers\Incidents\IncidentActionController;
+use App\Http\Controllers\Incidents\IncidentAttachmentController;
 use App\Http\Controllers\Incidents\IncidentCommentController;
 use App\Http\Controllers\Incidents\IncidentController;
 use App\Http\Controllers\Incidents\MentionCandidatesController;
@@ -158,6 +159,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         ->scopeBindings()->can('updateComment', ['incident', 'comment']);
     Route::delete('/incidents/{incident}/comments/{comment}', [IncidentCommentController::class, 'destroy'])
         ->scopeBindings()->can('deleteComment', ['incident', 'comment']);
+    Route::post('/incidents/{incident}/attachments', [IncidentAttachmentController::class, 'store'])->can('addAttachments', 'incident');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {

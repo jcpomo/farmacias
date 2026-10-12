@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\Incidents;
 
+use App\Exceptions\ApiException;
 use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\User;
 use App\Services\Files\FileStorage;
 use App\Services\Files\PendingUpload;
+use App\Support\Incidents\IncidentAbilities;
+use App\Support\Incidents\IncidentStateMachine;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 use Throwable;
 
 /**
@@ -86,6 +91,81 @@ final class IncidentAttachments
         if ($incident->attachments()->count() + $adding > self::MAX) {
             throw ValidationException::withMessages(['attachments' => [self::FULL]]);
         }
+    }
+
+    /**
+     * El archivo es un adjunto de incidencia o de comentario. Decide por fileable_type, sin cargar el dueño.
+     */
+    public static function owns(File $file): bool
+    {
+        return in_array($file->fileable_type, [(new Incident)->getMorphClass(), (new IncidentComment)->getMorphClass()], true);
+    }
+
+    /**
+     * POST /incidents/{id}/attachments: ficheros al disco → transacción (incidencia bloqueada y sin resolver, sin pasar
+     * de MAX → filas). Si algo falla, se borran los ficheros subidos.
+     *
+     * @param  list<UploadedFile>  $uploads
+     */
+    public function add(Incident $incident, array $uploads, User $actor): Incident
+    {
+        $pending = $this->upload($uploads);
+
+        try {
+            return DB::transaction(function () use ($incident, $pending, $actor): Incident {
+                $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+                IncidentStateMachine::assertNotResolved($locked->status);
+                $this->assertRoom($locked, count($pending));
+
+                $this->attach($locked, $pending, $actor);
+                $locked->forceFill(['updated_by' => $actor->id])->save();
+
+                return $locked;
+            });
+        } catch (Throwable $e) {
+            $this->discardPending($pending);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * DELETE /files/{id} de un adjunto de incidencia o de comentario. FilePolicy autorizó antes; aquí, con la incidencia
+     * bloqueada, se revalida: visible para $actor (404), regla de editar la incidencia o el comentario del que cuelga
+     * (403 con el motivo) y sin resolver (422). El fichero sale del disco después del commit.
+     */
+    public function delete(File $file, User $actor): void
+    {
+        DB::transaction(function () use ($file, $actor): void {
+            $comment = $file->fileable_type === (new IncidentComment)->getMorphClass()
+                ? IncidentComment::query()->findOrFail($file->fileable_id)
+                : null;
+
+            if ($comment === null && $file->fileable_type !== (new Incident)->getMorphClass()) {
+                throw new LogicException('El archivo no es un adjunto de incidencia.');
+            }
+
+            $locked = Incident::query()->whereKey($comment instanceof IncidentComment ? $comment->incident_id : $file->fileable_id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->isVisibleTo($actor)) {
+                throw (new ModelNotFoundException)->setModel(Incident::class, [$locked->id]);
+            }
+
+            if ($comment === null && ! IncidentAbilities::mayEdit($actor, $locked)) {
+                throw ApiException::forbidden();
+            }
+
+            $denial = $comment === null ? null : IncidentAbilities::commentDenial($actor, $comment);
+
+            if ($denial !== null) {
+                throw ApiException::forbidden($denial);
+            }
+
+            IncidentStateMachine::assertNotResolved($locked->status);
+
+            File::query()->whereKey($file->id)->delete();
+            self::discardAfterCommit(collect([$file]));
+        });
     }
 
     /**
