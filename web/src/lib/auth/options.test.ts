@@ -90,3 +90,12 @@ describe('authOptions.callbacks.jwt', () => {
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('authOptions.cookies', () => {
+  it('usa nombres propios (gesfar.*) para no chocar con otra app de next-auth en otro puerto de localhost', () => {
+    expect(authOptions.cookies?.sessionToken?.name).toMatch(/^(__Secure-)?gesfar\.session-token$/)
+    expect(authOptions.cookies?.callbackUrl?.name).toMatch(/^(__Secure-)?gesfar\.callback-url$/)
+    expect(authOptions.cookies?.csrfToken?.name).toMatch(/^(__Host-)?gesfar\.csrf-token$/)
+    expect(authOptions.useSecureCookies).toBe(authOptions.cookies?.sessionToken?.options.secure)
+  })
+})

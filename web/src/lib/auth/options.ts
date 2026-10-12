@@ -4,6 +4,7 @@ import CredentialsProvider from 'next-auth/providers/credentials'
 import { API_URL } from '@/lib/api/client'
 import type { SessionData } from '@/lib/api/types'
 
+import { authCookies, secureCookies } from './cookies'
 import { needsRefresh, REFRESH_INTERVAL_MS, refreshAccount, RETRY_AFTER_ERROR_MS } from './refreshAccount'
 
 type LoginBody = { data: SessionData & { token: string } }
@@ -14,8 +15,12 @@ function errorCode(body: unknown): string {
   return 'UNKNOWN'
 }
 
+const SECURE_COOKIES = secureCookies()
+
 export const authOptions: NextAuthOptions = {
   session: { strategy: 'jwt', maxAge: 60 * 60 * 8 },
+  useSecureCookies: SECURE_COOKIES,
+  cookies: authCookies(SECURE_COOKIES),
   pages: { signIn: '/login' },
   providers: [
     CredentialsProvider({
