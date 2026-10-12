@@ -1134,6 +1134,7 @@ export const es = {
     },
     comments: {
       label: 'Comentario',
+      formLabel: 'Añadir comentario',
       submit: 'Comentar',
       added: 'Comentario publicado.',
       editTitle: 'Editar comentario',

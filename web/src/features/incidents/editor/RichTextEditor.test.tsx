@@ -176,6 +176,31 @@ describe('RichTextEditor', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     expect(useMentionCandidates).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), true)
     expect(onChange).toHaveBeenLastCalledWith('<p>@lu</p>')
+    expect(box).not.toHaveAttribute('aria-autocomplete')
+    expect(box).not.toHaveAttribute('aria-controls')
+    expect(screen.queryByText(t.mentionHelp)).not.toBeInTheDocument()
+  })
+
+  it('con menciones, la pista «Escribe @…» describe el editor; un error la sustituye', async () => {
+    const { rerender } = render(
+      <RichTextEditor label="Descripción" value="" onChange={() => {}} mentionCenterId={4} debounceMs={0} />
+    )
+    const box = await screen.findByRole('textbox', { name: 'Descripción' })
+    expect(box).toHaveAccessibleDescription(t.mentionHelp)
+
+    rerender(
+      <RichTextEditor
+        label="Descripción"
+        value=""
+        onChange={() => {}}
+        mentionCenterId={4}
+        debounceMs={0}
+        error="Escribe el texto."
+      />
+    )
+
+    await waitFor(() => expect(box).toHaveAccessibleDescription('Escribe el texto.'))
+    expect(screen.queryByText(t.mentionHelp)).not.toBeInTheDocument()
   })
 
   it('durante la mención el editor apunta a la lista y a la opción resaltada', async () => {
@@ -187,14 +212,17 @@ describe('RichTextEditor', () => {
     )
     render(<Harness mentionCenterId={4} />)
     const box = await screen.findByRole('textbox', { name: 'Descripción' })
-    expect(box).toHaveAttribute('aria-expanded', 'false')
+    // ARIA 1.2 no admite `aria-expanded` en un `textbox`.
+    expect(box).not.toHaveAttribute('aria-expanded')
+    expect(box).toHaveAttribute('aria-autocomplete', 'list')
+    expect(box).not.toHaveAttribute('aria-controls')
     expect(box).not.toHaveAttribute('aria-activedescendant')
 
     await userEvent.click(box)
     await userEvent.type(box, '@lu')
     const list = await screen.findByRole('listbox', { name: t.mentions })
 
-    expect(box).toHaveAttribute('aria-expanded', 'true')
+    expect(box).not.toHaveAttribute('aria-expanded')
     expect(box).toHaveAttribute('aria-controls', list.id)
     expect(box).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: 'Luis Gil' }).id)
     await userEvent.keyboard('{ArrowDown}')

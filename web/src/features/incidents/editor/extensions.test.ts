@@ -9,6 +9,8 @@ describe('normalizeLink', () => {
     ['http://gesfar.es', 'http://gesfar.es'],
     ['  www.gesfar.es ', 'https://www.gesfar.es'],
     ['mailto:info@gesfar.es', 'mailto:info@gesfar.es'],
+    ['ana@gesfar.es', 'mailto:ana@gesfar.es'],
+    [' ana.gil+inc@farmacia.example.com ', 'mailto:ana.gil+inc@farmacia.example.com'],
   ])('%s → %s', (input, expected) => {
     expect(normalizeLink(input)).toBe(expected)
   })
@@ -22,6 +24,8 @@ describe('normalizeLink', () => {
     'https://con espacio',
     '//evil.example',
     '/ruta',
+    'ana@',
+    '@gesfar.es',
   ])('rechaza %s', input => {
     expect(normalizeLink(input)).toBeNull()
   })

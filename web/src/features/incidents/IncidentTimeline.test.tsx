@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
+import { formatDateTime } from '@/lib/format'
 import { makeAttachment, makeIncident, makeIncidentEntry } from '@/test/fixtures'
 
 import { IncidentTimeline } from './IncidentTimeline'
@@ -109,6 +110,17 @@ describe('IncidentTimeline', () => {
       'Solo puedes editar o borrar tu comentario durante los 15 minutos siguientes a publicarlo.',
       { variant: 'error' }
     )
+  })
+
+  it('la hora relativa conserva su texto y el tooltip con la fecha completa la describe, no la renombra', () => {
+    const { container } = render(<IncidentTimeline incident={makeIncident({ timeline: TIMELINE })} />)
+    const times = container.querySelectorAll('time')
+
+    expect(times.length).toBeGreaterThan(0)
+    for (const time of times) {
+      expect(time).not.toHaveAttribute('aria-label')
+      expect(time).toHaveAttribute('title', formatDateTime(time.getAttribute('datetime')))
+    }
   })
 
   it('sin entradas lo dice', () => {

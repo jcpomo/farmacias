@@ -41,14 +41,25 @@ export function richTextExtensions(suggestion?: MentionSuggestion): AnyExtension
 /** `https://`, `http://` o `mailto:`: lo único que la API conserva en un enlace. */
 export const SAFE_LINK = /^(https?:\/\/\S+|mailto:\S+@\S+)$/i
 
-/** Dirección escrita en el diálogo de enlace → `href`, o `null` si no es válida. `www.x.es` pasa a `https://www.x.es`. */
+/** Un email sin esquema (`ana@gesfar.es`): sin espacios, sin `/` ni `:`, con una sola @ y un punto en el dominio. */
+const BARE_EMAIL = /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/
+
+/**
+ * Dirección escrita en el diálogo de enlace → `href`, o `null` si no es válida. `www.x.es` pasa a `https://www.x.es` y
+ * un email suelto (`ana@gesfar.es`) a `mailto:ana@gesfar.es`.
+ */
 export function normalizeLink(value: string): string | null {
   const trimmed = value.trim()
 
   // `//host` y rutas relativas no son http(s) ni mailto: no se completan con https.
   if (trimmed === '' || trimmed.startsWith('/')) return null
 
-  const href = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+  // Una @ antes de la primera `/` es un email (o un `usuario@host` que no se completa); detrás, parte de la ruta.
+  const looksLikeEmail = !hasScheme && trimmed.split('/')[0].includes('@')
+  if (looksLikeEmail) return BARE_EMAIL.test(trimmed) ? `mailto:${trimmed}` : null
+
+  const href = hasScheme ? trimmed : `https://${trimmed}`
 
   return SAFE_LINK.test(href) ? href : null
 }

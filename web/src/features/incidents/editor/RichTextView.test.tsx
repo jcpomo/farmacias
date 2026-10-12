@@ -1,3 +1,4 @@
+import { Editor } from '@tiptap/core'
 import { render, screen } from '@testing-library/react'
 
 import { RichTextView } from './RichTextView'
@@ -52,5 +53,17 @@ describe('RichTextView', () => {
 
     expect(await screen.findByText('Después')).toBeInTheDocument()
     expect(screen.queryByText('Antes')).not.toBeInTheDocument()
+  })
+
+  it('volver a pintar con el mismo HTML no reconfigura el editor (extensiones y editorProps estables)', async () => {
+    const { rerender } = render(<RichTextView html={SAVED} />)
+    await screen.findByText('anoche')
+    const setOptions = vi.spyOn(Editor.prototype, 'setOptions')
+
+    rerender(<RichTextView html={SAVED} />)
+    rerender(<RichTextView html={SAVED} />)
+
+    expect(setOptions).not.toHaveBeenCalled()
+    setOptions.mockRestore()
   })
 })

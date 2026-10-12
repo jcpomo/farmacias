@@ -224,8 +224,9 @@ export function useDeleteIncidentAttachment(id: number) {
 }
 
 /**
- * Borrado definitivo (204), con sus comentarios, adjuntos y avisos de campana. La ficha no se quita de la caché aquí: la página la sigue observando hasta navegar y la
- * volvería a pedir (404); la ficha desactiva su consulta (`useIncident(id, false)`) antes de salir.
+ * Borrado definitivo (204), con sus comentarios, adjuntos y avisos de campana. La ficha no se quita de la caché aquí: la
+ * página la sigue observando hasta navegar y la volvería a pedir (404); la ficha desactiva su consulta
+ * (`useIncident(id, false)`) antes de salir.
  */
 export function useDeleteIncident(id: number) {
   const api = useApi()

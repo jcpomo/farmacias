@@ -2,9 +2,13 @@
 
 import { Box } from '@mui/material'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { richTextExtensions } from './extensions'
+
+// Tiptap marca el editor como `textbox`: aquí es texto para leer. Constante de módulo (como las extensiones, fijadas al
+// montar) para que `useEditor` no vea opciones nuevas en cada render y no reconfigure el editor.
+const VIEW_EDITOR_PROPS = { attributes: { role: 'presentation' } }
 
 /**
  * HTML guardado (descripción, comentario, notas) en solo lectura, sin `dangerouslySetInnerHTML`: Tiptap lo vuelve a
@@ -12,13 +16,13 @@ import { richTextExtensions } from './extensions'
  * pinta. Los enlaces abren en otra pestaña con `rel="noopener noreferrer"`.
  */
 export function RichTextView({ html }: { html: string }) {
+  const [extensions] = useState(() => richTextExtensions())
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
-    extensions: richTextExtensions(),
+    extensions,
     content: html,
-    // Tiptap marca el editor como `textbox`: aquí es texto para leer.
-    editorProps: { attributes: { role: 'presentation' } },
+    editorProps: VIEW_EDITOR_PROPS,
   })
 
   useEffect(() => {

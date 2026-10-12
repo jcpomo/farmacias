@@ -21,10 +21,10 @@ import { statusLabel } from './labels'
 
 const t = es.incidents.timeline
 
-/** Hora relativa con la fecha completa al pasar el ratón (y para lectores de pantalla, en `dateTime`). */
+/** Hora relativa; la fecha completa la describe (`describeChild`: tooltip y `title`) sin sustituir su texto. */
 function When({ iso }: { iso: string }) {
   return (
-    <Tooltip title={formatDateTime(iso)}>
+    <Tooltip title={formatDateTime(iso)} describeChild>
       <Typography component="time" dateTime={iso} variant="body2" color="text.secondary">
         {formatRelative(iso)}
       </Typography>

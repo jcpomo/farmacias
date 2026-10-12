@@ -45,7 +45,7 @@ export function CommentBox({ incident }: { incident: Incident }) {
   }, focusFirstError)
 
   return (
-    <Stack component="form" spacing={2} onSubmit={onSubmit} noValidate aria-label={t.label}>
+    <Stack component="form" spacing={2} onSubmit={onSubmit} noValidate aria-label={t.formLabel}>
       <Stack ref={fieldsRef} spacing={2}>
         <Controller
           control={form.control}

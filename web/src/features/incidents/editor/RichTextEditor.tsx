@@ -48,14 +48,17 @@ type AttributeOptions = {
   invalid: boolean
   required: boolean
   disabled: boolean
+  /** El editor ofrece menciones: solo entonces es un textbox con autocompletado en lista. */
+  mentions: boolean
   /** Sesión de mención abierta: la lista (`listId`) y la opción resaltada (`activeId`). */
   listId: string | null
   activeId: string | null
 }
 
 /**
- * Atributos del `contenteditable`. Durante una mención es un combobox con autocompletado en lista (`aria-expanded`,
- * `aria-controls`, `aria-activedescendant`): el foco se queda en el editor y el lector anuncia la opción resaltada.
+ * Atributos del `contenteditable`. Con menciones es un textbox con autocompletado en lista (`aria-autocomplete`); con la
+ * lista abierta apunta a ella y a la opción resaltada (`aria-controls`, `aria-activedescendant`): el foco se queda en el
+ * editor y el lector anuncia la opción. Sin `aria-expanded`, que ARIA 1.2 no admite en un `textbox`.
  */
 function editorAttributes(options: AttributeOptions): EditorAttributes {
   const attributes: EditorAttributes = {
@@ -64,8 +67,6 @@ function editorAttributes(options: AttributeOptions): EditorAttributes {
     'aria-labelledby': options.labelId,
     'aria-invalid': String(options.invalid),
     'aria-required': String(options.required),
-    'aria-autocomplete': 'list',
-    'aria-expanded': String(options.listId !== null),
   }
 
   if (options.disabled) {
@@ -76,6 +77,7 @@ function editorAttributes(options: AttributeOptions): EditorAttributes {
     attributes.tabindex = '0'
   }
   if (options.describedBy) attributes['aria-describedby'] = options.describedBy
+  if (options.mentions) attributes['aria-autocomplete'] = 'list'
   if (options.listId) attributes['aria-controls'] = options.listId
   if (options.activeId) attributes['aria-activedescendant'] = options.activeId
 
@@ -138,9 +140,11 @@ export function RichTextEditor({
 }: Props) {
   const labelId = useId()
   const helpId = useId()
+  const hintId = useId()
   const message = error ?? helperText
-  const describedBy = message ? helpId : undefined
   const mentionsEnabled = mentionCenterId !== undefined
+  // El mensaje (error o ayuda) sustituye a la pista de las menciones, y el editor se describe con el que se ve.
+  const describedBy = message ? helpId : mentionsEnabled ? hintId : undefined
   const containerRef = useRef<HTMLDivElement>(null)
   const onChangeRef = useRef(onChange)
   const onBlurRef = useRef(onBlur)
@@ -226,11 +230,12 @@ export function RichTextEditor({
         invalid,
         required,
         disabled,
+        mentions: mentionsEnabled,
         listId: listOpen ? listId : null,
         activeId,
       }),
     }),
-    [labelId, describedBy, invalid, required, disabled, listOpen, listId, activeId]
+    [labelId, describedBy, invalid, required, disabled, mentionsEnabled, listOpen, listId, activeId]
   )
 
   const editor = useEditor({
@@ -376,7 +381,7 @@ export function RichTextEditor({
         </Box>
       </Box>
       {message && <FormHelperText id={helpId}>{message}</FormHelperText>}
-      {mentionsEnabled && !message && <FormHelperText>{t.mentionHelp}</FormHelperText>}
+      {mentionsEnabled && !message && <FormHelperText id={hintId}>{t.mentionHelp}</FormHelperText>}
       {mentionsEnabled && mention && (
         <MentionMenu
           listId={listId}

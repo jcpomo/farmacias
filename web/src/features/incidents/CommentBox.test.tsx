@@ -50,6 +50,14 @@ describe('CommentBox', () => {
     expect(screen.queryByText(/^foto\.png/)).not.toBeInTheDocument()
   })
 
+  it('el formulario se llama «Añadir comentario», distinto del editor «Comentario»', async () => {
+    render(<CommentBox incident={makeIncident()} />)
+
+    expect(await screen.findByRole('form', { name: t.formLabel })).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: t.label })).not.toBeInTheDocument()
+    expect(t.formLabel).not.toBe(t.label)
+  })
+
   it('las menciones buscan entre las personas del centro de la incidencia', async () => {
     render(<CommentBox incident={makeIncident()} />)
 

@@ -16,8 +16,9 @@ const t = es.incidents
 export const HIDDEN_INCIDENT_FIELDS = ['created_at']
 
 /**
- * Columnas del listado (spec §6.1). Solo son ordenables las que admite la API: `code`, `status`, `incident_date` y
- * `created_at` (oculta, para que el DataGrid acepte esa ordenación si llega).
+ * Columnas del listado (spec §6.1). Desde la cabecera solo se ordenan `code`, `status` e `incident_date`, que admite la
+ * API. `created_at` va oculta y sin ordenación propia: existe solo para que el DataGrid conserve la ordenación por
+ * defecto (`-created_at`), que descartaría si ninguna columna tuviera ese campo.
  */
 export const incidentColumns: GridColDef<IncidentListItem>[] = [
   {
