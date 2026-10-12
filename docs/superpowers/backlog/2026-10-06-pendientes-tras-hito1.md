@@ -60,6 +60,7 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - Cifrado de los campos sensibles en la base (cast `encrypted` de Laravel), obligatorio antes de guardar datos de pacientes (albaranes a domicilio).
 - Verificación en dos pasos (TOTP) para Titulares y Super-administradores.
 - Actualizaciones de seguridad del servidor y de las dependencias (`composer audit`, `pnpm audit` en CI).
+- Los adjuntos de incidencias pueden contener datos de salud: cifrado del bucket en reposo (SSE) y nombres de archivo; la exportación por cliente debe incluir las incidencias descifradas.
 
 ## Hito 6 o 7: exportación por cliente
 - Comando `gesfar:export-tenant {id}` que genera un ZIP con todos los datos y archivos del cliente: portabilidad del RGPD, baja de un cliente y copia antes de la purga de los 30 días.
