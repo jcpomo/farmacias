@@ -15,14 +15,14 @@
 
 ## Desviaciones del contrato
 
-Ninguna en rutas ni campos: los tipos copian la spec §3.4 y §4 con las concreciones del plan 6C-2 que nos ha pasado el coordinador. Concreciones de la web donde la spec no llega:
+Ninguna en rutas ni campos: los tipos copian la spec §3.4 y §4 con las concreciones de los planes 6C-1 (`actor` nunca `null`) y 6C-2 que nos ha pasado el coordinador. Concreciones de la web donde la spec no llega:
 - **Concreciones de 6C-2 aplicadas:** `counts` es siempre un objeto (cada recuento puede ser `null`); `shipments.upcoming[].center` puede ser `null` (se muestra «Sin centro»); el 422 del filtro va en `errors.pharmacy_id` (la web no llega a enviarlo: valida `?farmacia=` contra las farmacias de la sesión; si una farmacia desaparece entre medias, el 422 se muestra con `LoadError` y el selector sigue disponible para elegir «Todas las farmacias»).
 - **Claves de la URL de los listados = claves de `filter[...]` de cada API:** `/albaranes?status=&pharmacy_id=&date_from=&date_to=`, `/incidencias?status=&pharmacy_id=`, `/centros?status=&pharmacy=`, `/usuarios?active=&pharmacy=`. El panel usa `?farmacia=` (spec §5.1). Un valor no válido se ignora (no 404): la farmacia debe estar en la sesión, el estado en el catálogo y la fecha existir; un «desde» posterior al «hasta» suelta el «hasta», como en la tabla. Solo se leen esos filtros (los que usan los enlaces del panel).
 - **Enlaces del panel:** «En ruta ahora» → `status=in_transit` sin fechas; cada estado → ese estado con el rango del periodo elegido; «Ver todos» de «Albaranes de hoy» → el rango de hoy sin estado; «Abiertas»/«En curso» → su estado; «Ver todas» de incidencias → sin estado (el listado no tiene filtro «sin resolver»); «Centros activos» → `status=active`; «Usuarios activos» → `active=true`; «Farmacias» → `/farmacias` sin filtro (su recuento no cambia con la farmacia, spec §4). Todos llevan la farmacia elegida salvo «Farmacias».
 - **Rango de los enlaces:** «Hoy» y «Esta semana» (lunes a domingo) se calculan en Europe/Madrid (`todayDate`, nuevo `weekRange`) con el momento en que se pidió el panel (`dataUpdatedAt`), para que el enlace cuente lo mismo que la tarjeta aunque la pestaña cruce la medianoche.
 - **«Albaranes de hoy»** muestra código (enlace), hora, centro, conductor («Sin conductor») y estado; las incidencias pendientes, código (enlace), título, centro, fecha de alta y estado.
 - **Un refresco fallido del panel** conserva el último panel y pinta encima el `LoadError` (TanStack conserva `data`); sin datos, solo el `LoadError`.
-- **Auditoría:** `actor: null` se muestra «Sin usuario» (la spec §3.4 no envía `actor_name` en ese caso). `old`/`new` se muestran tal cual llegan (la web no traduce valores: si la API envía un *slug*, se ve el *slug*); `null` y `''` → «(vacío)», booleanos → «Sí»/«No». Ninguna columna se ordena desde la cabecera: la API solo ordena por `-created_at`, que es el orden por defecto de `useServerList` y se sigue enviando. El filtro `subject_id` no se expone (no hay pestaña «Historial» en las fichas, spec §1). `GET /audit-logs/actors` se lee como `{data: AuditActor[]}`.
+- **Auditoría:** `actor` sigue el plan 6C-1, que manda: siempre `{id: number | null, name: string}` (sin usuario, `id: null` y «Invitación pública» o «Desconocido»), y la web muestra siempre `actor.name`. Los eventos `auth.*` llevan `subject.type = 'auth'` con el id y el nombre del usuario (sin enlace). `old`/`new` se muestran tal cual llegan (la web no traduce valores: si la API envía un *slug*, se ve el *slug*); `null` y `''` → «(vacío)», booleanos → «Sí»/«No». Ninguna columna se ordena desde la cabecera: la API solo ordena por `-created_at`, que es el orden por defecto de `useServerList` y se sigue enviando. El filtro `subject_id` no se expone (no hay pestaña «Historial» en las fichas, spec §1). `GET /audit-logs/actors` se lee como `{data: AuditActor[]}`.
 - **Fila con detalle:** el DataGrid MIT no tiene paneles de detalle; el botón «Ver detalle» (con `aria-expanded`/`aria-controls`) despliega la lista dentro de la celda y `DataTable` acepta `autoRowHeight` (`getRowHeight={() => 'auto'}`).
 
 ## Global Constraints (restricciones globales)
@@ -42,7 +42,7 @@ Ninguna en rutas ni campos: los tipos copian la spec §3.4 y §4 con las concrec
 2. **Bordes de «Hoy» y «Esta semana»** con el navegador en otra zona o a las 23:30 del domingo en Madrid: el enlace usa el mismo día y la misma semana (lunes a domingo, Europe/Madrid) que contó la API, calculados con el momento de la respuesta. Lo prueban la tarea 1 (`dateTime.test.ts`, `weekRange`) y la 3 (`links.test.ts`) y la 4 (`DashboardView.test.tsx`, rangos de los enlaces con `dataUpdatedAt`).
 3. **Lo que la API no envía:** un bloque `null`, un recuento `null`, todos los recuentos `null` (sin «Resumen»), listas vacías, un albarán de hoy sin centro ni conductor. Ninguno rompe el panel ni deja una cabecera vacía. Lo prueba la tarea 4 (`DashboardView.test.tsx`).
 4. **El panel que falla:** sin datos, `LoadError` con «Reintentar»; con datos y un refresco fallido (cada minuto, sin red), se conserva el panel y se avisa encima; `?farmacia=` con `abc`, una farmacia ajena o una sola farmacia en la sesión → panel de todas, sin 422. Lo prueban la tarea 3 (`links.test.ts`, `pharmacyFromQuery`) y la 4 (`DashboardView.test.tsx`).
-5. **Filas de auditoría sin enlace ni detalle:** un login fallido (`auth`, `actor: null`, sin cambios), un registro con IP y sin cambios, campos sensibles (`redacted`) y listas (`added`/`removed`): ficha sin enlace, «Sin usuario», sin botón cuando no hay nada que desplegar, «Sin cambios registrados» con la IP, «Email: cambiado» y «Permisos: +X, −Y». Lo prueban la tarea 5 (`labels.test.ts`) y la 6 (`AuditTable.test.tsx`).
+5. **Filas de auditoría sin enlace ni detalle:** un login fallido (`auth`, `actor: {id: null, name: 'Desconocido'}`, sin cambios), un registro con IP y sin cambios, campos sensibles (`redacted`) y listas (`added`/`removed`): ficha sin enlace, el nombre que envía la API («Desconocido»), sin botón cuando no hay nada que desplegar, «Sin cambios registrados» con la IP, «Email: cambiado» y «Permisos: +X, −Y». Lo prueban la tarea 5 (`labels.test.ts`) y la 6 (`AuditTable.test.tsx`).
 
 ## Mapa de archivos
 
@@ -1803,7 +1803,7 @@ MSG
 **Interfaces:**
 - Consumes: `useApi`, `toListQuery`, `ListParams`, `Paginated`, `NamedRef`, `FilterOption`.
 - Produces:
-  - Tipos: `AuditSubjectType`, `AuditValue = string | number | boolean | null`, `AuditChange` (unión `{field, label, old, new}` | `{field, label, redacted: true}` | `{field, label, added: string[], removed: string[]}`), `AuditLog`, `AuditActor = {id; name; deleted}`.
+  - Tipos: `AuditSubjectType`, `AuditValue = string | number | boolean | null`, `AuditChange` (unión `{field, label, old, new}` | `{field, label, redacted: true}` | `{field, label, added: string[], removed: string[]}`), `AuditLog` (`actor: {id: number | null; name: string}`, nunca `null`), `AuditActor = {id; name; deleted}`.
   - `features/audit/api.ts`: `AuditFilters = {actor_id; subject_type: '' | AuditSubjectType; from; to}`, `AuditListParams`, `EMPTY_AUDIT_FILTERS`, `auditKeys` (`all`, `lists`, `list(params)`, `actors`), `useAuditLogs(params)`, `useAuditActors()`.
   - `features/audit/labels.ts`: `AUDIT_SUBJECT_TYPES`, `subjectTypeLabel(type)`, `SUBJECT_TYPE_OPTIONS`, `subjectHref(subject): string | null`, `actorOptions(actors)`, `formatChange(change): string`.
   - `es.audit.*`; fixture `makeAuditLog(overrides?)`.
@@ -1827,12 +1827,15 @@ export type AuditChange =
   | { field: string; label: string; redacted: true }
   | { field: string; label: string; added: string[]; removed: string[] }
 
-/** Elemento de `GET /audit-logs`. `actor` es `null` sin usuario (invitación pública, login fallido). */
+/**
+ * Elemento de `GET /audit-logs` (plan 6C-1). `actor` siempre llega: sin usuario, `id: null` y `name` «Invitación
+ * pública» o «Desconocido». Los eventos `auth.*` llevan `subject.type = 'auth'` con el id y el nombre del usuario.
+ */
 export type AuditLog = {
   id: number
   event: string
   event_label: string
-  actor: NamedRef | null
+  actor: { id: number | null; name: string }
   subject: { type: AuditSubjectType; id: number | null; label: string }
   changes: AuditChange[]
   ip: string | null
@@ -1862,7 +1865,6 @@ En `web/src/i18n/es.ts`, justo antes del bloque `notifications: {` (el último),
       auth: 'Acceso',
     },
     deletedActor: (name: string) => `${name} (eliminado)`,
-    noActor: 'Sin usuario',
     showDetail: 'Ver detalle',
     hideDetail: 'Ocultar detalle',
     detailAria: (event: string, subject: string) => `Detalle: ${event}, ${subject}`,
@@ -2268,13 +2270,13 @@ describe('AuditTable', () => {
     expect(screen.queryByText('Estado: Pendiente → En ruta')).not.toBeInTheDocument()
   })
 
-  it('un acceso no enlaza; sin autor dice «Sin usuario»; sin cambios ni IP no hay detalle', () => {
+  it('un acceso no enlaza; sin usuario muestra el nombre que envía la API; sin cambios ni IP no hay detalle', () => {
     rows([
       makeAuditLog({
         id: 31,
         event: 'auth.login_failed',
         event_label: 'Inicio de sesión fallido',
-        actor: null,
+        actor: { id: null, name: 'Desconocido' },
         subject: { type: 'auth', id: 7, label: 'Ana Ruiz' },
         changes: [],
         ip: null,
@@ -2284,7 +2286,7 @@ describe('AuditTable', () => {
 
     expect(screen.queryByRole('link', { name: 'Ana Ruiz' })).not.toBeInTheDocument()
     expect(screen.getByText('Ana Ruiz')).toBeInTheDocument()
-    expect(screen.getByText(t.noActor)).toBeInTheDocument()
+    expect(screen.getByText('Desconocido')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t.showDetail })).not.toBeInTheDocument()
   })
 
@@ -2479,7 +2481,7 @@ export function auditColumns({ expanded, onToggle }: ColumnOptions): GridColDef<
       flex: 1,
       minWidth: 160,
       sortable: false,
-      valueGetter: (_value, row) => row.actor?.name ?? t.noActor,
+      valueGetter: (_value, row) => row.actor.name,
     },
     { field: 'event_label', headerName: t.columns.event, flex: 1, minWidth: 180, sortable: false },
     {
@@ -2723,7 +2725,7 @@ Requisitos: APIs de 6C-1 y 6C-2 en `http://localhost:8001` (`php artisan serve -
    - Técnica: incidencias de su centro; un rol sin `dashboard.view` ve «No tienes acceso al panel.».
    - `/?farmacia=abc` y `/?farmacia=99999` muestran el panel de todas las farmacias sin error; `/albaranes?status=borrado&date_from=2026-02-31` abre el listado sin filtros.
    - Con la red cortada (DevTools → Offline) un minuto, el panel sigue visible con el aviso de error; al volver la red, «Reintentar» lo actualiza.
-2. **Auditoría:** como Titular, crear un albarán y ponerlo en ruta, cambiar el teléfono de una farmacia, quitar un permiso a un rol y cerrar sesión; intentar entrar con la contraseña mal. En `/auditoria` (menú «Auditoría»): las acciones salen de la más reciente a la más antigua; «Ver detalle» del albarán en ruta muestra «Estado: … → …» y la IP; el de la farmacia, «Teléfono: cambiado» (sin valor); el del rol, «Permisos: −…»; el login fallido sale con «Sin usuario» (o el nombre que envíe la API), sin enlace y con la IP. Filtrar por usuario, por tipo «Rol», por fechas y buscar por código. Un usuario sin `audit.view` no tiene la entrada del menú y `/auditoria` le da 404.
+2. **Auditoría:** como Titular, crear un albarán y ponerlo en ruta, cambiar el teléfono de una farmacia, quitar un permiso a un rol y cerrar sesión; intentar entrar con la contraseña mal. En `/auditoria` (menú «Auditoría»): las acciones salen de la más reciente a la más antigua; «Ver detalle» del albarán en ruta muestra «Estado: … → …» y la IP; el de la farmacia, «Teléfono: cambiado» (sin valor); el del rol, «Permisos: −…»; el login fallido sale con «Desconocido» como usuario, el usuario como ficha (tipo «Acceso», sin enlace) y la IP; un centro creado por invitación pública, con «Invitación pública». Filtrar por usuario, por tipo «Rol», por fechas y buscar por código. Un usuario sin `audit.view` no tiene la entrada del menú y `/auditoria` le da 404.
 3. **Detalles de la interfaz:** con la consola abierta no hay errores de hidratación ni avisos de MUI («out-of-range value»), tampoco al abrir `/centros?status=active` antes de que carguen las opciones; las filas desplegadas de la auditoría crecen sin cortar el texto; el panel se ve bien a 375 px de ancho.
 
 ---
