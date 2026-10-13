@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
 use App\Contracts\Geocoder;
+use App\Models\AuditLog;
 use App\Models\Center;
 use App\Models\Incident;
 use App\Models\IncidentComment;
@@ -279,4 +280,50 @@ function makeIncidentComment(Incident $incident, User $author, string $body = '<
         'body' => $body,
         ...$attributes,
     ]));
+}
+
+/**
+ * Registro de auditoría ya guardado (sin pasar por Audit::record) para probar la consulta, la limpieza y la purga.
+ * Por defecto: «Olga Pérez» editó «Farmacia Norte».
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeAuditLog(Tenant $tenant, array $attributes = [], ?CarbonInterface $createdAt = null): AuditLog
+{
+    return inTenant($tenant, function () use ($attributes, $createdAt): AuditLog {
+        $log = new AuditLog([
+            'actor_id' => null,
+            'actor_name' => 'Olga Pérez',
+            'event' => 'pharmacy.updated',
+            'subject_type' => 'pharmacy',
+            'subject_id' => 1,
+            'subject_label' => 'Farmacia Norte',
+            'changes' => null,
+            'ip' => '127.0.0.1',
+            ...$attributes,
+        ]);
+
+        // Al insertar, Eloquent respeta un created_at ya puesto (no hay updated_at).
+        if ($createdAt !== null) {
+            $log->setAttribute('created_at', $createdAt);
+        }
+
+        $log->save();
+
+        return $log;
+    });
+}
+
+/**
+ * Registros de auditoría del cliente (solo de un evento si se indica), por orden de creación.
+ *
+ * @return list<AuditLog>
+ */
+function auditEntries(Tenant $tenant, ?string $event = null): array
+{
+    return inTenant($tenant, fn (): array => array_values(AuditLog::query()
+        ->when($event !== null, fn ($query) => $query->where('event', $event))
+        ->orderBy('id')
+        ->get()
+        ->all()));
 }
