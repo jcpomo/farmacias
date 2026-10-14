@@ -8,9 +8,11 @@ use App\Exceptions\ApiException;
 use App\Models\Role;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Services\Auth\PasswordLinks;
 use App\Services\Centers\TechnicianAssignments;
 use App\Support\Api\ErrorCode;
+use App\Support\Audit\AuditDiff;
 use App\Support\Billing\PlanLimits;
 use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\PermissionCatalog;
@@ -29,6 +31,12 @@ final class UserService
     public const EMAIL_TAKEN = 'Este email no está disponible. Si pertenece a una persona que trabajaba con otra farmacia, pide a su titular que la elimine.';
 
     private const PROFILE_FIELDS = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code'];
+
+    /** Campos del perfil que se auditan con su valor (hito 6C, §3.2). */
+    public const AUDITED_FIELDS = ['name', 'last_name', 'city', 'province', 'zip_code'];
+
+    /** Sensibles: email, teléfono, documento de identidad y domicilio; se marcan cambiados sin valor. */
+    public const REDACTED_FIELDS = ['email', 'phone', 'dni', 'address'];
 
     public function __construct(
         private readonly TenantContext $context,
@@ -66,6 +74,8 @@ final class UserService
                 $this->technicians->syncForUser($user, $centerIds, $actor);
             }
 
+            Audit::record('user.created', $user, [], $actor);
+
             return $user;
         });
 
@@ -95,6 +105,11 @@ final class UserService
 
             $pharmacies = $this->rules->resolvePharmacies($actor, $pharmacyIds, $target);
 
+            $before = $target->only(self::PROFILE_FIELDS);
+            $beforeRole = $this->roleName($target);
+            $beforePharmacies = $this->pharmacyNames($target);
+            $beforeCenters = $centerIds !== null ? $this->centerNames($target) : null;
+
             $target->fill(Arr::only($data, self::PROFILE_FIELDS));
             $this->saveOrRejectEmail($target);
             $target->syncRoles([$role]);
@@ -104,15 +119,48 @@ final class UserService
                 $this->technicians->syncForUser($target, $centerIds, $actor);
             }
 
+            self::recordProfileChanges($target, $before, $actor);
+
+            if ($beforeRole !== $role->name) {
+                Audit::record('user.role_changed', $target, ['role' => ['old' => $beforeRole, 'new' => $role->name]], $actor);
+            }
+
+            $pharmacyChanges = AuditDiff::lists($beforePharmacies, $this->pharmacyNames($target));
+
+            if ($pharmacyChanges !== null) {
+                Audit::record('user.pharmacies_changed', $target, ['pharmacies' => $pharmacyChanges], $actor);
+            }
+
+            $centerChanges = $beforeCenters !== null ? AuditDiff::lists($beforeCenters, $this->centerNames($target)) : null;
+
+            if ($centerChanges !== null) {
+                Audit::record('user.centers_changed', $target, ['centers' => $centerChanges], $actor);
+            }
+
             return $target;
         });
+    }
+
+    /**
+     * user.updated con los campos del perfil que cambiaron (también desde PUT /me). Se llama dentro de la transacción,
+     * después de guardar; $before son los PROFILE_FIELDS anteriores.
+     *
+     * @param  array<string, mixed>  $before
+     */
+    public static function recordProfileChanges(User $target, array $before, User $actor): void
+    {
+        $changes = AuditDiff::between($before, $target->only([...self::AUDITED_FIELDS, ...self::REDACTED_FIELDS]), self::AUDITED_FIELDS, self::REDACTED_FIELDS);
+
+        if ($changes !== []) {
+            Audit::record('user.updated', $target, $changes, $actor);
+        }
     }
 
     public function deactivate(User $target, User $actor): User
     {
         $this->assertNotSelf($target, $actor, 'No puedes desactivar tu propio usuario.');
 
-        return DB::transaction(function () use ($target): User {
+        return DB::transaction(function () use ($target, $actor): User {
             $this->lock->acquire();
 
             if (! $target->refresh()->active) {
@@ -123,6 +171,7 @@ final class UserService
             $this->assertNotDriving($target);
             $target->forceFill(['active' => false])->save();
             $target->tokens()->delete();
+            Audit::record('user.deactivated', $target, [], $actor);
 
             return $target;
         });
@@ -142,6 +191,7 @@ final class UserService
 
             $this->limits->assertCanAdd($tenant, 'users');
             $target->forceFill(['active' => true])->save();
+            Audit::record('user.activated', $target);
 
             return true;
         });
@@ -160,7 +210,7 @@ final class UserService
     {
         $this->assertNotSelf($target, $actor, 'No puedes eliminar tu propio usuario.');
 
-        DB::transaction(function () use ($target): void {
+        DB::transaction(function () use ($target, $actor): void {
             $this->lock->acquire();
 
             if ($target->refresh()->trashed()) {
@@ -181,6 +231,7 @@ final class UserService
             DB::table('password_reset_tokens')->where('email', $target->email)->delete();
             $target->forceFill(['email' => "deleted+{$target->id}@gesfar.invalid", 'active' => false])->save();
             $target->delete();
+            Audit::record('user.deleted', $target, [], $actor);
         });
     }
 
@@ -203,6 +254,7 @@ final class UserService
 
         RateLimiter::hit($key, 3600);
         $this->passwordLinks->sendSetPasswordLink($target);
+        Audit::record('user.invitation_resent', $target);
     }
 
     /**
@@ -300,5 +352,30 @@ final class UserService
         if ($activeOwners <= 1) {
             throw new ApiException(ErrorCode::LastOwner, 'La cuenta debe tener al menos un Titular activo.', 422);
         }
+    }
+
+    private function roleName(User $user): ?string
+    {
+        $name = $user->roles()->value('name');
+
+        return is_string($name) ? $name : null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function pharmacyNames(User $user): array
+    {
+        return $user->pharmacies()->pluck('pharmacies.name', 'pharmacies.id')->map(fn ($name): string => (string) $name)->all();
+    }
+
+    /**
+     * También los centros en la papelera: su asignación se conserva (TechnicianAssignments::syncForUser).
+     *
+     * @return array<int, string>
+     */
+    private function centerNames(User $user): array
+    {
+        return $user->centers()->withTrashed()->pluck('centers.nombre_centro', 'centers.id')->map(fn ($name): string => (string) $name)->all();
     }
 }

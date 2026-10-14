@@ -10,9 +10,11 @@ use App\Http\Requests\Profile\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\Files\FileStorage;
+use App\Services\Users\UserService;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -26,7 +28,12 @@ class ProfileController extends Controller
     public function update(UpdateProfileRequest $request): UserResource
     {
         $user = $this->actor($request);
-        $user->fill($request->validated())->save();
+
+        DB::transaction(function () use ($user, $request): void {
+            $before = $user->only([...UserService::AUDITED_FIELDS, ...UserService::REDACTED_FIELDS]);
+            $user->fill($request->validated())->save();
+            UserService::recordProfileChanges($user, $before, $user);
+        });
 
         return $this->resource($user);
     }
