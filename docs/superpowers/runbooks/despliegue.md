@@ -1,0 +1,110 @@
+# Desplegar Gesfar
+
+La API se despliega en Dokploy (un compose por entorno: `ops/dokploy/compose.production.yml` y `ops/dokploy/compose.staging.yml`) con imágenes de GitHub Container Registry. La web va a Vercel sola al fusionar. Instalación inicial: `instalacion-produccion.md`.
+
+## Variables de ayuda en el servidor
+
+Dokploy ejecuta cada compose con `-p <App Name>` (los compose no llevan `name:`). Todo comando manual tiene que usar ese mismo nombre de proyecto, o actuaría sobre otros contenedores, redes y volúmenes.
+
+```bash
+export GESFAR_PROJECT=<App Name del compose en Dokploy>   # producción o staging, no mezclar
+gesfar_container() { docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=$1" | head -n 1; }
+gesfar() { local service=$1; shift; local tty=(); [ -t 0 ] && tty=(-t); docker exec -i ${tty[@]+"${tty[@]}"} "$(gesfar_container "$service")" "$@"; }
+# Ejemplo: gesfar api php artisan about
+```
+
+`gesfar_container` y `gesfar` filtran por la etiqueta del proyecto, que es el `-p` de Dokploy. Si hace falta `docker compose` a mano (poco habitual), se ejecuta desde la carpeta del compose en el servidor (normalmente `/etc/dokploy/compose/<App Name>/code/`) con el mismo `-p` y el fichero: `docker compose -p "$GESFAR_PROJECT" -f ops/dokploy/compose.production.yml <orden>`.
+
+## Imágenes y etiquetas
+
+`docker.yml` publica en GHCR, por cada fusión a `develop` o `main`, la imagen **probada** con la etiqueta del commit (`gesfar-api:<sha>`, `gesfar-backup:<sha>`) y, a partir de ella, una etiqueta de rama (`:develop`, `:main`). Se despliega y se vuelve atrás **siempre por la etiqueta del commit**; la de rama se mueve y solo sirve para herramientas (p. ej. `age-keygen` de `rotar-claves.md`).
+
+## Flujo normal
+
+1. PR a `develop`. Al fusionar, `docker.yml` construye `gesfar-api` y `gesfar-backup`, pasa las pruebas de humo, de compose y de copias y publica `ghcr.io/<org>/gesfar-api:<sha>` (y `:develop`).
+2. **Staging:** en Dokploy, compose de staging → Environment → `API_IMAGE_TAG=<sha>` → Deploy. Comprobar (abajo) y probar lo que cambia.
+3. PR de `develop` a `main`. Al fusionar, `docker.yml` publica `:<sha>` y `:main`.
+4. **Producción:** compose de producción → Environment → `API_IMAGE_TAG=<sha>` (y `BACKUP_IMAGE_TAG=<sha>` si cambió `ops/backup/`) → Deploy. Anotar la etiqueta anterior antes de cambiarla: la vuelta atrás es volver a ella.
+
+El autodespliegue de Dokploy queda desactivado: se despliega cambiando la etiqueta.
+
+## Qué pasa al desplegar
+
+`docker compose up -d` con este orden: `mariadb` sano → `migrate` (`php artisan migrate --force && php artisan gesfar:sync-permissions` con el usuario `gesfar_migrate`) → `api`, `worker` y `scheduler` con la imagen nueva. Si `migrate` falla, los tres siguen con la versión anterior: revisar sus logs en Dokploy (o `docker logs "$(gesfar_container migrate)"`), corregir y desplegar otra vez.
+
+Las migraciones tienen que ser compatibles hacia atrás (ampliar primero, retirar en un despliegue posterior): durante unos segundos la versión anterior trabaja con el esquema nuevo, y la vuelta atrás no deshace migraciones.
+
+## Comprobaciones después de desplegar
+
+```bash
+curl -fsS https://api.<dominio>/up          # {"status":"up"}
+gesfar api php artisan about --only=environment
+gesfar api php artisan queue:failed         # sin fallos nuevos
+docker logs --since 10m "$(gesfar_container worker)"
+```
+
+Y en la web: iniciar sesión, abrir un listado y una ficha.
+
+## Vuelta atrás
+
+1. Si la versión mala trajo migraciones que rompen la anterior, deshacerlas **antes** de cambiar la etiqueta, con la imagen nueva (es la que tiene sus `down()`) y el entorno del contenedor `migrate`:
+
+   ```bash
+   M=$(gesfar_container migrate)
+   docker run --rm --network "${GESFAR_PROJECT}_internal" \
+       --env-file <(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$M") \
+       "$(docker inspect --format '{{.Config.Image}}' "$M")" php artisan migrate:rollback --step=<n> --force
+   ```
+
+   Nunca `migrate:fresh`, `migrate:refresh`, `migrate:reset` ni `db:wipe` en ningún entorno con datos.
+
+2. `API_IMAGE_TAG=<etiqueta de commit anterior>` → Deploy. Hacer las comprobaciones.
+
+## Cambios en clases que van en cola
+
+Los trabajos en cola (avisos, emails, jobs) se guardan serializados en `jobs`. Si un despliegue cambia el constructor, el nombre o el espacio de nombres de una clase encolada, los trabajos pendientes de la versión anterior fallarían. Antes de desplegar:
+
+1. Parar el planificador para que no encole más: `docker stop "$(gesfar_container scheduler)"`.
+2. Esperar a que la cola lista se vacíe:
+
+   ```bash
+   gesfar api php artisan tinker --execute 'echo DB::table("jobs")->where("available_at", "<=", now()->timestamp)->count(), PHP_EOL;'
+   ```
+
+3. Revisar los programados para más tarde (`available_at` futuro). Si su clase cambia de forma incompatible, anotarlos, borrarlos y volver a generarlos tras el despliegue.
+4. Desplegar (el despliegue vuelve a arrancar el planificador).
+5. Reintentar lo que haya fallado por el cambio: `gesfar api php artisan queue:retry all`.
+
+## Modo mantenimiento
+
+Afecta a todos los contenedores (`APP_MAINTENANCE_DRIVER=cache` con `APP_MAINTENANCE_STORE=database`); `/up` sigue respondiendo.
+
+```bash
+gesfar api php artisan down --retry=60
+gesfar api php artisan up
+```
+
+## Copias a mano
+
+```bash
+gesfar backup backup-daily.sh      # copia completa ahora (además de la de las 03:30)
+gesfar backup backup-binlogs.sh    # sube ya los binlogs cerrados
+docker logs --since 1h "$(gesfar_container backup)"
+```
+
+Las restauraciones **no** se hacen en el servidor: la clave privada de age no está en él. Ver `restauracion-prueba.md`, `recuperar-momento.md` y `recuperar-cliente.md`.
+
+## Verificación en dos pasos del Super-administrador
+
+Si el Super-administrador pierde el segundo factor y sus códigos de recuperación:
+
+```bash
+gesfar api php artisan gesfar:reset-two-factor <email>
+```
+
+(equivale a `docker compose -p "$GESFAR_PROJECT" -f <compose> exec api php artisan gesfar:reset-two-factor <email>`). En el siguiente inicio de sesión tendrá que configurarla de nuevo en `/platform/seguridad`.
+
+## Staging
+
+- Datos ficticios: `gesfar api php artisan db:seed --class=StagingDemoSeeder` (solo con `APP_ENV=staging`; no hace nada si ya existen). Usuarios `titular|farmaceutico|tecnico|conductor.{norte|sur}@demo.gesfar.test` con la contraseña `STAGING_DEMO_PASSWORD`. Nunca datos de producción en staging.
+- Sin copias: el servicio `backup` solo existe con `COMPOSE_PROFILES=copias`. Activarlo exige también `BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_ACCESS_KEY_ID` y `BACKUP_AWS_SECRET_ACCESS_KEY` (y conviene `OPS_ALERT_EMAIL`); sin ellas, el contenedor arranca y falla (ensayo de restauración en `instalacion-produccion.md`, paso 5).
