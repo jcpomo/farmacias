@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services\Export;
 
+use App\Models\PlatformEvent;
 use App\Models\Tenant;
 use App\Services\Audit\Audit;
 use App\Services\Files\FileStorage;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use ZipArchive;
@@ -58,19 +61,24 @@ final class TenantExporter
     {
         $recipient = $this->recipient($recipient);
         $workDir = rtrim(sys_get_temp_dir(), '/').'/gesfar-export-'.Str::uuid()->toString();
-        File::ensureDirectoryExists($workDir.'/tables');
+        // Datos de clientes en claro en un directorio compartido: solo el usuario del proceso (0700 / 0600).
+        $previousUmask = umask(0077);
 
         try {
+            File::ensureDirectoryExists($workDir.'/tables', 0700);
             $zipPath = $this->buildZip($tenant, $workDir);
-            $name = sprintf('tenant-%d-%s.zip.age', $tenant->id, now()->format('Ymd-His'));
+            $name = sprintf('tenant-%d-%s-%s.zip.age', $tenant->id, now()->format('Ymd-His'), Str::lower(Str::random(6)));
             $encrypted = $workDir.'/'.$name;
             $this->encrypt($zipPath, $encrypted, $recipient);
             $location = $this->store($encrypted, $name, $outputDirectory);
 
             $this->context->runAs($tenant, fn () => Audit::record('tenant.exported', $tenant, [], null, null, Audit::SYSTEM_ACTOR));
+            // La auditoría del cliente se borra con él al purgarlo: este registro de plataforma sobrevive.
+            PlatformEvent::query()->create(['type' => 'tenant_exported', 'payload' => ['tenant_id' => $tenant->id, 'location' => $location]]);
 
             return $location;
         } finally {
+            umask($previousUmask);
             File::deleteDirectory($workDir);
         }
     }
@@ -100,12 +108,14 @@ final class TenantExporter
         foreach ($this->queries($tenant->id) as $table => $query) {
             $file = "{$workDir}/tables/{$table}.json";
             $counts[$table] = $this->writeTable($table, $query, $file);
-            $zip->addFile($file, "tables/{$table}.json");
+            if (! $zip->addFile($file, "tables/{$table}.json")) {
+                throw new ExportFailed("No se ha podido añadir {$table}.json al ZIP.");
+            }
         }
 
         [$files, $missing] = $this->addFiles($tenant->id, $zip, $workDir);
 
-        $zip->addFromString('manifest.json', json_encode([
+        $manifest = $zip->addFromString('manifest.json', json_encode([
             'format' => 1,
             'tenant_id' => $tenant->id,
             'tenant_name' => $tenant->name,
@@ -114,6 +124,10 @@ final class TenantExporter
             'files' => $files,
             'missing_files' => $missing,
         ], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        if (! $manifest) {
+            throw new ExportFailed('No se ha podido añadir el manifiesto al ZIP.');
+        }
 
         if ($zip->close() !== true) {
             throw new ExportFailed('No se ha podido cerrar el ZIP de la exportación.');
@@ -163,21 +177,69 @@ final class TenantExporter
         }
 
         $count = 0;
-        fwrite($handle, '[');
+        $write = function (string $data) use ($handle, $table): void {
+            if (fwrite($handle, $data) !== strlen($data)) {
+                throw new ExportFailed("No se ha podido escribir {$table}.json.");
+            }
+        };
 
-        foreach ($query->cursor() as $row) {
-            $json = json_encode(
-                $this->presentRow($table, (array) $row),
-                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
-            );
-            fwrite($handle, ($count === 0 ? "\n" : ",\n").$json);
-            $count++;
+        try {
+            $write('[');
+
+            // Por bloques de id (consultas cortas): cursor() carga todo el resultado en memoria con el driver de MySQL.
+            foreach ($this->rows($query) as $row) {
+                $json = json_encode(
+                    $this->presentRow($table, (array) $row),
+                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+                );
+                $write(($count === 0 ? "\n" : ",\n").$json);
+                $count++;
+            }
+
+            $write("\n]\n");
+        } finally {
+            $closed = fclose($handle);
         }
 
-        fwrite($handle, "\n]\n");
-        fclose($handle);
+        if (! $closed) {
+            throw new ExportFailed("No se ha podido escribir {$table}.json.");
+        }
 
         return $count;
+    }
+
+    /**
+     * Filas de la consulta por bloques de 500, ordenadas por `id` (entero o UUID).
+     * Las tablas sin `id` (pivotes) se leen enteras: son de claves y pequeñas.
+     *
+     * @return iterable<object>
+     */
+    private function rows(Builder $query): iterable
+    {
+        $table = $query->from;
+
+        if (! is_string($table) || ! Schema::hasColumn($table, 'id')) {
+            yield from $query->get();
+
+            return;
+        }
+
+        $last = null;
+
+        while (true) {
+            $chunk = (clone $query)
+                ->when($last !== null, fn (Builder $q) => $q->where($table.'.id', '>', $last))
+                ->orderBy($table.'.id')
+                ->limit(500)
+                ->get();
+
+            if ($chunk->isEmpty()) {
+                return;
+            }
+
+            yield from $chunk;
+            $last = $chunk->last()->id;
+        }
     }
 
     /**
@@ -192,7 +254,11 @@ final class TenantExporter
 
         foreach (self::ENCRYPTED_COLUMNS[$table] ?? [] as $column) {
             if (is_string($row[$column] ?? null)) {
-                $row[$column] = Crypt::decryptString($row[$column]);
+                try {
+                    $row[$column] = Crypt::decryptString($row[$column]);
+                } catch (DecryptException $e) {
+                    throw new ExportFailed("No se ha podido descifrar {$table}.{$column} (¿APP_KEY distinta?).", previous: $e);
+                }
             }
         }
 
@@ -229,10 +295,15 @@ final class TenantExporter
                 throw new ExportFailed("No se ha podido copiar el archivo {$path}.");
             }
 
-            stream_copy_to_stream($in, $out);
+            $copied = stream_copy_to_stream($in, $out);
             fclose($in);
-            fclose($out);
-            $zip->addFile($local, 'files/'.$path);
+
+            if ($copied === false || ! fclose($out)) {
+                throw new ExportFailed("No se ha podido copiar el archivo {$path}.");
+            }
+            if (! $zip->addFile($local, 'files/'.$path)) {
+                throw new ExportFailed("No se ha podido añadir el archivo {$path} al ZIP.");
+            }
             $count++;
         }
 

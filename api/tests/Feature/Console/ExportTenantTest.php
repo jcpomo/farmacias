@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Incident;
 use App\Models\IncidentComment;
+use App\Models\PlatformEvent;
 use App\Models\User;
 use App\Services\Export\TenantExporter;
 use Illuminate\Database\Eloquent\Model;
@@ -207,6 +208,56 @@ it('si age falla no guarda ni audita nada', function () {
 
 it('un cliente que no existe falla', function () {
     $this->artisan('gesfar:export-tenant', ['tenant' => 999999])->expectsOutputToContain('No existe el cliente 999999')->assertFailed();
+});
+
+it('la carpeta de trabajo y sus archivos en claro son solo del usuario del proceso', function () {
+    $modes = [];
+    config(['gesfar.export.age_recipient' => 'age1'.str_repeat('q', 58)]);
+    Process::fake(['*age*' => function (PendingProcess $process) use (&$modes) {
+        /** @var list<string> $command */
+        $command = $process->command;
+        $modes['zip'] = fileperms($command[6]) & 0777;
+        $modes['dir'] = fileperms(dirname($command[6])) & 0777;
+        $modes['tables'] = fileperms(dirname($command[6]).'/tables') & 0777;
+        copy($command[6], $command[5]);
+
+        return Process::result();
+    }]);
+    $tenant = fullTenant();
+    $before = umask();
+    $leftovers = glob(sys_get_temp_dir().'/gesfar-export-*');
+
+    $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id])->assertSuccessful();
+
+    expect($modes)->toBe(['zip' => 0600, 'dir' => 0700, 'tables' => 0700])
+        ->and(umask())->toBe($before)
+        ->and(glob(sys_get_temp_dir().'/gesfar-export-*'))->toBe($leftovers);
+});
+
+it('un campo cifrado que no se puede descifrar aborta la exportación sin guardar ni auditar', function () {
+    fakeAgeEncryption();
+    $tenant = fullTenant();
+    DB::table('incidents')->where('tenant_id', $tenant->id)->update(['description' => 'no-es-un-payload']);
+
+    $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id])
+        ->expectsOutputToContain('No se ha podido descifrar incidents.description')
+        ->assertFailed();
+
+    expect(Storage::disk('exports')->allFiles())->toBe([])
+        ->and(auditEntries($tenant, 'tenant.exported'))->toBe([]);
+});
+
+it('dos exportaciones del mismo cliente en el mismo segundo no se pisan y quedan en el registro de plataforma', function () {
+    fakeAgeEncryption();
+    $tenant = fullTenant();
+    $this->freezeTime();
+
+    $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id])->assertSuccessful();
+    $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id])->assertSuccessful();
+
+    expect(Storage::disk('exports')->files('exports'))->toHaveCount(2)
+        ->and(PlatformEvent::query()->where('type', 'tenant_exported')->count())->toBe(2)
+        ->and(PlatformEvent::query()->where('type', 'tenant_exported')->first()->payload['tenant_id'])->toBe($tenant->id);
 });
 
 it('con age real, el archivo se descifra con la clave privada y contiene el manifiesto', function () {

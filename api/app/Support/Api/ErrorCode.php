@@ -28,6 +28,7 @@ enum ErrorCode: string
     case TwoFactorRequired = 'TWO_FACTOR_REQUIRED';
     case TwoFactorChallengeExpired = 'TWO_FACTOR_CHALLENGE_EXPIRED';
     case CaptchaUnavailable = 'CAPTCHA_UNAVAILABLE';
+    case ExportFailed = 'EXPORT_FAILED';
     case HttpError = 'HTTP_ERROR';
     case ServerError = 'SERVER_ERROR';
 }

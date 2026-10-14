@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 
 beforeEach(fn () => Sanctum::actingAs(User::factory()->superadmin()->create()));
@@ -128,4 +129,15 @@ it('no pospone el borrado ni reinicia la prueba fuera de su estado', function ()
         ->assertStatus(422)->assertJsonPath('code', 'INVALID_TRANSITION');
     $this->postJson("/api/platform/tenants/{$tenant->id}/billing/restart-trial")
         ->assertStatus(422)->assertJsonPath('code', 'INVALID_TRANSITION');
+});
+
+it('si la exportación previa falla, el borrado forzado responde EXPORT_FAILED y no borra nada', function () {
+    Storage::fake('exports');
+    config(['gesfar.export.before_purge' => true, 'gesfar.export.age_recipient' => null]);
+    $tenant = makeTenant(['name' => 'Farmacia Vencida', 'billing_status' => 'expired', 'purge_scheduled_at' => now()->addDays(10)]);
+
+    $this->postJson("/api/platform/tenants/{$tenant->id}/billing/purge", ['confirm_name' => 'Farmacia Vencida'])
+        ->assertStatus(500)->assertJsonPath('code', 'EXPORT_FAILED');
+
+    expect(Tenant::query()->find($tenant->id))->not->toBeNull();
 });

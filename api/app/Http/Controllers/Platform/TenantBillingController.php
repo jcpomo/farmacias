@@ -14,6 +14,7 @@ use App\Http\Resources\Platform\TenantResource;
 use App\Models\Tenant;
 use App\Services\Billing\BillingLifecycle;
 use App\Services\Billing\TenantBillingSync;
+use App\Services\Export\ExportFailed;
 use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
 use App\Support\Api\ErrorCode;
@@ -75,7 +76,15 @@ class TenantBillingController extends Controller
             throw ValidationException::withMessages(['confirm_name' => ['Escribe el nombre exacto del cliente para confirmar el borrado.']]);
         }
 
-        return match ($purger->purge($tenant, force: true)) {
+        try {
+            $result = $purger->purge($tenant, force: true);
+        } catch (ExportFailed $e) {
+            report($e);
+
+            throw new ApiException(ErrorCode::ExportFailed, 'No se ha podido exportar el cliente antes de borrarlo; no se ha borrado nada.', 500);
+        }
+
+        return match ($result) {
             PurgeResult::Purged => response()->noContent(),
             PurgeResult::StateChanged => throw ApiException::invalidTransition('El estado del cliente ha cambiado; vuelve a cargar la ficha.'),
             PurgeResult::LiveSubscription => throw new ApiException(ErrorCode::ResourceInUse, 'El cliente tiene una suscripción activa en Stripe; no se puede borrar.', 409),
