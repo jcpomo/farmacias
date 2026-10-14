@@ -6,6 +6,7 @@ namespace App\Services\Incidents;
 
 use App\Models\Incident;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Support\Incidents\IncidentHtml;
 use App\Support\Incidents\IncidentStateMachine;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,13 @@ final class IncidentWorkflow
         'start' => IncidentNotifier::STARTED,
         'resolve' => IncidentNotifier::RESOLVED,
         'reopen' => IncidentNotifier::REOPENED,
+    ];
+
+    /** Evento de auditoría de cada transición (hito 6C, §3.3). */
+    public const EVENTS = [
+        'start' => 'incident.started',
+        'resolve' => 'incident.resolved',
+        'reopen' => 'incident.reopened',
     ];
 
     public function __construct(private readonly IncidentNotifier $notifier) {}
@@ -80,6 +88,13 @@ final class IncidentWorkflow
                 'status_to' => $to,
             ]);
 
+            $changes = ['status' => ['old' => Incident::STATUS_LABELS[$from], 'new' => Incident::STATUS_LABELS[$to]]];
+
+            if ($action === 'resolve') {
+                $changes['resolution_notes'] = ['redacted' => true];
+            }
+
+            Audit::record(self::EVENTS[$action], $locked, $changes, $actor);
             $this->notifier->notify($locked, self::NOTICES[$action], $actor);
 
             return $locked;

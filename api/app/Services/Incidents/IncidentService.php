@@ -10,6 +10,8 @@ use App\Models\Incident;
 use App\Models\IncidentComment;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\Audit\Audit;
+use App\Support\Audit\AuditDiff;
 use App\Support\Incidents\IncidentCodes;
 use App\Support\Incidents\IncidentStateMachine;
 use App\Support\Tenancy\TenantLock;
@@ -27,6 +29,12 @@ use Throwable;
 final class IncidentService
 {
     public const CENTER_GONE = 'El centro seleccionado no existe.';
+
+    /** Campos de la incidencia que se auditan con su valor (hito 6C, §3.2). */
+    public const AUDITED_FIELDS = ['title', 'incident_date'];
+
+    /** La descripción (cifrada) se marca cambiada sin valor. */
+    public const REDACTED_FIELDS = ['description'];
 
     public function __construct(
         private readonly IncidentMentions $mentions,
@@ -66,6 +74,7 @@ final class IncidentService
 
                 $this->attachments->attach($incident, $pending, $actor);
                 $mentioned = $this->mentions->sync($incident, null, $attributes['description'], 'description');
+                Audit::record('incident.created', $incident, [], $actor);
                 $this->notifier->notify($incident, IncidentNotifier::CREATED, $actor, $mentioned);
 
                 return $incident->refresh();
@@ -86,7 +95,14 @@ final class IncidentService
             $locked = IncidentLocks::lock($incident, $actor, 'update');
             IncidentStateMachine::assertNotResolved($locked->status);
 
+            $before = self::auditValues($locked);
             $locked->fill($attributes)->forceFill(['updated_by' => $actor->id])->save();
+            $changes = AuditDiff::between($before, self::auditValues($locked), self::AUDITED_FIELDS, self::REDACTED_FIELDS);
+
+            if ($changes !== []) {
+                Audit::record('incident.updated', $locked, $changes, $actor);
+            }
+
             $mentioned = $this->mentions->sync($locked, null, $attributes['description'], 'description');
 
             if ($mentioned !== []) {
@@ -123,8 +139,21 @@ final class IncidentService
 
             $locked->delete();
             File::query()->whereKey($files->modelKeys())->delete();
+            Audit::record('incident.deleted', $locked);
             IncidentAttachments::discardAfterCommit($files);
         });
+    }
+
+    /**
+     * @return array{title: string, incident_date: string, description: string}
+     */
+    private static function auditValues(Incident $incident): array
+    {
+        return [
+            'title' => $incident->title,
+            'incident_date' => $incident->incident_date->toDateString(),
+            'description' => $incident->description,
+        ];
     }
 
     /**
