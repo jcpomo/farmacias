@@ -3,8 +3,8 @@
 #   - `docker compose config` es válido con la plantilla de variables de cada entorno;
 #   - la API (api, worker, scheduler y migrate) recibe todas las variables de api/.env.example, salvo las de IGNORED;
 #   - solo `api` está en la red de Traefik y ningún servicio publica puertos;
-#   - api, worker, scheduler y migrate no reciben las contraseñas de root ni de migración de MariaDB (salvo migrate, que usa
-#     la suya como DB_PASSWORD), y backup no recibe ninguna identidad (clave privada) de age, solo el destinatario;
+#   - api, worker y scheduler no reciben las contraseñas de root ni de migración de MariaDB; migrate no recibe la de root
+#     (su contraseña de migración va como DB_PASSWORD, que es legítima), y backup no recibe ninguna identidad (clave privada) de age, solo el destinatario;
 #   - producción tiene el servicio backup y staging solo con el perfil `copias`.
 # Uso: ops/dokploy/check-env.sh
 set -euo pipefail
@@ -72,10 +72,10 @@ check() { # salida compose plantilla perfil extra-ignoradas...
 }
 
 # Variables que un servicio no debe recibir (claves del entorno resuelto, en JSON por stdin).
-leaks_app() { # api, worker y scheduler: contraseñas de root o de migración
-    jq -r '[.services | to_entries[] | select(.key == "api" or .key == "worker" or .key == "scheduler")
-        | .key as $s | .value.environment // {} | keys[]
-        | select(. == "DB_ROOT_PASSWORD" or . == "DB_MIGRATE_PASSWORD" or . == "MARIADB_ROOT_PASSWORD" or . == "GESFAR_MIGRATE_PASSWORD")
+leaks_app() { # api, worker, scheduler y migrate: contraseña de root; y la de migración, salvo en migrate
+    jq -r '[.services | to_entries[] | select(.key | IN("api", "worker", "scheduler", "migrate")) | .key as $s | .value.environment // {} | keys[]
+        | select(. == "DB_ROOT_PASSWORD" or . == "MARIADB_ROOT_PASSWORD"
+            or ($s != "migrate" and (. == "DB_MIGRATE_PASSWORD" or . == "GESFAR_MIGRATE_PASSWORD")))
         | $s + ":" + .] | join(" ")'
 }
 leaks_backup() { # backup: identidad o clave privada de age (AGE_RECIPIENT es la clave pública y sí se permite)
@@ -96,6 +96,8 @@ check "$WORK/staging-copias.json" compose.staging.yml staging.env.example copias
 # Prueba negativa: las comprobaciones de fugas detectan un compose que las tiene.
 bad=$(jq '.services.worker.environment.DB_ROOT_PASSWORD = "x" | .services.backup.environment.AGE_IDENTITY = "x"' "$WORK/production.json")
 [[ -n "$(leaks_app <<<"$bad")" ]] || fail "prueba negativa: no se detecta DB_ROOT_PASSWORD en worker"
+leaks_migrate=$(jq '.services.migrate.environment.DB_ROOT_PASSWORD = "x"' "$WORK/production.json")
+[[ "$(leaks_app <<<"$leaks_migrate")" == "migrate:DB_ROOT_PASSWORD" ]] || fail "prueba negativa: no se detecta DB_ROOT_PASSWORD en migrate"
 [[ -n "$(leaks_backup <<<"$bad")" ]] || fail "prueba negativa: no se detecta AGE_IDENTITY en backup"
 [[ -z "$(leaks_app <<<"$(cat "$WORK/production.json")")" ]] || fail "prueba negativa: falso positivo en producción"
 

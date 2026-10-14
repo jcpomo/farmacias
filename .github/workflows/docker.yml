@@ -12,11 +12,15 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   images:
     runs-on: ubuntu-latest
+    # packages: write solo se usa en los pasos de publicación, que solo corren en push (en los PR nunca se publica).
+    permissions:
+      contents: read
+      packages: write
     env:
       API_IMAGE: gesfar-api:ci
       BACKUP_IMAGE: gesfar-backup:ci
@@ -31,7 +35,7 @@ jobs:
           --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Shellcheck de los scripts de operación
         run: >-
@@ -44,10 +48,10 @@ jobs:
       - name: Compose de Dokploy (variables y redes)
         run: ops/dokploy/check-env.sh
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Construir gesfar-api
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: api
           load: true
@@ -56,7 +60,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=gesfar-api
 
       - name: Construir gesfar-backup
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ops/backup
           load: true
@@ -104,8 +108,24 @@ jobs:
       - name: Copias y restauración (MariaDB, MinIO y Mailpit desechables)
         run: ops/backup/test.sh
 
-  # Solo en push a develop/main y solo después de que pasen todas las comprobaciones. Reconstruye con la caché de
-  # GitHub Actions (mismo contexto y alcance que `images`), de modo que se publica lo mismo que se probó.
+      - name: Entrar en GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar las imágenes probadas con la etiqueta del commit
+        if: github.event_name == 'push'
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for name in gesfar-api gesfar-backup; do
+            docker tag "${name}:ci" "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
+            docker push "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
+          done
+
+  # Añade la etiqueta de la rama a las imágenes que ya publicó `images` (sin reconstruir nada).
   publish:
     needs: images
     if: github.event_name == 'push'
@@ -114,35 +134,17 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Propietario de GHCR en minúsculas
-        run: echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publicar gesfar-api
-        uses: docker/build-push-action@v6
-        with:
-          context: api
-          push: true
-          tags: |
-            ghcr.io/${{ env.OWNER }}/gesfar-api:${{ github.sha }}
-            ghcr.io/${{ env.OWNER }}/gesfar-api:${{ github.ref_name }}
-          cache-from: type=gha,scope=gesfar-api
-
-      - name: Publicar gesfar-backup
-        uses: docker/build-push-action@v6
-        with:
-          context: ops/backup
-          push: true
-          tags: |
-            ghcr.io/${{ env.OWNER }}/gesfar-backup:${{ github.sha }}
-            ghcr.io/${{ env.OWNER }}/gesfar-backup:${{ github.ref_name }}
-          cache-from: type=gha,scope=gesfar-backup
+      - name: Etiquetar con la rama
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for name in gesfar-api gesfar-backup; do
+            docker buildx imagetools create -t "ghcr.io/${owner}/${name}:${GITHUB_REF_NAME}" "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
+          done
