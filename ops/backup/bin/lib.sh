@@ -79,9 +79,12 @@ finish() {
     exit "$code"
 }
 
-heartbeat() {
-    [[ -n "${HEARTBEAT_URL:-}" ]] || return 0
-    curl --silent --show-error --fail --max-time 10 --retry 3 --retry-connrefused --output /dev/null "$HEARTBEAT_URL" \
+# Avisa al monitor externo de que el trabajo terminó bien: sin argumento, HEARTBEAT_URL (copia diaria); con uno, esa
+# URL (backup-binlogs.sh usa BINLOG_HEARTBEAT_URL, opcional). Una URL vacía no hace nada.
+heartbeat() { # [url]
+    local url=${1-${HEARTBEAT_URL:-}}
+    [[ -n "$url" ]] || return 0
+    curl --silent --show-error --fail --max-time 10 --retry 3 --retry-connrefused --output /dev/null "$url" \
         || log "AVISO: no se pudo enviar el heartbeat"
 }
 

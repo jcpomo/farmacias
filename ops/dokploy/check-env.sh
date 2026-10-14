@@ -5,7 +5,9 @@
 #   - solo `api` está en la red de Traefik y ningún servicio publica puertos;
 #   - api, worker y scheduler no reciben las contraseñas de root ni de migración de MariaDB; migrate no recibe la de root
 #     (su contraseña de migración va como DB_PASSWORD, que es legítima), y backup no recibe ninguna identidad (clave privada) de age, solo el destinatario;
-#   - producción tiene el servicio backup y staging solo con el perfil `copias`.
+#   - producción tiene el servicio backup y staging solo con el perfil `copias`;
+#   - todos los servicios llegan a MariaDB por su alias único `gesfar-mariadb` en la red interna (en dokploy-network,
+#     compartida con otros proyectos, puede haber otro servicio `mariadb`), y backup recibe BINLOG_HEARTBEAT_URL.
 # Uso: ops/dokploy/check-env.sh
 set -euo pipefail
 
@@ -68,7 +70,23 @@ check() { # salida compose plantilla perfil extra-ignoradas...
     [[ -z "$leaked" ]] || fail "${compose}: reciben contraseñas de MariaDB que no les corresponden: ${leaked}"
     leaked=$(leaks_backup <<<"$json")
     [[ -z "$leaked" ]] || fail "${compose}: backup recibe una identidad de age: ${leaked}"
+    local hosts
+    hosts=$(db_hosts <<<"$json")
+    [[ -z "$hosts" ]] || fail "${compose}: DB_HOST debe ser ${DB_ALIAS}: ${hosts}"
+    jq -e --arg a "$DB_ALIAS" '.services.mariadb.networks.internal.aliases // [] | index($a) != null' <<<"$json" >/dev/null \
+        || fail "${compose}: mariadb debe tener el alias ${DB_ALIAS} en la red interna"
+    if jq -e '.services | has("backup")' <<<"$json" >/dev/null; then
+        jq -e '.services.backup.environment | has("BINLOG_HEARTBEAT_URL")' <<<"$json" >/dev/null \
+            || fail "${compose}: backup no recibe BINLOG_HEARTBEAT_URL"
+    fi
     printf '%s\n' "$json" >"$output"
+}
+
+# Alias de MariaDB en la red interna: único aunque `api` también esté en dokploy-network.
+DB_ALIAS=gesfar-mariadb
+db_hosts() { # servicios con DB_HOST distinto del alias
+    jq -r --arg a "$DB_ALIAS" '[.services | to_entries[] | select(.value.environment.DB_HOST? != null and .value.environment.DB_HOST != $a)
+        | .key + "=" + .value.environment.DB_HOST] | join(" ")'
 }
 
 # Variables que un servicio no debe recibir (claves del entorno resuelto, en JSON por stdin).
@@ -100,6 +118,8 @@ leaks_migrate=$(jq '.services.migrate.environment.DB_ROOT_PASSWORD = "x"' "$WORK
 [[ "$(leaks_app <<<"$leaks_migrate")" == "migrate:DB_ROOT_PASSWORD" ]] || fail "prueba negativa: no se detecta DB_ROOT_PASSWORD en migrate"
 [[ -n "$(leaks_backup <<<"$bad")" ]] || fail "prueba negativa: no se detecta AGE_IDENTITY en backup"
 [[ -z "$(leaks_app <<<"$(cat "$WORK/production.json")")" ]] || fail "prueba negativa: falso positivo en producción"
+[[ "$(db_hosts <<<"$(jq '.services.worker.environment.DB_HOST = "mariadb"' "$WORK/production.json")")" == "worker=mariadb" ]] \
+    || fail "prueba negativa: no se detecta DB_HOST=mariadb en worker"
 
 if ((failures > 0)); then
     printf '%d comprobaciones fallidas\n' "$failures" >&2

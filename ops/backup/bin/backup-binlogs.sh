@@ -87,4 +87,6 @@ done
 grep -xF -f <(printf '%s\n' "${binlogs[@]}") "$uploaded" >"$WORK_DIR/uploaded" || true
 cp "$WORK_DIR/uploaded" "$uploaded"
 
+# Segundo heartbeat (opcional): un contenedor `backup` caído se nota en ~1 h, no a las 26 h de la copia diaria.
+heartbeat "${BINLOG_HEARTBEAT_URL:-}"
 log "binlogs subidos: ${count} (época ${epoch})"

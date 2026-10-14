@@ -28,7 +28,9 @@ x-api-environment: &api-environment
   LOG_DEPRECATIONS_CHANNEL: "null"
   BCRYPT_ROUNDS: "12"
   DB_CONNECTION: mysql
-  DB_HOST: mariadb
+  # Alias único de MariaDB en la red interna: `api` también está en dokploy-network, compartida con otros proyectos
+  # que pueden tener su propio servicio `mariadb`.
+  DB_HOST: gesfar-mariadb
   DB_PORT: "3306"
   DB_DATABASE: gesfar
   DB_USERNAME: gesfar_app
@@ -152,7 +154,9 @@ services:
     volumes:
       - mariadb-data:/var/lib/mysql
       - ./mariadb/10-gesfar-users.sh:/docker-entrypoint-initdb.d/10-gesfar-users.sh:ro
-    networks: [internal]
+    networks:
+      internal:
+        aliases: [gesfar-mariadb]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -167,7 +171,7 @@ services:
   backup:
     image: ghcr.io/${GHCR_OWNER:?}/gesfar-backup:${BACKUP_IMAGE_TAG:?}
     environment:
-      DB_HOST: mariadb
+      DB_HOST: gesfar-mariadb
       DB_PORT: "3306"
       DB_DATABASE: gesfar
       DB_USERNAME: gesfar_backup
@@ -184,6 +188,8 @@ services:
       ALERT_FROM: ${MAIL_FROM_ADDRESS:?}
       OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:?}
       HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:?}
+      # Opcional: heartbeat de cada subida de binlogs (cada 15 min) para notar en ~1 h un contenedor backup caído.
+      BINLOG_HEARTBEAT_URL: ${BACKUP_BINLOG_HEARTBEAT_URL:-}
     volumes:
       # Solo lectura: lee los binlogs (mysql-bin.*) del directorio de datos como usuario 999 (mysql).
       - mariadb-data:/var/lib/mysql:ro

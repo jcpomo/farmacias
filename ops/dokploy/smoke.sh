@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Arranca en local el compose de producción con imágenes construidas aquí (sin Dokploy, sin AWS) y comprueba el orden
 # de arranque: MariaDB sano → migrate termina bien → api responde en /up; worker, scheduler y backup siguen en marcha.
+# Con un señuelo `mariadb` en dokploy-network (como el de otro proyecto del servidor), la API sigue llegando a su base
+# por el alias único `gesfar-mariadb` de la red interna.
 # Proyecto propio (gesfar-smoke-<pid>) y volúmenes que se borran al salir. Nunca toca la base local `gesfar`.
 #   ops/dokploy/smoke.sh                 construye las imágenes
 #   API_IMAGE=… BACKUP_IMAGE=… ops/dokploy/smoke.sh
@@ -10,6 +12,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 PROJECT="gesfar-smoke-$$"
 TAG="smoke-$$"
+DECOY="${PROJECT}-decoy"
 CREATED_NETWORK=false
 
 if [[ -z "${API_IMAGE:-}" || -z "${BACKUP_IMAGE:-}" ]]; then
@@ -36,6 +39,7 @@ compose() {
 
 cleanup() {
     compose down -v --remove-orphans >/dev/null 2>&1 || true
+    docker rm -f "$DECOY" >/dev/null 2>&1 || true
     docker rmi "ghcr.io/gesfar-smoke/gesfar-api:${TAG}" "ghcr.io/gesfar-smoke/gesfar-backup:${TAG}" >/dev/null 2>&1 || true
     if [[ "$CREATED_NETWORK" == "true" ]]; then
         docker network rm dokploy-network >/dev/null 2>&1 || true
@@ -49,6 +53,9 @@ if ! docker network inspect dokploy-network >/dev/null 2>&1; then
     CREATED_NETWORK=true
 fi
 
+# Señuelo: otro proyecto con un servicio `mariadb` en la red compartida.
+docker run -d --name "$DECOY" --network dokploy-network --network-alias mariadb alpine:3.22 sleep 600 >/dev/null
+
 compose up -d --wait --wait-timeout 180 api worker scheduler backup
 [[ "$(compose ps -a migrate --format '{{.State}} {{.ExitCode}}')" == "exited 0" ]] || {
     compose logs migrate
@@ -61,6 +68,12 @@ status=$(compose exec -T api curl -s -o /dev/null -w '%{http_code}' http://127.0
     echo "FALLO: /up respondió ${status}" >&2
     exit 1
 }
+db_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_internal\").IPAddress}}" "$(compose ps -q mariadb)")
+resolved=$(compose exec -T api getent hosts gesfar-mariadb | awk '{print $1}')
+[[ -n "$db_ip" && "$resolved" == "$db_ip" ]] || {
+    echo "FALLO: desde api, gesfar-mariadb resuelve a '${resolved}' y no a la MariaDB del proyecto (${db_ip})" >&2
+    exit 1
+}
 for service in worker scheduler backup mariadb; do
     [[ "$(compose ps "$service" --format '{{.State}}')" == "running" ]] || {
         compose logs "$service"
@@ -68,4 +81,4 @@ for service in worker scheduler backup mariadb; do
         exit 1
     }
 done
-echo "OK: compose de producción arranca (migrate → api /up 200, worker, scheduler y backup en marcha)"
+echo "OK: compose de producción arranca (migrate → api /up 200, worker, scheduler y backup en marcha; base por gesfar-mariadb)"

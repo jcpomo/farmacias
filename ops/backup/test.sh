@@ -149,7 +149,7 @@ backup_run() { # volumen-de-estado bucket [VAR=valor...] script
         -e AWS_ACCESS_KEY_ID=backup-writer -e AWS_SECRET_ACCESS_KEY="$WRITER_PW" -e AWS_DEFAULT_REGION=eu-south-2 \
         -e AWS_ENDPOINT_URL="http://${S3}:9000" \
         -e SMTP_URL="smtp://${MAIL}:1025" -e SMTP_REQUIRE_TLS=false -e ALERT_FROM=copias@gesfar.test -e OPS_ALERT_EMAIL=ops@gesfar.test \
-        -e HEARTBEAT_URL="http://${HB}:8080/ping" \
+        -e HEARTBEAT_URL="http://${HB}:8080/ping" -e BINLOG_HEARTBEAT_URL="http://${HB}:8080/binlogs" \
         ${extra[@]+"${extra[@]}"} "$BACKUP_IMAGE" "$@"
 }
 
@@ -160,6 +160,7 @@ s3_admin() {
 
 plus_days() { date -u -d "+$1 days" +%F 2>/dev/null || date -u -v+"$1"d +%F; }
 heartbeats() { docker logs "$HB" 2>&1 | grep -c 'GET /ping' || true; }
+binlog_heartbeats() { docker logs "$HB" 2>&1 | grep -c 'GET /binlogs' || true; }
 step "Copia diaria de un domingo día 1 (BACKUP_TODAY=2026-11-01)"
 d7_before=$(plus_days 7)
 d400_before=$(plus_days 400)
@@ -196,11 +197,15 @@ fi
 ok "el usuario de copias solo escribe (no lee)"
 
 grep -q 'GET /ping' <<<"$(docker logs "$HB" 2>&1)" || fail "no llegó el heartbeat"
+[[ "$(binlog_heartbeats)" == "0" ]] || fail "la copia diaria no debe usar el heartbeat de los binlogs"
 ok "heartbeat enviado tras la copia"
 
 step "Cambios después de la copia y subida de binlogs"
 db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Tras Copia', NOW(), NOW())"
+hb_daily_before=$(heartbeats)
 backup_run "${P}-state" gesfar-backups backup-binlogs.sh
+[[ "$(binlog_heartbeats)" == "1" ]] || fail "backup-binlogs.sh no envió su heartbeat (BINLOG_HEARTBEAT_URL)"
+[[ "$(heartbeats)" == "$hb_daily_before" ]] || fail "los binlogs no deben usar el heartbeat de la copia diaria"
 binlog_keys=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix binlogs/ --query 'Contents[].Key' --output text | tr '\t' '\n')
 grep -q '^binlogs/[0-9TZ]*/mysql-bin\.[0-9]*\.zst\.age$' <<<"$binlog_keys" || fail "no se subieron binlogs"
 backup_run "${P}-state" gesfar-backups backup-binlogs.sh
@@ -504,6 +509,7 @@ count_subject() { grep -cFx "$1" <<<"$(mail_subjects)" || true; }
 step "Falta una variable: también alerta y no hay heartbeat"
 n_before=$(count_subject '[Gesfar prueba] Fallo en backup-daily')
 hb_before=$(heartbeats)
+hb_binlog_before=$(binlog_heartbeats)
 if backup_run "${P}-state" "" backup-daily.sh >/dev/null 2>&1; then
     fail "la copia debería fallar sin BACKUP_BUCKET"
 fi
@@ -514,6 +520,7 @@ fi
 [[ "$(count_subject '[Gesfar prueba] Fallo en backup-daily')" == "$((n_before + 1))" ]] || fail "sin alerta de backup-daily por variable ausente"
 [[ "$(count_subject '[Gesfar prueba] Fallo en backup-binlogs')" == "$((n_before_b + 1))" ]] || fail "sin alerta de backup-binlogs por variable ausente"
 [[ "$(heartbeats)" == "$hb_before" ]] || fail "no debe haber heartbeat con una variable ausente"
+[[ "$(binlog_heartbeats)" == "$hb_binlog_before" ]] || fail "no debe haber heartbeat de binlogs con una variable ausente"
 ok "una variable ausente alerta (daily y binlogs) y no envía heartbeat"
 
 step "SHOW BINARY LOGS falla: el trabajo de binlogs falla y alerta"
