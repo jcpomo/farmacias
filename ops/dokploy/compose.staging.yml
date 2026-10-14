@@ -1,0 +1,210 @@
+# Gesfar, staging (spec del hito 7, §2 y §3.1): como producción con la mitad de recursos, Stripe en modo de pruebas,
+# emails a Mailtrap, bucket propio y datos ficticios (StagingDemoSeeder). Sin copias: el servicio backup solo arranca
+# con COMPOSE_PROFILES=copias para el ensayo de restauración de 7C (contra un bucket de copias de staging).
+# Compose Path en Dokploy: ./ops/dokploy/compose.staging.yml; plantilla de variables en staging.env.example.
+name: gesfar-staging
+
+x-api-image: &api-image ghcr.io/${GHCR_OWNER:?}/gesfar-api:${API_IMAGE_TAG:?}
+
+# Variables de la API (api/.env.example). ops/dokploy/check-env.sh comprueba que no falta ninguna.
+x-api-environment: &api-environment
+  APP_NAME: Gesfar
+  APP_ENV: staging
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?}
+  APP_PREVIOUS_KEYS: ${APP_PREVIOUS_KEYS:-}
+  APP_URL: ${APP_URL:?}
+  APP_LOCALE: es
+  APP_FALLBACK_LOCALE: es
+  APP_FAKER_LOCALE: es_ES
+  # `php artisan down` en un contenedor afecta a todos: el modo mantenimiento se guarda en la base (caché database).
+  APP_MAINTENANCE_DRIVER: cache
+  APP_MAINTENANCE_STORE: database
+  FRONT_URL: ${FRONT_URL:?}
+  CORS_ALLOWED_ORIGINS: ${FRONT_URL:?}
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:?}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-debug}
+  LOG_STACK: single
+  LOG_DEPRECATIONS_CHANNEL: "null"
+  BCRYPT_ROUNDS: "12"
+  DB_CONNECTION: mysql
+  DB_HOST: mariadb
+  DB_PORT: "3306"
+  DB_DATABASE: gesfar
+  DB_USERNAME: gesfar_app
+  DB_PASSWORD: ${DB_APP_PASSWORD:?}
+  SESSION_DRIVER: database
+  SESSION_LIFETIME: "120"
+  SANCTUM_EXPIRATION: "480"
+  CACHE_STORE: database
+  QUEUE_CONNECTION: database
+  BROADCAST_CONNECTION: log
+  FILESYSTEM_DISK: local
+  FILES_DISK: s3
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?}
+  AWS_DEFAULT_REGION: eu-south-2
+  AWS_BUCKET: ${AWS_BUCKET:?}
+  AWS_USE_PATH_STYLE_ENDPOINT: "false"
+  MAIL_MAILER: smtp
+  MAIL_SCHEME: smtp
+  MAIL_HOST: ${MAIL_HOST:-sandbox.smtp.mailtrap.io}
+  MAIL_PORT: ${MAIL_PORT:-2525}
+  MAIL_USERNAME: ${MAIL_USERNAME:?}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:?}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
+  MAIL_FROM_NAME: Gesfar (staging)
+  GEOCODER_URL: https://nominatim.openstreetmap.org
+  DEMO_NOTIFY_EMAIL: ${DEMO_NOTIFY_EMAIL:-}
+  STRIPE_KEY: ${STRIPE_KEY:?}
+  STRIPE_SECRET: ${STRIPE_SECRET:?}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?}
+  STRIPE_PRICE_PHARMACY: ${STRIPE_PRICE_PHARMACY:?}
+  STRIPE_PRICE_CENTER: ${STRIPE_PRICE_CENTER:?}
+  STRIPE_PRICE_USER: ${STRIPE_PRICE_USER:?}
+  STRIPE_TAX_RATE_ID: ${STRIPE_TAX_RATE_ID:?}
+  STRIPE_DASHBOARD_URL: https://dashboard.stripe.com/test
+  CASHIER_CURRENCY: eur
+  CASHIER_CURRENCY_LOCALE: es_ES
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?}
+  EXPORT_AGE_RECIPIENT: ${EXPORT_AGE_RECIPIENT:?}
+  EXPORTS_DISK: ${EXPORTS_DISK:-local}
+  EXPORTS_AWS_ACCESS_KEY_ID: ${EXPORTS_AWS_ACCESS_KEY_ID:-}
+  EXPORTS_AWS_SECRET_ACCESS_KEY: ${EXPORTS_AWS_SECRET_ACCESS_KEY:-}
+  EXPORTS_AWS_DEFAULT_REGION: eu-south-2
+  EXPORTS_AWS_BUCKET: ${EXPORTS_AWS_BUCKET:-}
+  EXPORT_BEFORE_PURGE: "false"
+  STAGING_DEMO_PASSWORD: ${STAGING_DEMO_PASSWORD:?}
+
+x-api-service: &api-service
+  image: *api-image
+  environment: *api-environment
+  networks: [internal]
+  restart: unless-stopped
+  depends_on:
+    mariadb:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  api:
+    <<: *api-service
+    # Dokploy (pestaña Domains) añade las etiquetas de Traefik: host staging-api.<dominio>, puerto 8080, HTTPS Let's Encrypt.
+    networks: [internal, dokploy-network]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/up"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  migrate:
+    image: *api-image
+    environment:
+      <<: *api-environment
+      DB_USERNAME: gesfar_migrate
+      DB_PASSWORD: ${DB_MIGRATE_PASSWORD:?}
+    command: ["sh", "-c", "php artisan migrate --force && php artisan gesfar:sync-permissions"]
+    networks: [internal]
+    restart: "no"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
+
+  worker:
+    <<: *api-service
+    command: ["php", "artisan", "queue:work", "--tries=3", "--max-time=3600"]
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 256m }
+
+  scheduler:
+    <<: *api-service
+    command: ["php", "artisan", "schedule:work"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+  mariadb:
+    image: mariadb:11.4
+    command:
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --expire-logs-days=8
+      - --server-id=1
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=256M
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      MARIADB_DATABASE: gesfar
+      GESFAR_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+      GESFAR_MIGRATE_PASSWORD: ${DB_MIGRATE_PASSWORD:?}
+      GESFAR_BACKUP_PASSWORD: ${DB_BACKUP_PASSWORD:?}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./mariadb/10-gesfar-users.sh:/docker-entrypoint-initdb.d/10-gesfar-users.sh:ro
+    networks: [internal]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+  backup:
+    profiles: [copias]
+    image: ghcr.io/${GHCR_OWNER:?}/gesfar-backup:${BACKUP_IMAGE_TAG:-develop}
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_DATABASE: gesfar
+      DB_USERNAME: gesfar_backup
+      DB_PASSWORD: ${DB_BACKUP_PASSWORD:?}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_ENV: staging
+      AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: eu-south-2
+      SMTP_URL: smtp://${MAIL_HOST:-email-smtp.eu-west-1.amazonaws.com}:${MAIL_PORT:-587}
+      SMTP_USERNAME: ${MAIL_USERNAME:?}
+      SMTP_PASSWORD: ${MAIL_PASSWORD:?}
+      ALERT_FROM: ${MAIL_FROM_ADDRESS:?}
+      OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:-}
+      HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+    volumes:
+      # Solo lectura: lee los binlogs (mysql-bin.*) del directorio de datos como usuario 999 (mysql).
+      - mariadb-data:/var/lib/mysql:ro
+      - backup-state:/var/lib/gesfar-backup
+    networks: [internal]
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128m }
+
+networks:
+  internal:
+    driver: bridge
+  dokploy-network:
+    external: true
+
+volumes:
+  mariadb-data:
+  backup-state:
