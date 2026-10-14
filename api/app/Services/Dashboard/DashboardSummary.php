@@ -36,6 +36,21 @@ final class DashboardSummary
     ];
 
     /**
+     * Respuesta de GET /dashboard: cada bloque, null sin su permiso (§4). counts siempre es un objeto; sus recuentos
+     * pueden ser null.
+     *
+     * @return array{shipments: array<string, mixed>|null, incidents: array<string, mixed>|null, counts: array{centers: int|null, pharmacies: int|null, users: int|null}}
+     */
+    public function for(User $user, ?Pharmacy $pharmacy = null): array
+    {
+        return [
+            'shipments' => $user->checkPermissionTo('shipments.view') ? $this->shipments($user, $pharmacy) : null,
+            'incidents' => $user->checkPermissionTo('incidents.view') ? $this->incidents($user, $pharmacy) : null,
+            'counts' => $this->counts($user, $pharmacy),
+        ];
+    }
+
+    /**
      * Albaranes visibles (sin papelera): recuentos por estado de hoy y de la semana (scheduled_at en display_timezone),
      * los que están en ruta (sin fecha) y hasta 5 pendientes o en ruta de hoy por hora. Los borradores solo cuentan si
      * la visibilidad los incluye (el conductor nunca los ve).

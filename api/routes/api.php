@@ -15,6 +15,7 @@ use App\Http\Controllers\Centers\CenterLocationController;
 use App\Http\Controllers\Centers\CenterOptionsController;
 use App\Http\Controllers\Centers\CenterReportController;
 use App\Http\Controllers\Centers\CenterTechnicianController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Files\CenterFileController;
 use App\Http\Controllers\Files\FileController;
 use App\Http\Controllers\Files\PharmacyFileController;
@@ -74,6 +75,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::put('/me/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:password');
     Route::post('/me/avatar', [ProfileController::class, 'storeAvatar']);
     Route::delete('/me/avatar', [ProfileController::class, 'destroyAvatar']);
+
+    Route::get('/dashboard', DashboardController::class)->can('dashboard.view');
 
     Route::get('/pharmacies', [PharmacyController::class, 'index'])->can('viewAny', Pharmacy::class);
     Route::post('/pharmacies', [PharmacyController::class, 'store'])->can('create', Pharmacy::class);
