@@ -44,15 +44,22 @@ send_alert() { # asunto cuerpo
         "$ALERT_FROM" "$OPS_ALERT_EMAIL" "$BACKUP_ENV" "$1" "$(date -R)" "$2" >"$message"
 
     local args=(--silent --show-error --max-time 30 --url "$SMTP_URL" --mail-from "$ALERT_FROM" --mail-rcpt "$OPS_ALERT_EMAIL" --upload-file "$message")
+    local credentials=""
     if [[ -n "${SMTP_USERNAME:-}" ]]; then
-        args+=(--user "${SMTP_USERNAME}:${SMTP_PASSWORD:-}")
+        # Por fichero de configuración (0600) para que la contraseña no salga en la línea de órdenes.
+        local user_pass="${SMTP_USERNAME}:${SMTP_PASSWORD:-}"
+        user_pass=${user_pass//\\/\\\\}
+        user_pass=${user_pass//\"/\\\"}
+        credentials=$(mktemp)
+        (umask 077 && printf 'user = "%s"\n' "$user_pass" >"$credentials")
+        args+=(--config "$credentials")
     fi
     if [[ "${SMTP_REQUIRE_TLS:-true}" == "true" ]]; then
         args+=(--ssl-reqd)
     fi
 
     curl "${args[@]}" || log "AVISO: no se pudo enviar la alerta por email"
-    rm -f "$message"
+    rm -f "$message" ${credentials:+"$credentials"}
 }
 
 # Directorio de trabajo que se borra al salir y, en los scripts programados (ALERT_ON_FAILURE=true), alerta por

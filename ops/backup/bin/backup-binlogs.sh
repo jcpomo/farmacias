@@ -5,9 +5,10 @@ SCRIPT_NAME=backup-binlogs
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
+# start_work primero: si falta una variable, el script también alerta por email.
+start_work
 require_env DB_HOST DB_DATABASE DB_USERNAME DB_PASSWORD BACKUP_BUCKET AGE_RECIPIENT
 : "${BINLOG_DIR:=/var/lib/mysql}"
-start_work
 
 exec 9>"$STATE_DIR/backup-binlogs.lock"
 if ! flock -n 9; then
@@ -19,21 +20,45 @@ defaults="$WORK_DIR/client.cnf"
 write_defaults "$defaults" "$DB_HOST" "${DB_PORT:-3306}" "$DB_USERNAME" "$DB_PASSWORD"
 
 mariadb --defaults-extra-file="$defaults" --batch --skip-column-names -e 'FLUSH BINARY LOGS'
-mapfile -t binlogs < <(mariadb --defaults-extra-file="$defaults" --batch --skip-column-names -e 'SHOW BINARY LOGS' | cut -f1)
+# Primero a una variable: un fallo de SHOW BINARY LOGS (permisos, conexión cortada) aborta por `set -e` y alerta,
+# en vez de leerse como «no hay binlogs».
+logs_output=$(mariadb --defaults-extra-file="$defaults" --batch --skip-column-names -e 'SHOW BINARY LOGS')
+[[ -n "$logs_output" ]] || die "SHOW BINARY LOGS no devolvió ningún binlog (¿binlogs desactivados?)"
+mapfile -t binlogs < <(cut -f1 <<<"$logs_output")
 ((${#binlogs[@]} >= 2)) || {
     log "no hay binlogs cerrados"
     exit 0
 }
 
 uploaded="$STATE_DIR/binlogs-uploaded"
+cursor="$STATE_DIR/binlog-cursor" # «nombre tamaño» del último binlog subido: los cerrados no cambian de tamaño
 touch "$uploaded"
-last_uploaded=$(sort "$uploaded" | tail -n 1)
+last_uploaded=""
+last_size=""
+if [[ -s "$cursor" ]]; then
+    read -r last_uploaded last_size <"$cursor"
+fi
 current_last=${binlogs[-1]}
 
-# Los nombres llevan el índice con ceros a la izquierda: se comparan como texto.
-if [[ -n "$last_uploaded" && "$last_uploaded" > "$current_last" ]]; then
+# Los nombres llevan el índice con ceros a la izquierda: se comparan como texto. La serie se considera renumerada
+# (volumen nuevo, RESET MASTER, restauración) si el último subido es posterior al actual, si sigue en el servidor con
+# otro tamaño (es un fichero nuevo con el mismo nombre) o si falta estando dentro del rango que aún existe.
+renumbered=false
+if [[ -n "$last_uploaded" ]]; then
+    if [[ "$last_uploaded" > "$current_last" ]]; then
+        renumbered=true
+    elif printf '%s\n' "${binlogs[@]}" | grep -qxF "$last_uploaded"; then
+        if [[ "$(stat -c %s "$BINLOG_DIR/$last_uploaded" 2>/dev/null || true)" != "$last_size" ]]; then
+            renumbered=true
+        fi
+    elif [[ ! "$last_uploaded" < "${binlogs[0]}" ]]; then
+        renumbered=true
+    fi
+fi
+if [[ "$renumbered" == "true" ]]; then
     date -u +%Y%m%dT%H%M%SZ >"$STATE_DIR/binlog-epoch"
     : >"$uploaded"
+    rm -f "$cursor"
     send_alert "Binlogs renumerados" \
         "MariaDB ha vuelto a numerar los binlogs (último subido ${last_uploaded}, actual ${current_last}). Se suben en la época $(binlog_epoch). Haz una copia diaria manual (backup-daily.sh) cuanto antes."
 fi
@@ -52,6 +77,7 @@ for name in "${closed[@]}"; do
     zstd --quiet -c "$BINLOG_DIR/$name" | age -r "$AGE_RECIPIENT" >"$encrypted"
     s3_put "$encrypted" "binlogs/${epoch}/${name}.zst.age" "$RETENTION_BINLOG_DAYS"
     echo "$name" >>"$uploaded"
+    echo "$name $(stat -c %s "$BINLOG_DIR/$name")" >"$cursor"
     rm -f "$encrypted"
     count=$((count + 1))
 done

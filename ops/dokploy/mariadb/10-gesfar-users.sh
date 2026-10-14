@@ -1,9 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 : "${MARIADB_DATABASE:?}" "${MARIADB_ROOT_PASSWORD:?}" "${GESFAR_APP_PASSWORD:?}" "${GESFAR_MIGRATE_PASSWORD:?}" "${GESFAR_BACKUP_PASSWORD:?}"
-sql_quote() { printf "'%s'" "${1//\'/\'\'}"; }
+sql_quote() {
+    local value=${1//\\/\\\\}
+    printf "'%s'" "${value//\'/\'\'}"
+}
 db="\`${MARIADB_DATABASE}\`"
-mariadb --protocol=socket -uroot -p"${MARIADB_ROOT_PASSWORD}" <<SQL
+MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --protocol=socket -uroot <<SQL
 CREATE USER IF NOT EXISTS 'gesfar_app'@'%' IDENTIFIED BY $(sql_quote "$GESFAR_APP_PASSWORD");
 ALTER USER 'gesfar_app'@'%' IDENTIFIED BY $(sql_quote "$GESFAR_APP_PASSWORD");
 GRANT SELECT, INSERT, UPDATE, DELETE, LOCK TABLES ON ${db}.* TO 'gesfar_app'@'%';

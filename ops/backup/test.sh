@@ -148,7 +148,11 @@ s3_admin() {
         -e AWS_DEFAULT_REGION=eu-south-2 -e AWS_ENDPOINT_URL="http://${S3}:9000" -e HOME=/tmp "$BACKUP_IMAGE" "$@"
 }
 
+plus_days() { date -u -d "+$1 days" +%F 2>/dev/null || date -u -v+"$1"d +%F; }
+heartbeats() { docker logs "$HB" 2>&1 | grep -c 'GET /ping' || true; }
 step "Copia diaria de un domingo día 1 (BACKUP_TODAY=2026-11-01)"
+d7_before=$(plus_days 7)
+d400_before=$(plus_days 400)
 backup_run "${P}-state" gesfar-backups BACKUP_TODAY=2026-11-01 backup-daily.sh
 keys=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --query 'Contents[].Key' --output text | tr '\t' '\n')
 for prefix in daily weekly monthly; do
@@ -162,9 +166,9 @@ monthly_key=$(grep '^db/monthly/.*\.sql\.zst\.age$' <<<"$keys" | head -n 1)
 retention=$(s3_admin aws s3api get-object-retention --bucket gesfar-backups --key "$daily_key" --query 'Retention.[Mode,RetainUntilDate]' --output text)
 [[ "$retention" == COMPLIANCE* ]] || fail "la copia diaria no tiene Object Lock compliance (${retention})"
 until_daily=$(cut -f2 <<<"$retention" | cut -c1-10)
-[[ "$until_daily" == "$(date -u -d '+7 days' +%F 2>/dev/null || date -u -v+7d +%F)" ]] || fail "retención diaria inesperada: ${until_daily}"
+[[ "$until_daily" == "$d7_before" || "$until_daily" == "$(plus_days 7)" ]] || fail "retención diaria inesperada: ${until_daily}"
 until_monthly=$(s3_admin aws s3api get-object-retention --bucket gesfar-backups --key "$monthly_key" --query 'Retention.RetainUntilDate' --output text | cut -c1-10)
-[[ "$until_monthly" == "$(date -u -d '+400 days' +%F 2>/dev/null || date -u -v+400d +%F)" ]] || fail "retención mensual inesperada: ${until_monthly}"
+[[ "$until_monthly" == "$d400_before" || "$until_monthly" == "$(plus_days 400)" ]] || fail "retención mensual inesperada: ${until_monthly}"
 ok "Object Lock compliance: 7 días la diaria y 400 la mensual"
 
 s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups/${daily_key}" - >"$WORK/raw.age"
@@ -192,9 +196,13 @@ grep -q '^binlogs/[0-9TZ]*/mysql-bin\.[0-9]*\.zst\.age$' <<<"$binlog_keys" || fa
 backup_run "${P}-state" gesfar-backups backup-binlogs.sh
 [[ "$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix binlogs/ --query 'length(Contents)' --output text)" \
     == "$(($(wc -l <<<"$binlog_keys") + 1))" ]] || fail "la segunda pasada debería subir solo el binlog nuevo"
+binlog_key=$(grep '^binlogs/' <<<"$binlog_keys" | head -n 1)
+s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups/${binlog_key}" - >"$WORK/binlog.age"
+grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$WORK/binlog.age")" || fail "el binlog no está cifrado con age"
 ok "binlogs cerrados subidos y cifrados; una segunda pasada solo sube el nuevo"
 
 step "Alerta por email cuando falla una copia"
+hb_before=$(heartbeats)
 if backup_run "${P}-state" gesfar-backups DB_PASSWORD=incorrecta backup-daily.sh >/dev/null 2>&1; then
     fail "la copia debería fallar con una contraseña incorrecta"
 fi
@@ -202,5 +210,54 @@ subjects=$(docker run --rm --network "$NET" "$BACKUP_IMAGE" curl -fsS "http://${
     docker run --rm -i "$BACKUP_IMAGE" jq -r '.messages[].Subject')
 grep -q '^\[Gesfar prueba\] Fallo en backup-daily$' <<<"$subjects" || fail "no llegó la alerta (asuntos: ${subjects})"
 ok "alerta enviada a OPS_ALERT_EMAIL"
+[[ "$(heartbeats)" == "$hb_before" ]] || fail "una copia fallida no debe enviar heartbeat"
+ok "una copia fallida no envía heartbeat"
+
+mail_subjects() {
+    docker run --rm --network "$NET" "$BACKUP_IMAGE" curl -fsS "http://${MAIL}:8025/api/v1/messages?limit=500" | \
+        docker run --rm -i "$BACKUP_IMAGE" jq -r '.messages[].Subject'
+}
+count_subject() { grep -cFx "$1" <<<"$(mail_subjects)" || true; }
+
+step "Falta una variable: también alerta y no hay heartbeat"
+n_before=$(count_subject '[Gesfar prueba] Fallo en backup-daily')
+hb_before=$(heartbeats)
+if backup_run "${P}-state" "" backup-daily.sh >/dev/null 2>&1; then
+    fail "la copia debería fallar sin BACKUP_BUCKET"
+fi
+n_before_b=$(count_subject '[Gesfar prueba] Fallo en backup-binlogs')
+if backup_run "${P}-state" "" backup-binlogs.sh >/dev/null 2>&1; then
+    fail "los binlogs deberían fallar sin BACKUP_BUCKET"
+fi
+[[ "$(count_subject '[Gesfar prueba] Fallo en backup-daily')" == "$((n_before + 1))" ]] || fail "sin alerta de backup-daily por variable ausente"
+[[ "$(count_subject '[Gesfar prueba] Fallo en backup-binlogs')" == "$((n_before_b + 1))" ]] || fail "sin alerta de backup-binlogs por variable ausente"
+[[ "$(heartbeats)" == "$hb_before" ]] || fail "no debe haber heartbeat con una variable ausente"
+ok "una variable ausente alerta (daily y binlogs) y no envía heartbeat"
+
+step "SHOW BINARY LOGS falla: el trabajo de binlogs falla y alerta"
+db_root -e "REVOKE BINLOG MONITOR ON *.* FROM 'gesfar_backup'@'%'" || true
+db_root -e "REVOKE REPLICATION CLIENT ON *.* FROM 'gesfar_backup'@'%'" 2>/dev/null || true
+n_before_b=$(count_subject '[Gesfar prueba] Fallo en backup-binlogs')
+if backup_run "${P}-state2" gesfar-backups backup-binlogs.sh >/dev/null 2>&1; then
+    fail "backup-binlogs.sh debería fallar si SHOW BINARY LOGS falla"
+fi
+[[ "$(count_subject '[Gesfar prueba] Fallo en backup-binlogs')" == "$((n_before_b + 1))" ]] || fail "sin alerta cuando falla SHOW BINARY LOGS"
+db_root -e "GRANT BINLOG MONITOR ON *.* TO 'gesfar_backup'@'%'"
+ok "un fallo de SHOW BINARY LOGS no se confunde con «no hay binlogs»"
+
+step "El servidor renumera los binlogs después del cursor"
+backup_run "${P}-state2" gesfar-backups backup-binlogs.sh >/dev/null 2>&1
+epoch_a=$(docker run --rm -v "${P}-state2:/s" "$BACKUP_IMAGE" cat /s/binlog-epoch)
+db_root -e "RESET MASTER"
+for _ in 1 2 3 4 5 6 7 8; do db_root -e "FLUSH BINARY LOGS"; done
+n_renum=$(count_subject '[Gesfar prueba] Binlogs renumerados')
+sleep 1
+backup_run "${P}-state2" gesfar-backups backup-binlogs.sh >/dev/null 2>&1
+epoch_b=$(docker run --rm -v "${P}-state2:/s" "$BACKUP_IMAGE" cat /s/binlog-epoch)
+[[ "$epoch_a" != "$epoch_b" ]] || fail "la época no cambió tras renumerar"
+[[ "$(count_subject '[Gesfar prueba] Binlogs renumerados')" == "$((n_renum + 1))" ]] || fail "sin alerta de binlogs renumerados"
+new_series=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix "binlogs/${epoch_b}/" --query 'length(Contents)' --output text)
+[[ "$new_series" =~ ^[0-9]+$ && "$new_series" -ge 1 ]] || fail "la serie nueva de binlogs no se subió (${new_series})"
+ok "una serie de binlogs renumerada se detecta, alerta y se sube en una época nueva"
 
 printf '\nOK: %d comprobaciones de copias y restauración\n' "$PASSED"

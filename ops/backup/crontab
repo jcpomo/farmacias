@@ -1,3 +1,4 @@
 # Hora de Europe/Madrid (TZ de la imagen).
 30 3 * * * backup-daily.sh
-*/15 * * * * backup-binlogs.sh
+# Cada 15 minutos, desfasado de la copia diaria de las 03:30 (comparten el estado en el volumen).
+5,20,35,50 * * * * backup-binlogs.sh

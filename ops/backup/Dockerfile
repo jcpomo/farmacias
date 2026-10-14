@@ -1,4 +1,6 @@
 # Imagen de copias de Gesfar (spec del hito 7, §5.1): volcado diario y binlogs cifrados con age hacia S3.
+# mariadb-binlog solo lo trae el paquete `mariadb` (el servidor completo; mariadb-client no lo incluye, comprobado en
+# Alpine 3.22), por eso se instala; no se arranca ningún servidor.
 # Las versiones de los paquetes las fija la rama de Alpine; mariadb-client y mariadb (por mariadb-binlog) son la 11.4,
 # la misma serie que el servidor.
 FROM alpine:3.22

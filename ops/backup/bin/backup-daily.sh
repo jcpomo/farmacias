@@ -5,8 +5,9 @@ SCRIPT_NAME=backup-daily
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-require_env DB_HOST DB_DATABASE DB_USERNAME DB_PASSWORD BACKUP_BUCKET AGE_RECIPIENT
+# start_work primero: si falta una variable, el script también alerta por email.
 start_work
+require_env DB_HOST DB_DATABASE DB_USERNAME DB_PASSWORD BACKUP_BUCKET AGE_RECIPIENT
 
 exec 9>"$STATE_DIR/backup-daily.lock"
 flock -n 9 || die "ya hay una copia diaria en curso"
