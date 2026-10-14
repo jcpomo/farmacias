@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    // Cloudflare Turnstile (hito 7, §4.2): CAPTCHA del alta, la solicitud de demostración y la invitación pública.
+    'turnstile' => [
+        'secret_key' => env('TURNSTILE_SECRET_KEY'),
+        'url' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        'timeout' => 5,
+    ],
 ];

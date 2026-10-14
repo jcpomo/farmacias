@@ -18,6 +18,7 @@ function signupPayload(array $overrides = []): array
         'owner' => ['name' => 'Ana', 'last_name' => 'Sol', 'email' => 'ana@farmaciasol.es'],
         'accept_terms' => true,
         'accept_privacy' => true,
+        'captcha_token' => 'captcha-ok',
     ], $overrides);
 }
 

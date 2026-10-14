@@ -20,9 +20,11 @@ use Database\Factories\CenterFactory;
 use Database\Factories\CenterInvitationFactory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\FakeCaptchaVerifier;
 
 /**
  * Cliente con dos farmacias y una invitación a ambas creada por su Titular.
@@ -56,7 +58,7 @@ function publicCenterBody(array $overrides = []): array
 {
     return array_replace(
         Arr::except(CenterFactory::payload(), ['status']),
-        ['nombre_centro' => 'Residencia Los Olivos', 'consentimiento' => true],
+        ['nombre_centro' => 'Residencia Los Olivos', 'consentimiento' => true, 'captcha_token' => 'captcha-ok'],
         $overrides,
     );
 }
@@ -259,5 +261,34 @@ it('si un reenvío cambió el token tras resolver el enlace, complete responde 4
         ->toThrow(function (ApiException $e): void {
             expect($e->status)->toBe(404);
         });
+    inTenant($s['tenant'], fn () => expect(Center::query()->count())->toBe(0));
+});
+
+it('exige captcha_token y no gasta la invitación si Turnstile lo rechaza o no responde', function () {
+    Exceptions::fake();
+    $s = submissionScenario();
+
+    $this->postJson($s['url'], Arr::except(publicCenterBody(), ['captcha_token']))
+        ->assertStatus(422)->assertJsonValidationErrors(['captcha_token' => 'Completa la comprobación de seguridad.']);
+    $this->postJson($s['url'], publicCenterBody(['captcha_token' => FakeCaptchaVerifier::INVALID_TOKEN]))
+        ->assertStatus(422)->assertJsonValidationErrors('captcha_token');
+    captcha()->unavailable = true;
+    $this->postJson($s['url'], publicCenterBody())->assertStatus(503)->assertJsonPath('code', 'CAPTCHA_UNAVAILABLE');
+
+    inTenant($s['tenant'], function () use ($s): void {
+        expect(Center::query()->count())->toBe(0)
+            ->and($s['invitation']->fresh()?->status())->toBe(CenterInvitationStatus::Pending);
+    });
+});
+
+it('fuera de local sin TURNSTILE_SECRET_KEY el envío responde 500 y no crea nada; ver la invitación sigue funcionando', function () {
+    Exceptions::fake();
+    $s = submissionScenario();
+    app()->detectEnvironment(fn () => 'production');
+    config(['services.turnstile.secret_key' => null]);
+
+    $this->getJson($s['url'])->assertOk();
+    $this->postJson($s['url'], publicCenterBody())->assertStatus(500);
+
     inTenant($s['tenant'], fn () => expect(Center::query()->count())->toBe(0));
 });

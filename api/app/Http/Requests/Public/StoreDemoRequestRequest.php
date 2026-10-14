@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Public;
 
+use App\Rules\ValidCaptcha;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 
@@ -38,6 +39,23 @@ class StoreDemoRequestRequest extends FormRequest
             'message' => ['nullable', 'string', 'max:2000'],
             'privacy_accepted' => ['accepted'],
             'website' => ['nullable', 'string', 'max:255'],
+            ...ValidCaptcha::rules(),
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return ValidCaptcha::messages();
+    }
+
+    /**
+     * @return list<ValidCaptcha>
+     */
+    public function after(): array
+    {
+        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 }

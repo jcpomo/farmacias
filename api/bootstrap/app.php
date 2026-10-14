@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\HealthController;
+use App\Http\Middleware\EnsureCaptchaConfigured;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
@@ -34,6 +35,8 @@ return Application::configure(basePath: dirname(__DIR__))
             | Request::HEADER_X_FORWARDED_PROTO);
         $middleware->preventRequestsDuringMaintenance(except: ['/up']);
         $middleware->redirectGuestsTo(fn () => null);
+        // Formularios públicos con Turnstile (hito 7, §4.2): sin secreto fuera de local/testing, 500.
+        $middleware->alias(['captcha' => EnsureCaptchaConfigured::class]);
         // EnsureTwoFactor (hito 7, §4.1): el token de solo configuración de la verificación en dos pasos no entra aquí.
         $middleware->group('tenant', [
             ResolveTenant::class,

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\BillingGateway;
+use App\Contracts\CaptchaVerifier;
 use App\Contracts\Geocoder;
 use App\Models\Center;
 use App\Models\Pharmacy;
@@ -10,6 +11,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\Channels\TenantDatabaseChannel;
 use App\Services\Billing\StripeBillingGateway;
+use App\Services\Captcha\TurnstileVerifier;
 use App\Services\Geocoding\NominatimGeocoder;
 use App\Services\Purge\AuditPurger;
 use App\Services\Purge\CentersPurger;
@@ -42,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(BillingGateway::class, StripeBillingGateway::class);
         $this->app->bind(Geocoder::class, NominatimGeocoder::class);
+        $this->app->bind(CaptchaVerifier::class, TurnstileVerifier::class);
         // Canal database de los avisos (hito 6A): guarda tenant_id desde TenantContext. ChannelManager lo resuelve por esta clase.
         $this->app->bind(DatabaseChannel::class, TenantDatabaseChannel::class);
 
@@ -69,8 +72,12 @@ class AppServiceProvider extends ServiceProvider
         // Política única de contraseña: alta, recuperación y cambio desde el perfil.
         PasswordRule::defaults(fn () => PasswordRule::min(8)->letters()->numbers());
 
-        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
-            ->by(self::loginKey($request->input('email')).'|'.$request->ip()));
+        // Login (hito 7, §4.2): 5 por minuto por email+IP y, sumando todos los emails, 30 por minuto y 200 por hora por IP.
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(5)->by(self::loginKey($request->input('email')).'|'.$request->ip()),
+            Limit::perMinute(30)->by('login-ip|'.$request->ip()),
+            Limit::perHour(200)->by('login-ip-hour|'.$request->ip()),
+        ]);
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
         RateLimiter::for('signup', fn (Request $request) => [

@@ -27,6 +27,7 @@ enum ErrorCode: string
     case InvitationExpired = 'INVITATION_EXPIRED';
     case TwoFactorRequired = 'TWO_FACTOR_REQUIRED';
     case TwoFactorChallengeExpired = 'TWO_FACTOR_CHALLENGE_EXPIRED';
+    case CaptchaUnavailable = 'CAPTCHA_UNAVAILABLE';
     case HttpError = 'HTTP_ERROR';
     case ServerError = 'SERVER_ERROR';
 }

@@ -207,15 +207,15 @@ Route::middleware(['auth:sanctum', 'tenant.billing'])->group(function (): void {
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook']);
 
 Route::get('/public/pricing', PricingController::class)->middleware('throttle:60,1');
-Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware('throttle:demo');
-Route::post('/public/signup', [SignupController::class, 'store'])->middleware('throttle:signup');
+Route::post('/public/demo-requests', [PublicDemoRequestController::class, 'store'])->middleware(['throttle:demo', 'captcha']);
+Route::post('/public/signup', [SignupController::class, 'store'])->middleware(['throttle:signup', 'captcha']);
 
 Route::middleware(['throttle:center-invitation', ResolveCenterInvitation::class])
     ->prefix('public/center-invitations')
     ->controller(PublicCenterInvitationController::class)
     ->group(function (): void {
         Route::get('/{token}', 'show')->where('token', '[A-Za-z0-9]{64}');
-        Route::post('/{token}', 'store')->where('token', '[A-Za-z0-9]{64}');
+        Route::post('/{token}', 'store')->where('token', '[A-Za-z0-9]{64}')->middleware('captcha');
     });
 
 Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(function (): void {

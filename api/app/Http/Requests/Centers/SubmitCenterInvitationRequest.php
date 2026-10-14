@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Centers;
 
 use App\Models\Center;
+use App\Rules\ValidCaptcha;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 
@@ -34,6 +35,7 @@ final class SubmitCenterInvitationRequest extends FormRequest
         return [
             ...Arr::except(CenterRules::forCreate($this->all()), ['status']),
             'consentimiento' => ['required', 'accepted'],
+            ...ValidCaptcha::rules(),
         ];
     }
 
@@ -43,9 +45,18 @@ final class SubmitCenterInvitationRequest extends FormRequest
     public function messages(): array
     {
         return [
+            ...ValidCaptcha::messages(),
             'consentimiento.required' => self::CONSENT_MESSAGE,
             'consentimiento.accepted' => self::CONSENT_MESSAGE,
         ];
+    }
+
+    /**
+     * @return list<ValidCaptcha>
+     */
+    public function after(): array
+    {
+        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 
     /**

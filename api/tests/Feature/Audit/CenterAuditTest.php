@@ -139,7 +139,7 @@ it('el centro creado por invitación pública queda sin autor', function () {
     inTenant($s['tenant'], fn () => CenterInvitation::factory()->withToken($token)->create([
         'pharmacy_ids' => [$s['a']->id], 'created_by' => $s['owner']->id,
     ]));
-    $body = array_replace(Arr::except(CenterFactory::payload(), ['status']), ['nombre_centro' => 'Residencia Invitada', 'consentimiento' => true]);
+    $body = array_replace(Arr::except(CenterFactory::payload(), ['status']), ['nombre_centro' => 'Residencia Invitada', 'consentimiento' => true, 'captcha_token' => 'captcha-ok']);
 
     $this->postJson("/api/public/center-invitations/{$token}", $body)->assertCreated();
 

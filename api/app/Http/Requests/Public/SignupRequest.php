@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Public;
 
+use App\Rules\ValidCaptcha;
 use App\Support\Billing\PlanQuantities;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
@@ -43,6 +44,7 @@ class SignupRequest extends FormRequest
             'accept_terms' => ['accepted'],
             'accept_privacy' => ['accepted'],
             'website' => ['nullable', 'string', 'max:255'],
+            ...ValidCaptcha::rules(),
         ];
     }
 
@@ -52,7 +54,16 @@ class SignupRequest extends FormRequest
     public function messages(): array
     {
         return [
+            ...ValidCaptcha::messages(),
             'owner.email.unique' => 'Ya existe una cuenta de Gesfar con este email. Inicia sesión o recupera tu contraseña. Si trabajabas para otra farmacia, pídele que te elimine.',
         ];
+    }
+
+    /**
+     * @return list<ValidCaptcha>
+     */
+    public function after(): array
+    {
+        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 }

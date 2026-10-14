@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
+use App\Contracts\CaptchaVerifier;
 use App\Contracts\Geocoder;
 use App\Models\AuditLog;
 use App\Models\Center;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\FakeBillingGateway;
+use Tests\Support\FakeCaptchaVerifier;
 use Tests\Support\FakeGeocoder;
 use Tests\TestCase;
 
@@ -85,6 +87,12 @@ function geocoder(): FakeGeocoder
 {
     /** @var FakeGeocoder */
     return app(Geocoder::class);
+}
+
+function captcha(): FakeCaptchaVerifier
+{
+    /** @var FakeCaptchaVerifier */
+    return app(CaptchaVerifier::class);
 }
 
 /**

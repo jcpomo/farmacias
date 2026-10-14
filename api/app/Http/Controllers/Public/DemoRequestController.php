@@ -22,7 +22,7 @@ class DemoRequestController extends Controller
             return response()->json(['data' => ['message' => self::THANKS]], 201);
         }
 
-        $demo = new DemoRequest($request->safe()->except(['privacy_accepted', 'website']));
+        $demo = new DemoRequest($request->safe()->except(['privacy_accepted', 'website', 'captcha_token']));
         $demo->status = DemoRequestStatus::New;
         $demo->privacy_accepted_at = now();
         $demo->ip = $request->ip();

@@ -21,6 +21,7 @@ function validDemo(array $overrides = []): array
         'num_pharmacies' => 2,
         'message' => 'Queremos ver la gestión de albaranes.',
         'privacy_accepted' => true,
+        'captcha_token' => 'captcha-ok',
     ], $overrides);
 }
 
