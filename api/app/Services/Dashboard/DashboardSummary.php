@@ -139,6 +139,24 @@ final class DashboardSummary
     }
 
     /**
+     * Tamaño del cliente según lo que ve quien pide: centros activos, farmacias vivas y usuarios activos. Cada recuento
+     * es null sin su permiso de ver. Con $pharmacy, los centros que atiende y los usuarios asignados a ella; las
+     * farmacias no cambian.
+     *
+     * @return array{centers: int|null, pharmacies: int|null, users: int|null}
+     */
+    public function counts(User $user, ?Pharmacy $pharmacy = null): array
+    {
+        $pharmacyId = $pharmacy?->id;
+
+        return [
+            'centers' => $user->checkPermissionTo('centers.view') ? $this->activeCenters($user, $pharmacyId) : null,
+            'pharmacies' => $user->checkPermissionTo('pharmacies.view') ? Pharmacy::query()->visibleTo($user)->count() : null,
+            'users' => $user->checkPermissionTo('users.view') ? $this->activeUsers($user, $pharmacyId) : null,
+        ];
+    }
+
+    /**
      * @return Builder<Incident>
      */
     private function incidentQuery(User $user, ?int $pharmacyId): Builder
@@ -150,6 +168,31 @@ final class DashboardSummary
         }
 
         return $query;
+    }
+
+    private function activeCenters(User $user, ?int $pharmacyId): int
+    {
+        $query = Center::query()->visibleTo($user)->where('centers.status', Center::STATUS_ACTIVE);
+
+        if ($pharmacyId !== null) {
+            $query->whereIn('centers.id', DB::table('center_pharmacy')->where('pharmacy_id', $pharmacyId)->select('center_id'));
+        }
+
+        return $query->count();
+    }
+
+    /**
+     * User::visibleTo ya filtra por el cliente actual (sin Super-administradores); SoftDeletes quita a los borrados.
+     */
+    private function activeUsers(User $user, ?int $pharmacyId): int
+    {
+        $query = User::query()->visibleTo($user)->where('users.active', true);
+
+        if ($pharmacyId !== null) {
+            $query->whereIn('users.id', DB::table('pharmacy_user')->where('pharmacy_id', $pharmacyId)->select('user_id'));
+        }
+
+        return $query->count();
     }
 
     /**
