@@ -8,7 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -30,12 +32,16 @@ class PasswordController extends Controller
         $status = Password::broker($broker)->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user, string $password): void {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                    'password_set_at' => now(),
-                    'remember_token' => Str::random(60),
-                ])->save();
-                $user->tokens()->delete();
+                DB::transaction(function () use ($user, $password): void {
+                    $user->forceFill([
+                        'password' => Hash::make($password),
+                        'password_set_at' => now(),
+                        'remember_token' => Str::random(60),
+                    ])->save();
+                    $user->tokens()->delete();
+                    // Restablecer o crear la contraseña desde el enlace: sin valores, el propio usuario como autor.
+                    Audit::recordForUserTenant('user.password_changed', $user, $user);
+                });
             },
         );
 

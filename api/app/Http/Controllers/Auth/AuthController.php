@@ -8,6 +8,7 @@ use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Services\Auth\AccountAccess;
 use App\Services\Auth\SessionPayload;
 use App\Support\Api\ErrorCode;
@@ -33,15 +34,36 @@ class AuthController extends Controller
         $hash = $user === null ? self::DUMMY_HASH : $user->password;
 
         if (! Hash::check($request->string('password')->toString(), $hash) || $user === null) {
+            $this->recordFailedLogin($user);
+
             throw new ApiException(ErrorCode::InvalidCredentials, 'Email o contraseña incorrectos.', 401);
         }
 
-        $this->access->assertCanAccess($user);
+        try {
+            $this->access->assertCanAccess($user);
+        } catch (ApiException $e) {
+            $this->recordFailedLogin($user);
+
+            throw $e;
+        }
 
         $token = $user->createToken($this->deviceName($request))->plainTextToken;
         $user->forceFill(['last_login_at' => now()])->save();
+        Audit::recordForUserTenant('auth.login', $user, $user);
 
         return response()->json(['data' => ['token' => $token] + $this->payload->for($user)]);
+    }
+
+    /**
+     * Login fallido de un usuario existente (hito 6C, §3.3): en su cliente, sin autor («Desconocido») y con la IP. Un
+     * email que no existe no se registra, y recordForUserTenant ignora a los usuarios sin cliente (Super-administrador).
+     * La respuesta no cambia: se registra justo antes de lanzar la misma excepción.
+     */
+    private function recordFailedLogin(?User $user): void
+    {
+        if ($user !== null) {
+            Audit::recordForUserTenant('auth.login_failed', $user, null, Audit::UNKNOWN_ACTOR);
+        }
     }
 
     private function deviceName(LoginRequest $request): string
