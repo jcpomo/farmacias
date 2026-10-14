@@ -4,6 +4,7 @@ import type {
   CenterInvitationWithUrl,
   CenterListItem,
   CenterOptions,
+  Dashboard,
   Incident,
   IncidentAbilities,
   IncidentListItem,
@@ -638,6 +639,45 @@ export function makeIncidentListItem(overrides: Partial<IncidentListItem> = {}):
     created_by: { id: 9, name: 'Ana Ruiz' },
     comments_count: 2,
     created_at: '2026-10-12T10:00:00+00:00',
+    ...overrides,
+  }
+}
+
+const NO_SHIPMENTS = { draft: 0, pending: 0, in_transit: 0, delivered: 0, failed: 0, returned: 0, cancelled: 0 }
+
+/** `GET /dashboard` del Titular: todos los bloques, con un albarán de hoy y una incidencia pendiente. */
+export function makeDashboard(overrides: Partial<Dashboard> = {}): Dashboard {
+  return {
+    shipments: {
+      today: { ...NO_SHIPMENTS, pending: 2, in_transit: 1, delivered: 3 },
+      week: { ...NO_SHIPMENTS, draft: 1, pending: 5, in_transit: 1, delivered: 9, failed: 1 },
+      in_transit_now: 1,
+      upcoming: [
+        {
+          id: 12,
+          code: 'ALB-2026-0007',
+          status: 'pending',
+          center: { id: 5, name: 'Residencia Los Olivos' },
+          scheduled_at: '2026-10-13T08:30:00+00:00',
+          driver: { id: 7, name: 'Ana Ruiz' },
+        },
+      ],
+    },
+    incidents: {
+      open: 2,
+      in_progress: 1,
+      pending: [
+        {
+          id: 12,
+          code: 'INC-2026-0003',
+          title: 'Nevera de la planta 2 sin frío',
+          status: 'open',
+          center: { id: 4, name: 'Residencia Los Pinos' },
+          created_at: '2026-10-12T10:00:00+00:00',
+        },
+      ],
+    },
+    counts: { centers: 4, pharmacies: 2, users: 6 },
     ...overrides,
   }
 }

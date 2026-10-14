@@ -703,3 +703,50 @@ export type Incident = {
 export type IncidentPayload = { incident_date: string; title: string; description: string }
 
 export type NewIncidentPayload = IncidentPayload & { center_id: number; attachments: File[] }
+
+/** Recuento por estado de `GET /dashboard` (spec 6C §4): todas las claves, también las que valen 0. */
+export type ShipmentStatusCounts = Record<ShipmentStatus, number>
+
+/** Albarán de «Albaranes de hoy»: pendiente o en ruta con `scheduled_at` hoy. `center` es `null` si ya no existe. */
+export type DashboardShipment = {
+  id: number
+  code: string
+  status: ShipmentStatus
+  center: NamedRef | null
+  scheduled_at: string
+  driver: NamedRef | null
+}
+
+export type DashboardShipments = {
+  today: ShipmentStatusCounts
+  week: ShipmentStatusCounts
+  in_transit_now: number
+  /** Hasta 5, por hora ascendente. */
+  upcoming: DashboardShipment[]
+}
+
+export type DashboardIncident = {
+  id: number
+  code: string
+  title: string
+  status: IncidentStatus
+  center: NamedRef
+  created_at: string
+}
+
+export type DashboardIncidents = {
+  open: number
+  in_progress: number
+  /** Hasta 5 sin resolver, de la más antigua a la más nueva. */
+  pending: DashboardIncident[]
+}
+
+/** Cada recuento es `null` sin el permiso de ver ese listado. */
+export type DashboardCounts = { centers: number | null; pharmacies: number | null; users: number | null }
+
+/** `GET /dashboard` (spec 6C §4 y plan 6C-2): `shipments` e `incidents` son `null` sin su permiso; `counts` nunca. */
+export type Dashboard = {
+  shipments: DashboardShipments | null
+  incidents: DashboardIncidents | null
+  counts: DashboardCounts
+}
