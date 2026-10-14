@@ -21,16 +21,17 @@ jobs:
       run:
         working-directory: api
     services:
-      mysql:
-        image: mysql:8.0
+      # La misma base que producción (hito 7, §3.1): las FK y los CHECK de integridad se prueban contra ella.
+      mariadb:
+        image: mariadb:11.4
         env:
-          MYSQL_DATABASE: gesfar_test
-          MYSQL_USER: gesfar
-          MYSQL_PASSWORD: gesfar
-          MYSQL_ROOT_PASSWORD: root
+          MARIADB_DATABASE: gesfar_test
+          MARIADB_USER: gesfar
+          MARIADB_PASSWORD: gesfar
+          MARIADB_ROOT_PASSWORD: root
         ports: ['3306:3306']
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
           --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +40,10 @@ jobs:
           php-version: '8.4'
           extensions: pdo_mysql, intl, gd, zip, bcmath
           coverage: none
+      # age cifra las exportaciones de clientes (gesfar:export-tenant): con él, su prueba real no se salta.
+      - run: sudo apt-get update && sudo apt-get install -y age
       - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: composer audit --no-interaction
       - run: cp .env.example .env && php artisan key:generate
       - run: vendor/bin/pint --test
       - run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
