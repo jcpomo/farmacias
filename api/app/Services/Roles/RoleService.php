@@ -6,9 +6,12 @@ namespace App\Services\Roles;
 
 use App\Exceptions\ApiException;
 use App\Models\Role;
+use App\Services\Audit\Audit;
 use App\Support\Api\ErrorCode;
+use App\Support\Audit\AuditDiff;
 use App\Support\Permissions\PermissionCatalog;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 
 final class RoleService
@@ -16,6 +19,7 @@ final class RoleService
     public function __construct(
         private readonly TenantContext $context,
         private readonly PermissionRegistrar $registrar,
+        private readonly PermissionCatalog $catalog,
     ) {}
 
     /**
@@ -23,21 +27,25 @@ final class RoleService
      */
     public function create(string $name, array $permissions): Role
     {
-        $role = Role::query()->create([
-            'name' => $name,
-            'guard_name' => PermissionCatalog::GUARD,
-            'team_id' => $this->context->id(),
-            'is_protected' => false,
-            'is_base' => false,
-        ]);
-        $role->syncPermissions($permissions);
-        $this->registrar->forgetCachedPermissions();
+        return DB::transaction(function () use ($name, $permissions): Role {
+            $role = Role::query()->create([
+                'name' => $name,
+                'guard_name' => PermissionCatalog::GUARD,
+                'team_id' => $this->context->id(),
+                'is_protected' => false,
+                'is_base' => false,
+            ]);
+            $role->syncPermissions($permissions);
+            $this->registrar->forgetCachedPermissions();
+            Audit::record('role.created', $role);
 
-        return $role;
+            return $role;
+        });
     }
 
     /**
-     * Los usuarios del rol reciben los permisos nuevos en su siguiente petición o refresco de sesión.
+     * Los usuarios del rol reciben los permisos nuevos en su siguiente petición o refresco de sesión. Registra el cambio
+     * de nombre (role.updated) y el de permisos (role.permissions_changed, con etiquetas), cada uno solo si lo hay.
      *
      * @param  list<string>  $permissions
      */
@@ -45,11 +53,28 @@ final class RoleService
     {
         self::assertNotProtected($role);
 
-        $role->update(['name' => $name]);
-        $role->syncPermissions($permissions);
-        $this->registrar->forgetCachedPermissions();
+        return DB::transaction(function () use ($role, $name, $permissions): Role {
+            $before = ['name' => $role->name];
+            $beforePermissions = $this->permissionLabels($role);
 
-        return $role;
+            $role->update(['name' => $name]);
+            $role->syncPermissions($permissions);
+            $this->registrar->forgetCachedPermissions();
+
+            $renamed = AuditDiff::between($before, ['name' => $role->name], ['name']);
+
+            if ($renamed !== []) {
+                Audit::record('role.updated', $role, $renamed);
+            }
+
+            $permissionChanges = AuditDiff::lists($beforePermissions, $this->permissionLabels($role));
+
+            if ($permissionChanges !== null) {
+                Audit::record('role.permissions_changed', $role, ['permissions' => $permissionChanges]);
+            }
+
+            return $role;
+        });
     }
 
     public function delete(Role $role): void
@@ -65,8 +90,11 @@ final class RoleService
             );
         }
 
-        $role->delete();
-        $this->registrar->forgetCachedPermissions();
+        DB::transaction(function () use ($role): void {
+            $role->delete();
+            $this->registrar->forgetCachedPermissions();
+            Audit::record('role.deleted', $role);
+        });
     }
 
     public static function assertNotProtected(Role $role): void
@@ -74,5 +102,19 @@ final class RoleService
         if ($role->is_protected) {
             throw new ApiException(ErrorCode::RoleProtected, 'El rol Titular está protegido: no se puede modificar ni eliminar.', 403);
         }
+    }
+
+    /**
+     * Permisos actuales del rol (consulta nueva, no la relación cargada) con su etiqueta.
+     *
+     * @return array<string, string>
+     */
+    private function permissionLabels(Role $role): array
+    {
+        $labels = $this->catalog->labels();
+
+        return $role->permissions()->pluck('name')
+            ->mapWithKeys(fn ($name): array => [(string) $name => $labels[(string) $name] ?? (string) $name])
+            ->all();
     }
 }

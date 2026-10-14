@@ -32,6 +32,19 @@ final class PermissionCatalog
     }
 
     /**
+     * Etiqueta de cada permiso (nombre => «Ver usuarios»), para la auditoría de roles.
+     *
+     * @return array<string, string>
+     */
+    public function labels(): array
+    {
+        /** @var array<string, string> $labels */
+        $labels = collect($this->groups())->flatMap(fn (array $group): array => $group['permissions'])->all();
+
+        return $labels;
+    }
+
+    /**
      * Los permisos `*_assigned_only` son restricciones («Solo asignados»): tenerlos resta alcance.
      */
     public static function isRestriction(string $permission): bool
