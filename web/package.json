@@ -39,6 +39,7 @@
     "react-hook-form": "^7.89.0",
     "react-leaflet": "^5.0.0",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.5",
     "signature_pad": "^5.1.4",
     "zod": "^4.6.5"
   },

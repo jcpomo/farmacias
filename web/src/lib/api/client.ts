@@ -1,8 +1,9 @@
 import axios, { type AxiosInstance } from 'axios'
 
 import { toApiError } from './errors'
+import { API_URL } from './url'
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8001/api'
+export { API_URL }
 
 type ClientOptions = { token?: string; onUnauthorized?: () => void; onSubscriptionRequired?: () => void }
 
