@@ -1,0 +1,13 @@
+# FrankenPHP en modo clásico detrás de Traefik (que termina el TLS). Sin API de administración ni HTTPS propio.
+{
+	admin off
+	auto_https off
+	skip_install_trust
+	frankenphp
+}
+
+:8080 {
+	root * /app/public
+	encode zstd gzip
+	php_server
+}
