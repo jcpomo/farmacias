@@ -5,6 +5,7 @@ import { es } from '@/i18n/es'
 import type { SessionData } from '@/lib/api/types'
 import { makeAccount, makeUser } from '@/test/fixtures'
 
+import type * as ApiModule from './api'
 import type { UserListParams } from './api'
 import { UsersTable } from './UsersTable'
 
@@ -16,7 +17,10 @@ vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account }, upda
 vi.mock('@/features/roles/api', () => ({
   useRoles: () => ({ data: [{ id: 2, name: 'Farmacéutico', protected: false, users_count: 1, assignable: true }] }),
 }))
-vi.mock('./api', () => ({ useUsers: (params: UserListParams) => useUsers(params) }))
+vi.mock('./api', async importOriginal => ({
+  EMPTY_USER_FILTERS: (await importOriginal<typeof ApiModule>()).EMPTY_USER_FILTERS,
+  useUsers: (params: UserListParams) => useUsers(params),
+}))
 
 const t = es.users
 const lastParams = () => useUsers.mock.calls.at(-1)?.[0] as UserListParams
@@ -75,5 +79,18 @@ describe('UsersTable', () => {
     expect(lastParams().filters.pharmacy).toBe('10')
     expect(screen.queryByRole('heading', { name: t.title })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: label(t.filterPharmacy) })).not.toBeInTheDocument()
+  })
+
+  it('arranca con los filtros de la URL (enlace «Usuarios activos» del panel)', () => {
+    render(<UsersTable initialFilters={{ active: 'true', pharmacy: '10' }} />)
+
+    expect(lastParams().filters).toEqual({ role: '', pharmacy: '10', active: 'true' })
+    expect(screen.getByRole('combobox', { name: label(es.common.status) })).toHaveTextContent(t.activeFilter.active)
+  })
+
+  it('dentro de una farmacia, su filtro fijo manda sobre el de la URL', () => {
+    render(<UsersTable pharmacyId={10} initialFilters={{ pharmacy: '11', active: 'true' }} />)
+
+    expect(lastParams().filters).toEqual({ role: '', pharmacy: '10', active: 'true' })
   })
 })

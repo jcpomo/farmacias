@@ -120,4 +120,18 @@ describe('IncidentsTable', () => {
 
     expect(push).toHaveBeenCalledWith('/incidencias/12')
   })
+
+  it('arranca con los filtros de la URL (enlaces del panel): estado y farmacia', () => {
+    render(<IncidentsTable initialFilters={{ status: 'open', pharmacy_id: '10' }} />)
+
+    expect(lastParams()).toMatchObject({ page: 1, filters: { status: 'open', pharmacy_id: '10', center_id: '' } })
+    expect(screen.getByRole('combobox', { name: startsWith(es.common.status) })).toHaveTextContent(t.statuses.open)
+    expect(screen.getByRole('combobox', { name: startsWith(t.filters.pharmacy) })).toHaveTextContent('Farmacia Centro')
+  })
+
+  it('en la ficha del centro, su centro manda sobre el de la URL', () => {
+    render(<IncidentsTable centerId={4} initialFilters={{ center_id: '9', status: 'in_progress' }} />)
+
+    expect(lastParams().filters).toMatchObject({ center_id: '4', status: 'in_progress' })
+  })
 })

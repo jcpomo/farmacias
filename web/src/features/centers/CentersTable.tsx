@@ -18,19 +18,20 @@ import { toApiError } from '@/lib/api/errors'
 import type { CenterListItem } from '@/lib/api/types'
 import { usePermissions } from '@/lib/auth/usePermissions'
 
-import { useCenterOptions, useCenters, useRestoreCenter, type CenterFilters } from './api'
+import { EMPTY_CENTER_FILTERS, useCenterOptions, useCenters, useRestoreCenter, type CenterFilters } from './api'
 import { centerColumns } from './columns'
 import { RestorePharmaciesDialog } from './RestorePharmaciesDialog'
 
 const t = es.centers
 
-export function CentersTable() {
+/** `initialFilters` llega de la URL (enlace «Centros activos» del panel, spec 6C §5.1). */
+export function CentersTable({ initialFilters }: { initialFilters?: Partial<CenterFilters> }) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
   const { data: session } = useSession()
   const { can } = usePermissions()
   const options = useCenterOptions()
-  const list = useServerList<CenterFilters>({ filters: { status: '', pharmacy: '', trashed: '' } })
+  const list = useServerList<CenterFilters>({ filters: { ...EMPTY_CENTER_FILTERS, ...initialFilters } })
   const query = useCenters(list.params)
   const restore = useRestoreCenter()
   const [picking, setPicking] = useState<{ center: CenterListItem; message: string } | null>(null)
@@ -96,7 +97,8 @@ export function CentersTable() {
           <>
             <FilterSelect
               label={es.common.status}
-              value={list.filters.status}
+              // Sin las opciones aún cargadas, un estado de la URL quedaría fuera de la lista (aviso de MUI).
+              value={options.data ? list.filters.status : ''}
               options={options.data?.estados_centro ?? []}
               onChange={value => list.setFilter('status', value)}
             />

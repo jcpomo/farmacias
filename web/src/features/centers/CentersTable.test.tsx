@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/api/errors'
 import type { SessionData } from '@/lib/api/types'
 import { makeAccount, makeCenterListItem, makeCenterOptions } from '@/test/fixtures'
 
+import type * as ApiModule from './api'
 import type { CenterListParams } from './api'
 import { CentersTable } from './CentersTable'
 
@@ -18,7 +19,8 @@ let account: SessionData = makeAccount()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { account } }) }))
 vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar }) }))
-vi.mock('./api', () => ({
+vi.mock('./api', async importOriginal => ({
+  EMPTY_CENTER_FILTERS: (await importOriginal<typeof ApiModule>()).EMPTY_CENTER_FILTERS,
   useCenters: (params: CenterListParams) => useCenters(params),
   useCenterOptions: () => ({ data: makeCenterOptions() }),
   useRestoreCenter: () => ({ mutateAsync: restore, isPending: false }),
@@ -123,5 +125,15 @@ describe('CentersTable', () => {
     await userEvent.click(screen.getByRole('button', { name: t.restoreAria('Residencia Los Olivos') }))
 
     expect(screen.getByRole('alert')).toHaveTextContent(es.plan.centersReached)
+  })
+
+  it('arranca con los filtros de la URL (enlace «Centros activos» del panel)', () => {
+    render(<CentersTable initialFilters={{ status: 'active', pharmacy: '10' }} />)
+
+    expect(lastParams()).toMatchObject({ page: 1, filters: { status: 'active', pharmacy: '10', trashed: '' } })
+    expect(screen.getByRole('combobox', { name: /^Estado/ })).toHaveTextContent('Activo')
+    expect(screen.getByRole('combobox', { name: new RegExp(`^${t.filterPharmacy}`) })).toHaveTextContent(
+      'Farmacia Centro'
+    )
   })
 })

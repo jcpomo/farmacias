@@ -18,7 +18,7 @@ import type { TenantUser } from '@/lib/api/types'
 import { usePermissions } from '@/lib/auth/usePermissions'
 import { formatDate, formatDateTime, fullName } from '@/lib/format'
 
-import { useUsers, type UserFilters } from './api'
+import { EMPTY_USER_FILTERS, useUsers, type UserFilters } from './api'
 
 const t = es.users
 
@@ -74,14 +74,23 @@ const columns: GridColDef<TenantUser>[] = [
   },
 ]
 
-/** Listado de usuarios. Con `pharmacyId` es la pestaña «Usuarios» de una farmacia: sin título ni filtro de farmacia. */
-export function UsersTable({ pharmacyId }: { pharmacyId?: number }) {
+/**
+ * Listado de usuarios. Con `pharmacyId` es la pestaña «Usuarios» de una farmacia: sin título ni filtro de farmacia.
+ * `initialFilters` llega de la URL (enlace «Usuarios activos» del panel, spec 6C §5.1).
+ */
+export function UsersTable({
+  pharmacyId,
+  initialFilters,
+}: {
+  pharmacyId?: number
+  initialFilters?: Partial<UserFilters>
+}) {
   const router = useRouter()
   const { data: session } = useSession()
   const { can } = usePermissions()
   const embedded = pharmacyId !== undefined
   const list = useServerList<UserFilters>({
-    filters: { role: '', pharmacy: embedded ? String(pharmacyId) : '', active: '' },
+    filters: { ...EMPTY_USER_FILTERS, ...initialFilters, ...(embedded ? { pharmacy: String(pharmacyId) } : {}) },
   })
   const query = useUsers(list.params)
   // GET /roles solo se permite con roles.manage, users.create o users.update (spec §3.3).

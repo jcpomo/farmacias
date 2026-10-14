@@ -197,4 +197,26 @@ describe('ShipmentsTable', () => {
     expect(useCenterChoices).toHaveBeenLastCalledWith(false)
     expect(screen.getByRole('combobox', { name: startsWith(t.filters.pharmacy) })).toBeInTheDocument()
   })
+
+  it('arranca con los filtros de la URL (enlaces del panel): estado, farmacia y rango de fechas', () => {
+    render(
+      <ShipmentsTable
+        initialFilters={{ status: 'pending', pharmacy_id: '10', date_from: '2026-10-12', date_to: '2026-10-18' }}
+      />
+    )
+
+    expect(lastParams()).toMatchObject({
+      page: 1,
+      filters: { status: 'pending', pharmacy_id: '10', date_from: '2026-10-12', date_to: '2026-10-18', trashed: '' },
+    })
+    expect(screen.getByRole('combobox', { name: startsWith(es.common.status) })).toHaveTextContent(t.statuses.pending)
+    expect(screen.getByLabelText(t.filters.dateFrom)).toHaveValue('2026-10-12')
+    expect(screen.getByLabelText(t.filters.dateTo)).toHaveValue('2026-10-18')
+  })
+
+  it('como pestaña, el filtro fijo manda sobre el de la URL', () => {
+    render(<ShipmentsTable fixed={{ centerId: 5 }} initialFilters={{ center_id: '6', status: 'in_transit' }} />)
+
+    expect(lastParams().filters).toMatchObject({ center_id: '5', status: 'in_transit' })
+  })
 })

@@ -17,6 +17,8 @@ import type {
 import { useApi } from '@/lib/api/useApi'
 
 export type CenterFilters = { status: string; pharmacy: string; trashed: '' | 'only' }
+
+export const EMPTY_CENTER_FILTERS: CenterFilters = { status: '', pharmacy: '', trashed: '' }
 export type CenterListParams = ListParams<CenterFilters>
 export type CenterChoice = { id: number; nombre_centro: string }
 export type CenterLocation = { latitude: number | null; longitude: number | null }

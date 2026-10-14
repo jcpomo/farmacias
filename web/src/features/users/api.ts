@@ -9,6 +9,8 @@ import type { Paginated, TenantUser, UserPayload } from '@/lib/api/types'
 import { useApi } from '@/lib/api/useApi'
 
 export type UserFilters = { role: string; pharmacy: string; active: '' | 'true' | 'false' }
+
+export const EMPTY_USER_FILTERS: UserFilters = { role: '', pharmacy: '', active: '' }
 export type UserListParams = ListParams<UserFilters>
 export type UserAction = 'activate' | 'deactivate' | 'resend-invite'
 

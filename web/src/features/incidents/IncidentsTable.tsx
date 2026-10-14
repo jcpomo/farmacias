@@ -25,15 +25,22 @@ export const INCIDENT_SORT: GridSortModel = [{ field: 'incident_date', sort: 'de
 
 /**
  * Listado de incidencias (spec §6.1). Con `centerId` es la pestaña «Incidencias» de la ficha del centro (spec §6.5): sin
- * título ni filtro de centro, y «Nueva incidencia» llega al alta con ese centro elegido.
+ * título ni filtro de centro, y «Nueva incidencia» llega al alta con ese centro elegido. `initialFilters` llega de la
+ * URL (enlaces del panel, spec 6C §5.1).
  */
-export function IncidentsTable({ centerId }: { centerId?: number }) {
+export function IncidentsTable({
+  centerId,
+  initialFilters,
+}: {
+  centerId?: number
+  initialFilters?: Partial<IncidentFilters>
+}) {
   const router = useRouter()
   const { data: session } = useSession()
   const { can } = usePermissions()
   const embedded = centerId !== undefined
   const list = useServerList<IncidentFilters>({
-    filters: { ...EMPTY_INCIDENT_FILTERS, center_id: embedded ? String(centerId) : '' },
+    filters: { ...EMPTY_INCIDENT_FILTERS, ...initialFilters, ...(embedded ? { center_id: String(centerId) } : {}) },
     sort: INCIDENT_SORT,
   })
   const query = useIncidents(list.params)

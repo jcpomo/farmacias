@@ -35,9 +35,15 @@ export type FixedShipmentFilter = { pharmacyId?: number; centerId?: number }
 
 /**
  * Listado de albaranes. Con `fixed` es la pestaña «Albaranes» de una farmacia o un centro: sin título, alta ni
- * papelera, y sin el filtro que queda fijo (spec §4).
+ * papelera, y sin el filtro que queda fijo (spec §4). `initialFilters` llega de la URL (enlaces del panel, spec 6C §5.1).
  */
-export function ShipmentsTable({ fixed }: { fixed?: FixedShipmentFilter }) {
+export function ShipmentsTable({
+  fixed,
+  initialFilters,
+}: {
+  fixed?: FixedShipmentFilter
+  initialFilters?: Partial<ShipmentFilters>
+}) {
   const router = useRouter()
   const { enqueueSnackbar } = useSnackbar()
   const { data: session } = useSession()
@@ -46,8 +52,9 @@ export function ShipmentsTable({ fixed }: { fixed?: FixedShipmentFilter }) {
   const list = useServerList<ShipmentFilters>({
     filters: {
       ...EMPTY_SHIPMENT_FILTERS,
-      pharmacy_id: fixed?.pharmacyId === undefined ? '' : String(fixed.pharmacyId),
-      center_id: fixed?.centerId === undefined ? '' : String(fixed.centerId),
+      ...initialFilters,
+      ...(fixed?.pharmacyId === undefined ? {} : { pharmacy_id: String(fixed.pharmacyId) }),
+      ...(fixed?.centerId === undefined ? {} : { center_id: String(fixed.centerId) }),
     },
   })
   const query = useShipments(list.params)
