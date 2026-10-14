@@ -2,7 +2,8 @@
 # Filas de un cliente en la base SOURCE_DB_* (la restaurada), como SQL para apply-tenant.sh. Uso:
 #   extract-tenant.sh --check-schema [--allow-missing]   comprueba que TENANT_TABLES cubre el esquema (sale 1 si no)
 #   extract-tenant.sh --counts --tenant ID               imprime «tabla<TAB>filas» del cliente
-#   extract-tenant.sh --tenant ID                        imprime el SQL (INSERT IGNORE, en orden de claves ajenas)
+#   extract-tenant.sh --tenant ID                        imprime el SQL (INSERT … ON DUPLICATE KEY UPDATE c = c, en
+#                                                        orden de claves ajenas)
 # --allow-missing admite tablas de TENANT_TABLES que la copia aún no tiene (copia anterior a una migración).
 SCRIPT_NAME=extract-tenant
 # shellcheck source=lib.sh
@@ -94,10 +95,15 @@ for entry in "${TENANT_TABLES[@]}"; do
         continue
     fi
     printf -- '-- %s\n' "$table"
+    # Sin --insert-ignore: IGNORE también convierte en silencio otros errores (columna NOT NULL sin valor, tipo);
+    # «ON DUPLICATE KEY UPDATE c = c» solo ignora las claves duplicadas. Con --skip-extended-insert cada INSERT del volcado es una sola línea (una fila).
     mariadb-dump --defaults-extra-file="$source_cnf" --single-transaction --skip-lock-tables --no-create-info \
-        --skip-triggers --compact --complete-insert --insert-ignore --hex-blob \
+        --skip-triggers --compact --complete-insert --skip-extended-insert --hex-blob \
         --where="$(tenant_where "$entry" "$tenant")" "$DB_DATABASE" "$table" \
-        | sed '/^\/\*M!999999\\- enable the sandbox mode \*\/ *$/d'
+        | sed '/^\/\*M!999999\\- enable the sandbox mode \*\/ *$/d' \
+        | awk '/^INSERT INTO / { if (!match($0, /^INSERT INTO `[^`]+` \(`[^`]+`/)) { print "dump inesperado" > "/dev/stderr"; exit 1 }
+                 col = substr($0, 1, RLENGTH); sub(/^.*\(`/, "", col); sub(/`$/, "", col); sub(/;$/, "", $0)
+                 print $0 " ON DUPLICATE KEY UPDATE `" col "` = `" col "`;"; next } { print }'
 done
 # Marca de «extracción completa»: apply-tenant.sh la exige (también el id del cliente), para que un SQL cortado a
 # medias (SSH caído, disco lleno) no se confirme.

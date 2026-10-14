@@ -314,6 +314,22 @@ db_root -e "DELETE FROM incidents WHERE tenant_id = 2; DELETE FROM shipments WHE
 db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Posterior', NOW(), NOW())"
 [[ "$(tenant_count incidents 2)" == "0" && "$(tenant_count shipment_items 2)" == "0" ]] || fail "el borrado del cliente 2 no se aplicó"
 tenant1_pharmacies=$(tenant_count pharmacies 1)
+# Permisos cambiados después de la copia: A conserva su usuario pero cambia de rol; B se borra (con sus permisos);
+# a P se le quita una farmacia. Solo B debe volver con su rol de entonces.
+user_a=$(db_root -e "SELECT model_id FROM model_has_roles WHERE team_id = 2 ORDER BY model_id LIMIT 1")
+role_a1=$(db_root -e "SELECT role_id FROM model_has_roles WHERE team_id = 2 AND model_id = $user_a")
+role_a2=$(db_root -e "SELECT id FROM roles WHERE team_id = 2 AND id <> $role_a1 ORDER BY id LIMIT 1")
+user_b=$(db_root -e "SELECT model_id FROM model_has_roles WHERE team_id = 2 AND model_id <> $user_a ORDER BY model_id LIMIT 1")
+role_b=$(db_root -e "SELECT role_id FROM model_has_roles WHERE team_id = 2 AND model_id = $user_b")
+pharm_pair=$(db_root -e "SELECT CONCAT(pharmacy_id, ' ', user_id) FROM pharmacy_user WHERE user_id <> $user_b AND pharmacy_id IN (SELECT id FROM pharmacies WHERE tenant_id = 2) ORDER BY user_id LIMIT 1")
+[[ -n "$user_a" && -n "$role_a2" && -n "$user_b" && -n "$pharm_pair" ]] || fail "el cliente 2 del seeder no tiene usuarios, roles y farmacias para la prueba de permisos"
+pharm_id=${pharm_pair% *}
+pharm_user=${pharm_pair#* }
+db_root -e "SET FOREIGN_KEY_CHECKS = 0; UPDATE model_has_roles SET role_id = $role_a2 WHERE team_id = 2 AND model_id = $user_a;
+    DELETE FROM pharmacy_user WHERE pharmacy_id = $pharm_id AND user_id = $pharm_user;
+    DELETE FROM pharmacy_user WHERE user_id = $user_b; DELETE FROM center_user WHERE user_id = $user_b;
+    DELETE FROM model_has_roles WHERE team_id = 2 AND model_id = $user_b; DELETE FROM users WHERE id = $user_b"
+roles_of() { db_root -e "SELECT IFNULL(GROUP_CONCAT(role_id ORDER BY role_id), '') FROM model_has_roles WHERE team_id = 2 AND model_id = $1"; }
 cat >"$WORK/target.env" <<ENV
 TARGET_DB_HOST=${DB}
 TARGET_DB_PORT=3306
@@ -329,6 +345,13 @@ ENV
 [[ "$(tenant_count pharmacies 1)" == "$tenant1_pharmacies" ]] || fail "se tocó el cliente 1"
 [[ "$(db_root -e "SELECT COUNT(*) FROM incidents WHERE tenant_id = 1")" == "$tenant1_before" ]] || fail "se tocó el cliente 1"
 ls "$WORK/tenant"/before-tenant-2-*.sql "$WORK/tenant"/report-tenant-2-*.tsv >/dev/null || fail "faltan el SQL previo o el informe"
+# Permisos: no se devuelven a quien sigue existiendo, sí a quien se recrea.
+[[ "$(roles_of "$user_a")" == "$role_a2" ]] || fail "el usuario A debería conservar solo su rol actual ${role_a2} y tiene «$(roles_of "$user_a")»"
+[[ "$(db_root -e "SELECT COUNT(*) FROM users WHERE id = $user_b")" == "1" ]] || fail "el usuario borrado B no volvió"
+[[ "$(roles_of "$user_b")" == "$role_b" ]] || fail "el usuario B debería volver con su rol de entonces ${role_b} y tiene «$(roles_of "$user_b")»"
+[[ "$(db_root -e "SELECT COUNT(*) FROM pharmacy_user WHERE pharmacy_id = $pharm_id AND user_id = $pharm_user")" == "0" ]] \
+    || fail "se volvió a dar una farmacia quitada a un usuario que sigue existiendo"
+awk -F'\t' '$1 == "model_has_roles" && $5 >= 1 { found = 1 } END { exit !found }' "$WORK/tenant"/report-tenant-2-*.tsv || fail "el informe no cuenta las filas de permisos omitidas"
 head -n 7 "$WORK/tenant"/tenant-2-*[0-9].sql | grep -q "^SET FOREIGN_KEY_CHECKS = 0;" || fail "el SQL no empieza con las sentencias esperadas"
 grep -q '^COMMIT' "$WORK/tenant"/tenant-2-*[0-9].sql && fail "el SQL extraído no debe llevar COMMIT"
 ok "cliente 2 recuperado sin tocar al cliente 1 (que conserva su cambio posterior)"
@@ -353,21 +376,22 @@ ok "SIGNAL por fila huérfana y transacción deshecha"
 
 step "Aplicar por entrada estándar: SQL incompleto rechazado y copia previa cifrada"
 # Es lo que ocurre en producción: el SQL llega por SSH a docker run -i, sin copia restaurada ni disco con datos en claro.
-apply_stdin() { # fichero-sql fichero-error
+apply_stdin() { # fichero-sql fichero-error fichero-recuento [opciones de apply-tenant.sh]
+    local file=$1 errors=$2 counts=$3
+    shift 3
     docker run --rm -i --network "$NET" --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e DB_DATABASE=gesfar \
         -e TARGET_DB_HOST="$DB" -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD="$APP_PW" -v "$WORK/tenant:/out" \
-        "$BACKUP_IMAGE" apply-tenant.sh --tenant 2 --sql - --copy-counts "/out/$(basename "$copy_counts")" --out /out \
-        --encrypt-to "$RECIPIENT" <"$1" 2>"$2"
+        "$BACKUP_IMAGE" apply-tenant.sh --tenant 2 --sql - --copy-counts "/out/$counts" --out /out "$@" <"$file" 2>"$errors"
 }
 copy_counts=$(find "$WORK/tenant" -name 'tenant-2-*-copia.tsv' -print -quit)
 sed '$d' "$sql" >"$WORK/tenant/truncated.sql"
-if apply_stdin "$WORK/tenant/truncated.sql" "$WORK/trunc.err" >/dev/null; then
+if apply_stdin "$WORK/tenant/truncated.sql" "$WORK/trunc.err" "$(basename "$copy_counts")" --encrypt-to "$RECIPIENT" >/dev/null; then
     fail "un SQL cortado no debería aplicarse"
 fi
 grep -q 'incompleto' "$WORK/trunc.err" || fail "el error no dice que el SQL está incompleto ($(tail -n 3 "$WORK/trunc.err"))"
 [[ "$(tenant_count incidents 2)" == "0" ]] || fail "el SQL incompleto insertó filas"
 rm -f "$WORK/tenant"/before-tenant-2-*
-apply_stdin "$sql" "$WORK/stdin.err" >"$WORK/stdin.out" || fail "apply-tenant.sh por entrada estándar falló ($(tail -n 5 "$WORK/stdin.err"))"
+apply_stdin "$sql" "$WORK/stdin.err" "$(basename "$copy_counts")" --encrypt-to "$RECIPIENT" >"$WORK/stdin.out" || fail "apply-tenant.sh por entrada estándar falló ($(tail -n 5 "$WORK/stdin.err"))"
 [[ "$(tenant_count incidents 2)" == "$expected_incidents" ]] || fail "no se recuperaron las incidencias por entrada estándar"
 before_enc=$(find "$WORK/tenant" -name 'before-tenant-2-*.sql.age' -print -quit)
 [[ -n "$before_enc" ]] || fail "falta la copia previa cifrada"
@@ -375,8 +399,30 @@ grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$before_enc")" || fail "la cop
 if grep -aq 'INSERT' "$before_enc"; then fail "la copia previa se puede leer sin la clave"; fi
 docker run --rm -i -v "${AGE_KEY}:/k:ro" "$BACKUP_IMAGE" sh -c 'age -d -i /k' <"$before_enc" | grep -q 'extraídas de' \
     || fail "la copia previa no se descifra con la clave privada"
-awk -F'\t' 'NR > 1 && $4 < $2 { bad = 1 } END { exit bad }' "$WORK/stdin.out" || fail "el informe muestra menos filas que la copia"
+awk -F'\t' 'NR > 1 && $4 + $5 < $2 { bad = 1 } END { exit bad }' "$WORK/stdin.out" || fail "el informe muestra menos filas que la copia"
+[[ "$(roles_of "$user_a")" == "$role_a2" ]] || fail "aplicar otra vez devolvió un rol quitado"
+# Sin --encrypt-to no se acepta --sql -: la copia previa no puede quedar en claro en el servidor.
+if apply_stdin "$sql" "$WORK/noenc.err" "$(basename "$copy_counts")" >/dev/null; then
+    fail "--sql - sin --encrypt-to debería rechazarse"
+fi
+grep -q 'exige --encrypt-to' "$WORK/noenc.err" || fail "el error no pide --encrypt-to ($(tail -n 2 "$WORK/noenc.err"))"
+# El recuento se une por nombre de tabla: en otro orden da el mismo informe; con una tabla de menos o de más, se rechaza.
+sort -r "$copy_counts" >"$WORK/tenant/counts-reversed.tsv"
+apply_stdin "$sql" "$WORK/rev.err" counts-reversed.tsv --encrypt-to "$RECIPIENT" >"$WORK/rev.out" || fail "un recuento en otro orden debería valer ($(tail -n 3 "$WORK/rev.err"))"
+[[ "$(awk -F'\t' '$1 == "incidents" { print $2 }' "$WORK/rev.out")" == "$expected_incidents" ]] || fail "el informe une el recuento por posición y no por tabla"
+grep -v '^incidents' "$copy_counts" >"$WORK/tenant/counts-missing.tsv"
+if apply_stdin "$sql" "$WORK/miss.err" counts-missing.tsv --encrypt-to "$RECIPIENT" >/dev/null; then fail "un recuento sin una tabla debería rechazarse"; fi
+grep -q 'una línea' "$WORK/miss.err" || fail "el error no explica el recuento incompleto"
+{ cat "$copy_counts"; printf 'zz_otra\t1\n'; } >"$WORK/tenant/counts-extra.tsv"
+if apply_stdin "$sql" "$WORK/extra.err" counts-extra.tsv --encrypt-to "$RECIPIENT" >/dev/null; then fail "un recuento con una tabla desconocida debería rechazarse"; fi
 ok "el SQL por stdin se aplica entero o nada; la copia previa va cifrada para la clave pública"
+
+step "--restore-all-grants devuelve todos los permisos de la copia"
+apply_stdin "$sql" "$WORK/grants.err" "$(basename "$copy_counts")" --encrypt-to "$RECIPIENT" --restore-all-grants >"$WORK/grants.out" \
+    || fail "--restore-all-grants falló ($(tail -n 3 "$WORK/grants.err"))"
+[[ "$(roles_of "$user_a")" == "$role_a1,$role_a2" || "$(roles_of "$user_a")" == "$role_a2,$role_a1" ]] || fail "con --restore-all-grants el usuario A debería recuperar su rol antiguo («$(roles_of "$user_a")»)"
+[[ "$(db_root -e "SELECT COUNT(*) FROM pharmacy_user WHERE pharmacy_id = $pharm_id AND user_id = $pharm_user")" == "1" ]] || fail "con --restore-all-grants debería volver la farmacia quitada"
+ok "por defecto no se devuelven permisos a quien existe; con --restore-all-grants sí"
 
 step "--check-schema detecta tablas de cliente nuevas"
 check_schema() {

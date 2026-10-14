@@ -6,7 +6,8 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
 
 ## Qué hace y qué no
 
-- **Recupera** filas borradas: las inserta con su id original (`INSERT IGNORE`).
+- **Recupera** filas borradas: las inserta con su id original (`INSERT … ON DUPLICATE KEY UPDATE c = c`, en modo SQL estricto: solo se ignoran las claves duplicadas; una columna sin valor o un tipo incorrecto detienen todo y se deshace).
+- **No devuelve permisos a quien sigue existiendo.** Por defecto, una fila de `model_has_roles`, `model_has_permissions`, `role_has_permissions`, `pharmacy_user`, `center_user` o `center_pharmacy` solo se inserta si alguna de sus entidades (usuario, rol, farmacia, centro) se recrea en esta recuperación; las de usuarios, roles, farmacias y centros que ya existen no se tocan, para no devolver un acceso que alguien quitó a propósito después de `T`. Las invitaciones de centros (`center_invitations`) solo se insertan si no existían. El informe cuenta lo omitido en la columna «omitidas». Un usuario borrado vuelve con el rol y las farmacias que tenía. `--restore-all-grants` lo inserta todo (puede devolver accesos revocados; usarlo solo si se ha revisado el diff de abajo).
 - **No deshace cambios** en filas que siguen existiendo (se conservan los valores actuales). Para revertir un cambio concreto, el SQL generado trae los valores de la copia: copiar los de esa fila a un `UPDATE` revisado y aplicarlo a mano.
 - **No restaura** tokens de acceso, enlaces de contraseña ni retos de verificación en dos pasos (no son datos del cliente; `TENANT_EXCLUDED_TABLES`). Los usuarios recuperados entran con su contraseña de entonces.
 - Si una fila de la copia choca con una clave única ya usada (por ejemplo, un email que ahora tiene otro usuario), no se inserta: el script termina con código 3 y el informe lo muestra (columna «después» por debajo de «copia»). Lo demás ya está confirmado; la fila se resuelve a mano.
@@ -38,6 +39,8 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
 
    Deja en `cliente-<id>/` el SQL (`tenant-<id>-<fecha>.sql`, **datos en claro**: borrarlo al terminar) y el recuento por tabla de la copia (`…-copia.tsv`). Revisarlos: las tablas que interesan deben tener filas. Si falla con `los binlogs subidos solo llegan hasta …` o `falta el binlog …`, ver `restauracion-prueba.md` («Si falla»).
 
+   Antes de aplicar, si el daño incluyó cambios de permisos, ver qué diferencia hay en esas tablas entre la copia y producción (en la máquina de restauración, con `restore-tenant.sh --keep`, y en el servidor): por ejemplo `SELECT model_id, role_id FROM model_has_roles WHERE team_id = <id>` en ambos y `diff`. Lo que esté en la copia y no en producción solo volverá si su usuario/rol/farmacia/centro también falta en producción, o con `--restore-all-grants`.
+
 4. **(Servidor) Preparar el destino.** Un pequeño script que lee el SQL de la entrada estándar y lo pasa a `apply-tenant.sh` en un contenedor de la imagen de copias, unido a la red interna de la base. No contiene secretos (la contraseña de `gesfar_app` se lee de la `api` al ejecutarlo). `<BACKUP_AGE_RECIPIENT>` es la clave **pública** de las copias:
 
    ```bash
@@ -47,20 +50,19 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
    set -Eeuo pipefail
    PROJECT=<App Name del compose de producción en Dokploy>
    IMAGE=ghcr.io/<org>/gesfar-backup:main
-   API=$(docker ps -aq -f "label=com.docker.compose.project=${PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)
+   API=$(docker ps -q -f "label=com.docker.compose.project=${PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)
    TARGET_DB_PASSWORD=$(docker exec "$API" printenv DB_PASSWORD)
    export TARGET_DB_PASSWORD
    exec docker run --rm -i --user "$(id -u):$(id -g)" --network "${PROJECT}_internal" -e HOME=/tmp -e TMPDIR=/tmp -e ALERT_ON_FAILURE=false \
        -e DB_DATABASE=gesfar -e TARGET_DB_HOST=mariadb -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD \
        -v "$HOME/cliente-<id>:/out" "$IMAGE" \
-       apply-tenant.sh --tenant <id> --sql - --copy-counts /out/copia.tsv --out /out --encrypt-to <BACKUP_AGE_RECIPIENT>
+       apply-tenant.sh --tenant <id> --sql - --copy-counts /out/copia.tsv --out /out --encrypt-to <BACKUP_AGE_RECIPIENT> "$@"
    SH
    ```
 
-5. **Aplicar en producción** (desde la máquina de restauración, en **bash** y con `pipefail`: sin él, un SSH que se corta a mitad de la tubería pasaría desapercibido). El recuento de la copia viaja aparte (no son datos personales) y el SQL por la entrada estándar de SSH, directo a `apply-tenant.sh`; no se escribe en el disco del servidor:
+5. **Suspender al cliente y aplicar en producción.** Antes, suspender al cliente desde el panel de plataforma (Super-administrador): así nadie escribe ni borra sus filas mientras se aplica (si alguien lo hace, el script lo detecta y falla con «hay menos filas que antes»; vuelve a ejecutarlo con el cliente suspendido). Después se reactiva. El recuento de la copia viaja aparte (no son datos personales) y el SQL por la entrada estándar de SSH, directo a `apply-tenant.sh`; no se escribe en el disco del servidor. El código de salida de `ssh` es el de `apply-tenant.sh`; si el SQL se cortara por el camino, la marca de extracción completa falta y no se confirma nada. Con `--restore-all-grants` al final del comando de `ssh` (se pasa a `aplicar.sh`) se insertan todos los permisos:
 
    ```bash
-   set -o pipefail
    scp ~/gesfar-restauracion/cliente-<id>/tenant-<id>-*-copia.tsv <servidor>:cliente-<id>/copia.tsv
    ssh <servidor> 'bash ~/cliente-<id>/aplicar.sh' < ~/gesfar-restauracion/cliente-<id>/tenant-<id>-<fecha>.sql
    ```
@@ -68,17 +70,17 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
    Resultado:
 
    - Imprime el informe `tabla  copia  antes  después`, lo guarda como `~/cliente-<id>/report-tenant-<id>-<fecha>.tsv` en el servidor y deja `before-tenant-<id>-<fecha>.sql.age`: las filas que tenía el cliente antes de aplicar, cifradas (se descifran con la clave privada, en la máquina de restauración: `age -d -i age-identity.txt <archivo>`).
-   - Termina con «aplicada y verificada» si, en todas las tablas del cliente, «después» no es menor que «antes» ni que «copia». Un código de salida 3 es el aviso de conflicto de clave única descrito arriba.
+   - Termina con «aplicada y verificada» si, en todas las tablas del cliente, «después» no es menor que «antes» y «después» más «omitidas» no es menor que «copia». La alarma «hay menos filas que antes» no debería saltar nunca con el cliente suspendido: solo ocurre si otra escritura borró filas mientras se aplicaba (el script nunca borra filas existentes; solo quita, dentro de la transacción, las filas de permisos que él mismo acaba de insertar y que no corresponden). Un código de salida 3 es el aviso de conflicto de clave única descrito arriba.
    - Error `Gesfar: filas huérfanas en <tabla>.<columna>`: no se ha insertado nada (la transacción se deshizo). Falta en producción una fila a la que apunta la copia, normalmente de otra tabla del mismo cliente borrada después de `T`. Revisar esa tabla (o elegir un `T` más cercano al daño) y repetir.
    - Error `el SQL del cliente está incompleto o es de otro cliente`: la tubería se cortó o el SQL no es del cliente indicado; no se ha insertado nada. Repetir el paso 5.
 
    Si la máquina de restauración llega directamente a la base de destino (staging, o una VM en la misma red de Docker), `restore-tenant.sh … --apply --target-env-file destino.env --network <red> [--yes]` hace los pasos 3 y 5 de una vez (`destino.env` con `TARGET_DB_HOST`, `TARGET_DB_PORT`, `TARGET_DB_USER=gesfar_app` y `TARGET_DB_PASSWORD`); pide escribir el id del cliente para confirmar. No usarlo contra producción desde fuera del servidor sin un túnel.
 
-6. **(Servidor) Después de aplicar:**
+6. **(Servidor) Después de aplicar:** reactivar al cliente en el panel de plataforma y vaciar la caché de permisos:
 
    ```bash
    export GESFAR_PROJECT=<App Name del compose de producción en Dokploy>
-   docker exec "$(docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan permission:cache-reset
+   docker exec "$(docker ps -q -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan permission:cache-reset
    ```
 
    Comprobar en la web, con un usuario del cliente (o pidiéndoselo), que los datos han vuelto. Recuperar sus archivos si hacía falta (siguiente apartado).
@@ -108,7 +110,7 @@ Solo tiene sentido para archivos cuyas filas de `files` se han recuperado en el 
 `gesfar:export-tenant` (hito 7A) genera un ZIP con un JSON por tabla (sin contraseñas, tokens ni claves de 2FA; los campos cifrados de las incidencias salen descifrados) y sus archivos, cifrado con `age` para `EXPORT_AGE_RECIPIENT`, y lo sube a `exports/` del bucket de copias:
 
 ```bash
-docker exec "$(docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan gesfar:export-tenant <id>
+docker exec "$(docker ps -q -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan gesfar:export-tenant <id>
 # imprime «Exportación cifrada del cliente <id> guardada en …exports/tenant-<id>-<fecha>-<código>.zip.age»
 ```
 

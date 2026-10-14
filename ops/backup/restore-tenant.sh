@@ -5,7 +5,7 @@
 #
 #   ops/backup/restore-tenant.sh --tenant ID --env-file restore.env --identity age-identity.txt --out DIR \
 #       [--stop-datetime 'YYYY-MM-DD HH:MM:SS'] \
-#       [--apply --target-env-file destino.env --network red-de-la-base [--yes]] [--keep]
+#       [--apply --target-env-file destino.env --network red-de-la-base [--yes] [--restore-all-grants]] [--keep]
 #
 # Se ejecuta en la máquina de restauración (donde está la clave privada de age), nunca en el servidor de producción.
 # Sin --apply deja en DIR el SQL (datos de clientes en claro: borrarlo al terminar) y el recuento de la copia; para
@@ -24,6 +24,7 @@ apply=false
 target_env=""
 network=""
 assume_yes=false
+all_grants=false
 export KEEP_TEMP=false
 while (($#)); do
     case $1 in
@@ -36,6 +37,7 @@ while (($#)); do
         --target-env-file) target_env=${2:-}; shift 2 ;;
         --network) network=${2:-}; shift 2 ;;
         --yes) assume_yes=true; shift ;;
+        --restore-all-grants) all_grants=true; shift ;;
         --keep) export KEEP_TEMP=true; shift ;;
         *) host_die "opción desconocida: $1" ;;
     esac
@@ -92,10 +94,16 @@ if [[ "$assume_yes" != "true" ]]; then
     [[ "$answer" == "$tenant" ]] || host_die "cancelado"
 fi
 
+apply_args=()
+if [[ "$all_grants" == "true" ]]; then
+    host_log "AVISO: --restore-all-grants vuelve a insertar TODOS los permisos de acceso de la copia, también los que se quitaron a propósito después"
+    apply_args+=(--restore-all-grants)
+fi
+
 # El destino sale de --target-env-file; el recuento de la copia, del MariaDB temporal (sigue vivo hasta salir).
 docker run --rm --network "$TEMP_NETWORK" --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e ALERT_ON_FAILURE=false \
     -e DB_DATABASE="$database" \
     -e SOURCE_DB_HOST="$TEMP_DB" -e SOURCE_DB_USER=root -e SOURCE_DB_PASSWORD="$TEMP_DB_PASSWORD" \
     --env-file "$target_env" \
     -v "${out}:/out" \
-    "$GESFAR_BACKUP_IMAGE" apply-tenant.sh --tenant "$tenant" --sql "/out/${sql}" --out /out
+    "$GESFAR_BACKUP_IMAGE" apply-tenant.sh --tenant "$tenant" --sql "/out/${sql}" --out /out ${apply_args[@]+"${apply_args[@]}"}
