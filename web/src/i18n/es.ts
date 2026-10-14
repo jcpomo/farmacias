@@ -107,6 +107,9 @@ export const es = {
       tenantSuspended: 'La cuenta de tu farmacia no está activa. Contacta con soporte.',
       tooManyRequests: 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
       generic: 'No se ha podido iniciar sesión. Inténtalo de nuevo.',
+      invalidCode: 'El código no es correcto.',
+      invalidRecoveryCode: 'El código de recuperación no es correcto o ya se ha usado.',
+      challengeExpired: 'La verificación ha caducado. Vuelve a iniciar sesión.',
     },
   },
   nav: {
