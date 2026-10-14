@@ -33,6 +33,28 @@ function originOf(url: string): string {
   return new URL(url).origin
 }
 
+let warnedFilesOrigin = false
+
+/** Origen http(s) de `FILES_ORIGIN`; un valor mal formado o de otro esquema se ignora (aviso una sola vez). */
+function filesOriginOf(value: string | undefined): string[] {
+  if (!value) return []
+
+  try {
+    const url = new URL(value)
+
+    if (url.protocol === 'https:' || url.protocol === 'http:') return [url.origin]
+  } catch {
+    // se trata igual que un esquema no admitido
+  }
+
+  if (!warnedFilesOrigin) {
+    warnedFilesOrigin = true
+    console.warn('FILES_ORIGIN ignorada: debe ser una URL http(s) (p. ej. https://bucket.s3.eu-south-2.amazonaws.com).')
+  }
+
+  return []
+}
+
 /**
  * CSP de la spec §4.6. Next exige el nonce para sus scripts en línea; `'strict-dynamic'` deja cargar los que esos
  * scripts añaden (trozos de Next y el de Turnstile). Los estilos en línea (Emotion, Leaflet) necesitan
@@ -40,7 +62,7 @@ function originOf(url: string): string {
  */
 export function buildCsp({ nonce, apiUrl, filesOrigin, isDev }: CspOptions): string {
   const api = originOf(apiUrl)
-  const files = filesOrigin ? [originOf(filesOrigin)] : []
+  const files = filesOriginOf(filesOrigin)
   const directives: [string, string[]][] = [
     ['default-src', ["'self'"]],
     [

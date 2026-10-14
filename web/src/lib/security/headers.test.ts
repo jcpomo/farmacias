@@ -69,6 +69,42 @@ describe('buildCsp', () => {
   })
 })
 
+describe('buildCsp con FILES_ORIGIN inválido', () => {
+  const base = { nonce: 'abc123', apiUrl: 'https://api.gesfar.test/api', isDev: false }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['not a url', 'ftp://files.test', 'data:text/plain,hola', 'javascript:alert(1)'])(
+    'ignora «%s»: sin origen de archivos, sin lanzar y sin «null»',
+    value => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      const csp = buildCsp({ ...base, filesOrigin: value })
+
+      expect(csp).not.toContain('null')
+      expect(csp).not.toContain('ftp:')
+      expect(directives(csp).get('img-src')).toEqual(directives(buildCsp(base)).get('img-src'))
+    }
+  )
+
+  it('avisa por consola una sola vez', async () => {
+    vi.resetModules()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fresh = await import('./headers')
+
+    fresh.buildCsp({ ...base, filesOrigin: 'not a url' })
+    fresh.buildCsp({ ...base, filesOrigin: 'not a url' })
+
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('un origen http(s) válido sigue admitiéndose', () => {
+    expect(directives(buildCsp({ ...base, filesOrigin: 'http://localhost:9000/bucket' })).get('img-src')).toContain(
+      'http://localhost:9000'
+    )
+  })
+})
+
 describe('requireApiUrl', () => {
   it('devuelve la URL si es http(s)', () => {
     expect(requireApiUrl({ NEXT_PUBLIC_API_URL: 'https://api.gesfar.test/api' })).toBe('https://api.gesfar.test/api')

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server'
 
-import { proxy } from './proxy'
+import { config, proxy } from './proxy'
 
 function nonceOf(csp: string | null): string | undefined {
   return csp?.match(/'nonce-([^']+)'/)?.[1]
@@ -23,5 +23,17 @@ describe('proxy (CSP)', () => {
     const second = nonceOf(proxy(new NextRequest('http://localhost:3000/')).headers.get('Content-Security-Policy'))
 
     expect(first).not.toBe(second)
+  })
+})
+
+describe('proxy (matcher)', () => {
+  const source = new RegExp(`^${config.matcher[0].source}$`)
+
+  it('excluye solo /api y /api/..., no cualquier ruta que empiece por «api»', () => {
+    expect(source.test('/api')).toBe(false)
+    expect(source.test('/api/auth/session')).toBe(false)
+    expect(source.test('/apis')).toBe(true)
+    expect(source.test('/api-docs')).toBe(true)
+    expect(source.test('/login')).toBe(true)
   })
 })
