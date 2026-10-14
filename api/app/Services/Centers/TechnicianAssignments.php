@@ -7,6 +7,8 @@ namespace App\Services\Centers;
 use App\Exceptions\ApiException;
 use App\Models\Center;
 use App\Models\User;
+use App\Services\Audit\Audit;
+use App\Support\Audit\AuditDiff;
 use App\Support\Permissions\RoleCeiling;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -63,6 +65,15 @@ final class TechnicianAssignments
                 ->all();
 
             $center->technicians()->sync(array_values(array_unique([...$userIds, ...$kept])));
+
+            $changes = AuditDiff::lists(
+                $current->map(fn (User $user): string => Audit::personName($user))->all(),
+                $center->technicians()->get()->mapWithKeys(fn (User $user): array => [$user->id => Audit::personName($user)])->all(),
+            );
+
+            if ($changes !== null) {
+                Audit::record('center.technicians_changed', $center, ['technicians' => $changes], $actor);
+            }
         });
     }
 
