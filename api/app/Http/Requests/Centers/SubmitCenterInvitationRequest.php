@@ -25,6 +25,11 @@ final class SubmitCenterInvitationRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        ValidCaptcha::enforce($this);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -49,14 +54,6 @@ final class SubmitCenterInvitationRequest extends FormRequest
             'consentimiento.required' => self::CONSENT_MESSAGE,
             'consentimiento.accepted' => self::CONSENT_MESSAGE,
         ];
-    }
-
-    /**
-     * @return list<ValidCaptcha>
-     */
-    public function after(): array
-    {
-        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 
     /**

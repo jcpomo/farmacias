@@ -47,3 +47,13 @@ it('sin secreto en local o en pruebas acepta sin llamar a Cloudflare', function 
 
     Http::assertNothingSent();
 });
+
+it('sin secreto fuera de local y pruebas falla cerrado sin llamar a Cloudflare', function () {
+    app()->detectEnvironment(fn () => 'production');
+    config(['services.turnstile.secret_key' => null]);
+    Http::fake();
+
+    expect(fn () => (new TurnstileVerifier)->verify('tok', null))->toThrow(CaptchaUnavailable::class);
+
+    Http::assertNothingSent();
+});

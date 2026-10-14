@@ -292,3 +292,11 @@ it('fuera de local sin TURNSTILE_SECRET_KEY el envío responde 500 y no crea nad
 
     inTenant($s['tenant'], fn () => expect(Center::query()->count())->toBe(0));
 });
+
+it('con un captcha inválido la invitación solo devuelve el error de captcha_token', function () {
+    $s = submissionScenario();
+
+    $response = $this->postJson($s['url'], ['captcha_token' => FakeCaptchaVerifier::INVALID_TOKEN])->assertStatus(422);
+
+    expect(array_keys($response->json('errors')))->toBe(['captcha_token']);
+});

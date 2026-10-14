@@ -17,6 +17,8 @@ class StoreDemoRequestRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        ValidCaptcha::enforce($this);
+
         $email = $this->input('email');
 
         if (is_string($email)) {
@@ -49,13 +51,5 @@ class StoreDemoRequestRequest extends FormRequest
     public function messages(): array
     {
         return ValidCaptcha::messages();
-    }
-
-    /**
-     * @return list<ValidCaptcha>
-     */
-    public function after(): array
-    {
-        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 }

@@ -19,6 +19,8 @@ class SignupRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        ValidCaptcha::enforce($this);
+
         $owner = $this->input('owner');
         if (is_array($owner) && is_string($owner['email'] ?? null)) {
             $owner['email'] = Str::lower(trim($owner['email']));
@@ -57,13 +59,5 @@ class SignupRequest extends FormRequest
             ...ValidCaptcha::messages(),
             'owner.email.unique' => 'Ya existe una cuenta de Gesfar con este email. Inicia sesión o recupera tu contraseña. Si trabajabas para otra farmacia, pídele que te elimine.',
         ];
-    }
-
-    /**
-     * @return list<ValidCaptcha>
-     */
-    public function after(): array
-    {
-        return [new ValidCaptcha($this->input(ValidCaptcha::FIELD), $this->ip())];
     }
 }

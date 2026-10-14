@@ -8,21 +8,17 @@ use App\Contracts\CaptchaVerifier;
 use App\Exceptions\ApiException;
 use App\Services\Captcha\CaptchaUnavailable;
 use App\Support\Api\ErrorCode;
-use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Comprobación de Turnstile (hito 7, §4.2) en el after() de las FormRequest públicas. Solo consulta a Cloudflare si el
- * resto del formulario es válido: el token es de un solo uso y no se gasta en un envío que iba a fallar igualmente.
- * Cloudflare caído → 503 CAPTCHA_UNAVAILABLE; token rechazado → 422 en captcha_token.
+ * Comprobación de Turnstile (hito 7, §4.2) al principio de las FormRequest públicas (prepareForValidation), antes que
+ * el resto de reglas: sin CAPTCHA resuelto no se revela nada más (p. ej. si un email ya existe). Falta, forma inválida
+ * o token rechazado → 422 solo con `captcha_token`; Cloudflare caído → 503 CAPTCHA_UNAVAILABLE.
  */
 final class ValidCaptcha
 {
     public const FIELD = 'captcha_token';
-
-    public function __construct(
-        private readonly mixed $token,
-        private readonly ?string $ip,
-    ) {}
 
     /**
      * @return array<string, list<string>>
@@ -40,14 +36,16 @@ final class ValidCaptcha
         return [self::FIELD.'.required' => 'Completa la comprobación de seguridad.'];
     }
 
-    public function __invoke(Validator $validator): void
+    public static function enforce(FormRequest $request): void
     {
-        if ($validator->errors()->isNotEmpty() || ! is_string($this->token)) {
-            return;
+        $token = $request->input(self::FIELD);
+
+        if (! is_string($token) || trim($token) === '' || mb_strlen($token) > 2048) {
+            throw ValidationException::withMessages([self::FIELD => self::messages()[self::FIELD.'.required']]);
         }
 
         try {
-            $valid = app(CaptchaVerifier::class)->verify($this->token, $this->ip);
+            $valid = app(CaptchaVerifier::class)->verify($token, $request->ip());
         } catch (CaptchaUnavailable $e) {
             report($e);
 
@@ -55,7 +53,7 @@ final class ValidCaptcha
         }
 
         if (! $valid) {
-            $validator->errors()->add(self::FIELD, 'La comprobación de seguridad ha caducado o no es válida. Vuelve a intentarlo.');
+            throw ValidationException::withMessages([self::FIELD => 'La comprobación de seguridad ha caducado o no es válida. Vuelve a intentarlo.']);
         }
     }
 }

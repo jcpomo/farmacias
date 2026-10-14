@@ -19,7 +19,12 @@ final class TurnstileVerifier implements CaptchaVerifier
         $secret = (string) config('services.turnstile.secret_key');
 
         if ($secret === '') {
-            return true;
+            // Solo local y pruebas aceptan sin secreto; en cualquier otro entorno se falla cerrado.
+            if (app()->environment(['local', 'testing'])) {
+                return true;
+            }
+
+            throw new CaptchaUnavailable('TURNSTILE_SECRET_KEY no configurada.');
         }
 
         try {
