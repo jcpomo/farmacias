@@ -5,25 +5,32 @@ declare(strict_types=1);
 namespace App\Services\Billing;
 
 use App\Contracts\BillingGateway;
+use App\Exceptions\ApiException;
 use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\Tenant;
+use App\Support\Api\ErrorCode;
 use App\Support\Billing\PlanQuantities;
 use App\Support\Billing\PriceList;
 use Carbon\CarbonInterface;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription;
+use Stripe\Exception\ApiConnectionException;
+use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\RateLimitException;
 
 /**
- * Implementación real con Cashier. No se ejecuta en la suite; se verifica a mano en modo test de Stripe.
+ * Implementación real con Cashier. Sus errores se traducen en `guarded()`; en la suite solo se prueban con un cliente HTTP falso de stripe-php.
  */
 final class StripeBillingGateway implements BillingGateway
 {
     public function prices(): PriceList
     {
-        $stripe = Cashier::stripe();
-        $amount = fn (string $resource): int => (int) $stripe->prices->retrieve($this->priceId($resource))->unit_amount;
+        return $this->guarded(function (): PriceList {
+            $stripe = Cashier::stripe();
+            $amount = fn (string $resource): int => (int) $stripe->prices->retrieve($this->priceId($resource))->unit_amount;
 
-        return new PriceList($amount('pharmacies'), $amount('centers'), $amount('users'), (string) config('gesfar.billing.currency'));
+            return new PriceList($amount('pharmacies'), $amount('centers'), $amount('users'), (string) config('gesfar.billing.currency'));
+        });
     }
 
     public function checkoutUrl(Tenant $tenant, PlanQuantities $plan, ?CarbonInterface $trialEnd, string $successUrl, string $cancelUrl): string
@@ -32,68 +39,74 @@ final class StripeBillingGateway implements BillingGateway
             throw new \RuntimeException('STRIPE_TAX_RATE_ID no está configurado: no se puede crear el Checkout sin IVA.');
         }
 
-        $items = [];
-        foreach (PlanQuantities::RESOURCES as $resource) {
-            if ($plan->get($resource) > 0) {
-                $items[$this->priceId($resource)] = $plan->get($resource);
+        return $this->guarded(function () use ($tenant, $plan, $trialEnd, $successUrl, $cancelUrl): string {
+            $items = [];
+            foreach (PlanQuantities::RESOURCES as $resource) {
+                if ($plan->get($resource) > 0) {
+                    $items[$this->priceId($resource)] = $plan->get($resource);
+                }
             }
-        }
 
-        $this->expireOpenCheckouts($tenant);
+            $this->expireOpenCheckouts($tenant);
 
-        $builder = $tenant->newSubscription('default', array_keys($items));
-        foreach ($items as $price => $quantity) {
-            $builder->quantity($quantity, $price);
-        }
-        if ($trialEnd !== null) {
-            $builder->trialUntil($trialEnd);
-        }
+            $builder = $tenant->newSubscription('default', array_keys($items));
+            foreach ($items as $price => $quantity) {
+                $builder->quantity($quantity, $price);
+            }
+            if ($trialEnd !== null) {
+                $builder->trialUntil($trialEnd);
+            }
 
-        $checkout = $builder->checkout([
-            'success_url' => $successUrl,
-            'cancel_url' => $cancelUrl,
-            'locale' => 'es',
-            'billing_address_collection' => 'required',
-            'tax_id_collection' => ['enabled' => true],
-            'customer_update' => ['name' => 'auto', 'address' => 'auto'],
-        ]);
+            $checkout = $builder->checkout([
+                'success_url' => $successUrl,
+                'cancel_url' => $cancelUrl,
+                'locale' => 'es',
+                'billing_address_collection' => 'required',
+                'tax_id_collection' => ['enabled' => true],
+                'customer_update' => ['name' => 'auto', 'address' => 'auto'],
+            ]);
 
-        return (string) $checkout->asStripeCheckoutSession()->url;
+            return (string) $checkout->asStripeCheckoutSession()->url;
+        });
     }
 
     public function changePlan(Tenant $tenant, PlanQuantities $plan): PlanQuantities
     {
-        /** @var Subscription $subscription */
-        $subscription = $tenant->subscription('default');
+        return $this->guarded(function () use ($tenant, $plan): PlanQuantities {
+            /** @var Subscription $subscription */
+            $subscription = $tenant->subscription('default');
 
-        foreach (PlanQuantities::RESOURCES as $resource) {
-            $price = $this->priceId($resource);
-            $quantity = $plan->get($resource);
+            foreach (PlanQuantities::RESOURCES as $resource) {
+                $price = $this->priceId($resource);
+                $quantity = $plan->get($resource);
 
-            if ($subscription->hasPrice($price)) {
-                $subscription->updateQuantity($quantity, $price);
-            } elseif ($quantity > 0) {
-                $subscription->addPrice($price, $quantity);
+                if ($subscription->hasPrice($price)) {
+                    $subscription->updateQuantity($quantity, $price);
+                } elseif ($quantity > 0) {
+                    $subscription->addPrice($price, $quantity);
+                }
             }
-        }
 
-        return $this->quantitiesOf($subscription->refresh());
+            return $this->quantitiesOf($subscription->refresh());
+        });
     }
 
     public function portalUrl(Tenant $tenant, string $returnUrl): string
     {
-        return $tenant->billingPortalUrl($returnUrl);
+        return $this->guarded(fn (): string => $tenant->billingPortalUrl($returnUrl));
     }
 
     public function upcomingInvoice(Tenant $tenant): ?array
     {
-        $invoice = $tenant->upcomingInvoice();
+        return $this->guarded(function () use ($tenant): ?array {
+            $invoice = $tenant->upcomingInvoice();
 
-        return $invoice === null ? null : [
-            'amount' => (int) $invoice->rawTotal(),
-            'currency' => (string) config('gesfar.billing.currency'),
-            'date' => $invoice->date()->toIso8601String(),
-        ];
+            return $invoice === null ? null : [
+                'amount' => (int) $invoice->rawTotal(),
+                'currency' => (string) config('gesfar.billing.currency'),
+                'date' => $invoice->date()->toIso8601String(),
+            ];
+        });
     }
 
     public function prepareForPurge(Tenant $tenant): void
@@ -102,24 +115,51 @@ final class StripeBillingGateway implements BillingGateway
             return;
         }
 
-        $this->expireOpenCheckouts($tenant);
+        $this->guarded(function () use ($tenant): void {
+            $this->expireOpenCheckouts($tenant);
 
-        $stripe = Cashier::stripe();
-        $subscriptions = [];
-        foreach ($stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100])->autoPagingIterator() as $item) {
-            $subscriptions[] = $item;
-        }
-
-        foreach ($subscriptions as $subscription) {
-            if (in_array($subscription->status, ['active', 'trialing', 'past_due', 'incomplete'], true)) {
-                throw new TenantHasLiveSubscription($tenant->id);
+            $stripe = Cashier::stripe();
+            $subscriptions = [];
+            foreach ($stripe->subscriptions->all(['customer' => $tenant->stripe_id, 'status' => 'all', 'limit' => 100])->autoPagingIterator() as $item) {
+                $subscriptions[] = $item;
             }
-        }
 
-        foreach ($subscriptions as $subscription) {
-            if (in_array($subscription->status, ['unpaid', 'paused'], true)) {
-                $stripe->subscriptions->cancel($subscription->id, ['prorate' => false]);
+            foreach ($subscriptions as $subscription) {
+                if (in_array($subscription->status, ['active', 'trialing', 'past_due', 'incomplete'], true)) {
+                    throw new TenantHasLiveSubscription($tenant->id);
+                }
             }
+
+            foreach ($subscriptions as $subscription) {
+                if (in_array($subscription->status, ['unpaid', 'paused'], true)) {
+                    $stripe->subscriptions->cancel($subscription->id, ['prorate' => false]);
+                }
+            }
+        });
+    }
+
+    /**
+     * Errores de Stripe (hito 7, §4.5): sin conexión o con límite de uso → 503 PAYMENT_PROVIDER_UNAVAILABLE; cualquier
+     * otro error de su API → 502 PAYMENT_PROVIDER_ERROR. Se registran con report(); al usuario no le llega el mensaje de
+     * Stripe. TenantHasLiveSubscription y el resto de excepciones pasan tal cual.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $operation
+     * @return T
+     */
+    private function guarded(callable $operation): mixed
+    {
+        try {
+            return $operation();
+        } catch (ApiConnectionException|RateLimitException $e) {
+            report($e);
+
+            throw new ApiException(ErrorCode::PaymentProviderUnavailable, 'El servicio de pagos no responde. Inténtalo de nuevo en unos minutos.', 503);
+        } catch (ApiErrorException $e) {
+            report($e);
+
+            throw new ApiException(ErrorCode::PaymentProviderError, 'El servicio de pagos ha rechazado la operación. Inténtalo de nuevo o contacta con soporte.', 502);
         }
     }
 

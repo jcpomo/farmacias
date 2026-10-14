@@ -7,6 +7,8 @@ namespace App\Services\Billing;
 use App\Enums\BillingStatus;
 use App\Models\Tenant;
 use App\Support\Billing\PlanQuantities;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Cashier\Subscription;
 
@@ -26,6 +28,58 @@ final class TenantBillingSync
 
             $this->syncLocked($tenant);
         });
+    }
+
+    /**
+     * Eventos de suscripción fuera de orden (hito 7, §4.5): Stripe no garantiza el orden de entrega. Un evento cuyo
+     * `created` es anterior al último aplicado a esa suscripción se ignora (mismo segundo = se aplica). Se llama desde
+     * el webhook, dentro de su transacción y ANTES de que Cashier escriba la suscripción local; bloquea su fila.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function isStaleSubscriptionEvent(array $payload): bool
+    {
+        [$subscriptionId, $createdAt] = $this->eventMoment($payload);
+
+        if ($subscriptionId === null || $createdAt === null) {
+            return false;
+        }
+
+        $last = DB::table('subscriptions')->where('stripe_id', $subscriptionId)->lockForUpdate()->value('stripe_event_at');
+
+        return is_string($last) && $createdAt->lt(Carbon::parse($last, 'UTC'));
+    }
+
+    /**
+     * Guarda el `created` del evento recién aplicado (nunca retrocede).
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function rememberSubscriptionEvent(array $payload): void
+    {
+        [$subscriptionId, $createdAt] = $this->eventMoment($payload);
+
+        if ($subscriptionId === null || $createdAt === null) {
+            return;
+        }
+
+        DB::table('subscriptions')
+            ->where('stripe_id', $subscriptionId)
+            ->where(fn (Builder $query) => $query->whereNull('stripe_event_at')->orWhere('stripe_event_at', '<', $createdAt))
+            ->update(['stripe_event_at' => $createdAt]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{0: string|null, 1: Carbon|null}
+     */
+    private function eventMoment(array $payload): array
+    {
+        $object = $payload['data']['object'] ?? null;
+        $id = is_array($object) && is_string($object['id'] ?? null) ? $object['id'] : null;
+        $created = $payload['created'] ?? null;
+
+        return [$id, is_int($created) ? Carbon::createFromTimestampUTC($created) : null];
     }
 
     private function syncLocked(Tenant $tenant): void

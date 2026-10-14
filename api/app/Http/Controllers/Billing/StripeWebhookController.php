@@ -49,11 +49,18 @@ class StripeWebhookController extends WebhookController
      */
     protected function handleCustomerSubscriptionCreated(array $payload): Response
     {
+        $sync = app(TenantBillingSync::class);
+
+        if ($sync->isStaleSubscriptionEvent($payload)) {
+            return $this->successMethod();
+        }
+
         $data = $payload['data']['object'];
         $tenant = $this->tenantFor($data['customer'] ?? null);
         $trialEndsAt = $tenant?->trial_ends_at;
 
         $response = parent::handleCustomerSubscriptionCreated($payload);
+        $sync->rememberSubscriptionEvent($payload);
 
         // Cashier borra la prueba genérica al crear cualquier suscripción; un Checkout sin pagar no debe quitarla.
         if ($tenant !== null && $trialEndsAt !== null && ! in_array($data['status'] ?? null, ['active', 'trialing', 'past_due'], true)) {
@@ -69,6 +76,12 @@ class StripeWebhookController extends WebhookController
      */
     protected function handleCustomerSubscriptionUpdated(array $payload): Response
     {
+        $sync = app(TenantBillingSync::class);
+
+        if ($sync->isStaleSubscriptionEvent($payload)) {
+            return $this->successMethod();
+        }
+
         $data = $payload['data']['object'];
         $tenant = $this->tenantFor($data['customer'] ?? null);
         $local = $tenant?->subscriptions()->where('stripe_id', $data['id'] ?? '')->first();
@@ -78,6 +91,7 @@ class StripeWebhookController extends WebhookController
         }
 
         $response = parent::handleCustomerSubscriptionUpdated($payload);
+        $sync->rememberSubscriptionEvent($payload);
         $this->sync($payload);
 
         return $response ?? $this->successMethod();
@@ -88,7 +102,14 @@ class StripeWebhookController extends WebhookController
      */
     protected function handleCustomerSubscriptionDeleted(array $payload): Response
     {
+        $sync = app(TenantBillingSync::class);
+
+        if ($sync->isStaleSubscriptionEvent($payload)) {
+            return $this->successMethod();
+        }
+
         $response = parent::handleCustomerSubscriptionDeleted($payload);
+        $sync->rememberSubscriptionEvent($payload);
         $this->sync($payload);
 
         return $response;

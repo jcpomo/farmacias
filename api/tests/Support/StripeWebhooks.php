@@ -33,9 +33,17 @@ function stripeSubscription(string $customer, string $status, array $quantities,
 /**
  * @param  array<string, mixed>  $object
  */
-function postStripeEvent(string $type, array $object, string $eventId = 'evt_1', ?string $secret = null): TestResponse
+function postStripeEvent(string $type, array $object, string $eventId = 'evt_1', ?string $secret = null, ?int $created = null): TestResponse
 {
-    $payload = json_encode(['id' => $eventId, 'object' => 'event', 'type' => $type, 'data' => ['object' => $object]], JSON_THROW_ON_ERROR);
+    // `created` del evento (Stripe lo envía siempre): por defecto el reloj real, que no mueve travelTo, para que los
+    // eventos de una misma prueba sigan en orden.
+    $payload = json_encode([
+        'id' => $eventId,
+        'object' => 'event',
+        'type' => $type,
+        'created' => $created ?? time(),
+        'data' => ['object' => $object],
+    ], JSON_THROW_ON_ERROR);
     $timestamp = time();
     $signature = hash_hmac('sha256', "{$timestamp}.{$payload}", $secret ?? (string) config('cashier.webhook.secret'));
 

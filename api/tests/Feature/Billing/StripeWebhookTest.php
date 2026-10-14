@@ -8,6 +8,8 @@ use App\Models\Tenant;
 use App\Notifications\Billing\AccountBlockedNotification;
 use App\Notifications\Billing\PaymentFailedNotification;
 use App\Support\Permissions\BaseRole;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 
@@ -211,4 +213,56 @@ it('rechaza el webhook sin firmar si el secreto no está configurado fuera de lo
 
     expect($tenant->refresh()->billing_status)->toBe(BillingStatus::Active)
         ->and(StripeEvent::query()->count())->toBe(0);
+});
+
+it('un evento de suscripción anterior al último aplicado se ignora y responde 200', function () {
+    $tenant = customerTenant(['billing_status' => 'active']);
+    $q = ['pharmacies' => 1, 'users' => 1];
+    $t = 1_760_000_000;
+    postStripeEvent('customer.subscription.created', stripeSubscription('cus_A', 'active', $q), 'evt_1', null, $t);
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', 'past_due', $q), 'evt_2', null, $t + 200)->assertOk();
+
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', 'active', $q), 'evt_3', null, $t + 100)->assertOk();
+
+    $row = DB::table('subscriptions')->where('stripe_id', 'sub_test')->first();
+    expect($tenant->refresh()->billing_status)->toBe(BillingStatus::PastDue)
+        ->and($row->stripe_status)->toBe('past_due')
+        ->and($row->stripe_event_at)->toBe(Carbon::createFromTimestampUTC($t + 200)->toDateTimeString())
+        ->and(StripeEvent::query()->whereKey('evt_3')->exists())->toBeTrue();
+});
+
+it('dos eventos del mismo segundo se aplican los dos', function () {
+    $tenant = customerTenant(['billing_status' => 'active']);
+    $q = ['pharmacies' => 1, 'users' => 1];
+    $t = 1_760_000_000;
+
+    postStripeEvent('customer.subscription.created', stripeSubscription('cus_A', 'active', $q), 'evt_1', null, $t)->assertOk();
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', 'past_due', $q), 'evt_2', null, $t)->assertOk();
+
+    expect($tenant->refresh()->billing_status)->toBe(BillingStatus::PastDue);
+});
+
+it('un deleted anterior al último updated aplicado no bloquea la cuenta', function () {
+    $tenant = customerTenant(['billing_status' => 'active']);
+    $q = ['pharmacies' => 1, 'users' => 1];
+    $t = 1_760_000_000;
+    postStripeEvent('customer.subscription.created', stripeSubscription('cus_A', 'active', $q), 'evt_1', null, $t);
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', 'active', ['pharmacies' => 2, 'users' => 1]), 'evt_2', null, $t + 200);
+
+    postStripeEvent('customer.subscription.deleted', stripeSubscription('cus_A', 'canceled', $q), 'evt_3', null, $t + 100)->assertOk();
+
+    expect($tenant->refresh()->billing_status)->toBe(BillingStatus::Active)
+        ->and($tenant->max_pharmacies)->toBe(2);
+});
+
+it('un created que llega después de un updated más nuevo no pisa la suscripción', function () {
+    $tenant = customerTenant();
+    $q = ['pharmacies' => 1, 'users' => 1];
+    $t = 1_760_000_000;
+
+    postStripeEvent('customer.subscription.updated', stripeSubscription('cus_A', 'active', $q), 'evt_2', null, $t + 100)->assertOk();
+    postStripeEvent('customer.subscription.created', stripeSubscription('cus_A', 'incomplete', $q), 'evt_1', null, $t)->assertOk();
+
+    expect($tenant->refresh()->billing_status)->toBe(BillingStatus::Active)
+        ->and(DB::table('subscriptions')->where('stripe_id', 'sub_test')->value('stripe_status'))->toBe('active');
 });
