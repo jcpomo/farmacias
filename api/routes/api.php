@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Billing\BillingController;
@@ -160,6 +161,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::delete('/incidents/{incident}/comments/{comment}', [IncidentCommentController::class, 'destroy'])
         ->scopeBindings()->can('deleteComment', ['incident', 'comment']);
     Route::post('/incidents/{incident}/attachments', [IncidentAttachmentController::class, 'store'])->can('addAttachments', 'incident');
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])->can('audit.view');
+    Route::get('/audit-logs/actors', [AuditLogController::class, 'actors'])->can('audit.view');
 });
 
 Route::middleware(['auth:sanctum', 'tenant.billing', 'can:billing.manage'])->prefix('billing')->group(function (): void {
