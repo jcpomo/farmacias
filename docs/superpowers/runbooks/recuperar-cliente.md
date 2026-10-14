@@ -1,0 +1,122 @@
+# Recuperar los datos de un solo cliente (Gesfar)
+
+Para cuando un cliente pierde datos (borrado por error, fallo que afecta solo a sus filas) y el resto de clientes sigue trabajando. `ops/backup/restore-tenant.sh` restaura la copia en un MariaDB temporal, extrae solo las filas de ese cliente (todas las tablas con `tenant_id`, sus roles por `team_id` y las tablas intermedias, en orden de claves ajenas) y las inserta en producción **si faltan**, sin tocar a los demás clientes. Todo va en una transacción que se deshace si el SQL llega incompleto o alguna fila quedaría huérfana.
+
+Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de darlo de baja), ver «Exportar un cliente» al final.
+
+## Qué hace y qué no
+
+- **Recupera** filas borradas: las inserta con su id original (`INSERT IGNORE`).
+- **No deshace cambios** en filas que siguen existiendo (se conservan los valores actuales). Para revertir un cambio concreto, el SQL generado trae los valores de la copia: copiar los de esa fila a un `UPDATE` revisado y aplicarlo a mano.
+- **No restaura** tokens de acceso, enlaces de contraseña ni retos de verificación en dos pasos (no son datos del cliente; `TENANT_EXCLUDED_TABLES`). Los usuarios recuperados entran con su contraseña de entonces.
+- Si una fila de la copia choca con una clave única ya usada (por ejemplo, un email que ahora tiene otro usuario), no se inserta: el script termina con código 3 y el informe lo muestra (columna «después» por debajo de «copia»). Lo demás ya está confirmado; la fila se resuelve a mano.
+- Si el esquema cambió desde la copia (una migración que quita o renombra columnas de las tablas de cliente), el `INSERT` falla y no se inserta nada. Una tabla que la copia aún no tiene se omite con un aviso.
+- Si alguien añade una tabla con `tenant_id`/`team_id` (o que cuelga por clave ajena de una tabla de cliente) y no se actualiza `TENANT_TABLES` (`ops/backup/bin/lib.sh`), `extract-tenant.sh --check-schema` falla y la recuperación no empieza (la CI y `ops/backup/test.sh` también lo comprueban).
+
+## Dos sitios, y la clave privada solo en uno
+
+- **Máquina de restauración** (portátil de operaciones o VM temporal con Docker y este repositorio): ahí van la clave privada de `age` y las credenciales de solo lectura `gesfar-backup-reader`; se prepara como en `restauracion-prueba.md` («Qué hace falta» y paso 1). La base de la copia se reconstruye en un MariaDB temporal de esta máquina y de ahí sale el SQL del cliente.
+- **Servidor de producción** (acceso por SSH, con el repositorio y la imagen de copias): **nunca** recibe la clave privada ni el `restore.env`. Solo recibe el SQL de ese cliente, por SSH y por la entrada estándar de `apply-tenant.sh`; no queda en su disco. La copia de lo que había antes se guarda cifrada con la clave pública de las copias.
+
+## Pasos
+
+1. **Identificar el cliente y el momento.** El id sale del panel de plataforma (ficha del cliente) y el momento `T` (hora de Madrid), del registro de auditoría del cliente o de lo que cuente. Elegir un `T` anterior al daño. En el cambio de hora de octubre, evitar la franja 02:00-02:59 (ocurre dos veces).
+
+2. **(Máquina de restauración) Preparar los secretos** como en `restauracion-prueba.md` (paso 1) y la imagen:
+
+   ```bash
+   export GESFAR_BACKUP_IMAGE=ghcr.io/<org>/gesfar-backup:main
+   ```
+
+3. **(Máquina de restauración) Extraer el cliente** (no toca producción):
+
+   ```bash
+   ops/backup/restore-tenant.sh --tenant <id> --env-file ~/gesfar-restauracion/restore.env \
+       --identity ~/gesfar-restauracion/age-identity.txt --out ~/gesfar-restauracion/cliente-<id> \
+       --stop-datetime '<T>'
+   ```
+
+   Deja en `cliente-<id>/` el SQL (`tenant-<id>-<fecha>.sql`, **datos en claro**: borrarlo al terminar) y el recuento por tabla de la copia (`…-copia.tsv`). Revisarlos: las tablas que interesan deben tener filas. Si falla con `los binlogs subidos solo llegan hasta …` o `falta el binlog …`, ver `restauracion-prueba.md` («Si falla»).
+
+4. **(Servidor) Preparar el destino.** Un pequeño script que lee el SQL de la entrada estándar y lo pasa a `apply-tenant.sh` en un contenedor de la imagen de copias, unido a la red interna de la base. No contiene secretos (la contraseña de `gesfar_app` se lee de la `api` al ejecutarlo). `<BACKUP_AGE_RECIPIENT>` es la clave **pública** de las copias:
+
+   ```bash
+   mkdir -p -m 700 ~/cliente-<id>
+   cat > ~/cliente-<id>/aplicar.sh <<'SH'
+   #!/usr/bin/env bash
+   set -Eeuo pipefail
+   PROJECT=<App Name del compose de producción en Dokploy>
+   IMAGE=ghcr.io/<org>/gesfar-backup:main
+   API=$(docker ps -aq -f "label=com.docker.compose.project=${PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)
+   TARGET_DB_PASSWORD=$(docker exec "$API" printenv DB_PASSWORD)
+   export TARGET_DB_PASSWORD
+   exec docker run --rm -i --user "$(id -u):$(id -g)" --network "${PROJECT}_internal" -e HOME=/tmp -e TMPDIR=/tmp -e ALERT_ON_FAILURE=false \
+       -e DB_DATABASE=gesfar -e TARGET_DB_HOST=mariadb -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD \
+       -v "$HOME/cliente-<id>:/out" "$IMAGE" \
+       apply-tenant.sh --tenant <id> --sql - --copy-counts /out/copia.tsv --out /out --encrypt-to <BACKUP_AGE_RECIPIENT>
+   SH
+   ```
+
+5. **Aplicar en producción** (desde la máquina de restauración, en **bash** y con `pipefail`: sin él, un SSH que se corta a mitad de la tubería pasaría desapercibido). El recuento de la copia viaja aparte (no son datos personales) y el SQL por la entrada estándar de SSH, directo a `apply-tenant.sh`; no se escribe en el disco del servidor:
+
+   ```bash
+   set -o pipefail
+   scp ~/gesfar-restauracion/cliente-<id>/tenant-<id>-*-copia.tsv <servidor>:cliente-<id>/copia.tsv
+   ssh <servidor> 'bash ~/cliente-<id>/aplicar.sh' < ~/gesfar-restauracion/cliente-<id>/tenant-<id>-<fecha>.sql
+   ```
+
+   Resultado:
+
+   - Imprime el informe `tabla  copia  antes  después`, lo guarda como `~/cliente-<id>/report-tenant-<id>-<fecha>.tsv` en el servidor y deja `before-tenant-<id>-<fecha>.sql.age`: las filas que tenía el cliente antes de aplicar, cifradas (se descifran con la clave privada, en la máquina de restauración: `age -d -i age-identity.txt <archivo>`).
+   - Termina con «aplicada y verificada» si, en todas las tablas del cliente, «después» no es menor que «antes» ni que «copia». Un código de salida 3 es el aviso de conflicto de clave única descrito arriba.
+   - Error `Gesfar: filas huérfanas en <tabla>.<columna>`: no se ha insertado nada (la transacción se deshizo). Falta en producción una fila a la que apunta la copia, normalmente de otra tabla del mismo cliente borrada después de `T`. Revisar esa tabla (o elegir un `T` más cercano al daño) y repetir.
+   - Error `el SQL del cliente está incompleto o es de otro cliente`: la tubería se cortó o el SQL no es del cliente indicado; no se ha insertado nada. Repetir el paso 5.
+
+   Si la máquina de restauración llega directamente a la base de destino (staging, o una VM en la misma red de Docker), `restore-tenant.sh … --apply --target-env-file destino.env --network <red> [--yes]` hace los pasos 3 y 5 de una vez (`destino.env` con `TARGET_DB_HOST`, `TARGET_DB_PORT`, `TARGET_DB_USER=gesfar_app` y `TARGET_DB_PASSWORD`); pide escribir el id del cliente para confirmar. No usarlo contra producción desde fuera del servidor sin un túnel.
+
+6. **(Servidor) Después de aplicar:**
+
+   ```bash
+   export GESFAR_PROJECT=<App Name del compose de producción en Dokploy>
+   docker exec "$(docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan permission:cache-reset
+   ```
+
+   Comprobar en la web, con un usuario del cliente (o pidiéndoselo), que los datos han vuelto. Recuperar sus archivos si hacía falta (siguiente apartado).
+
+7. **Limpiar.** En la máquina de restauración: borrar el SQL en claro y los secretos (`restauracion-prueba.md`, paso 6). En el servidor, `aplicar.sh`, el informe y `before-tenant-….sql.age` (cifrado) se conservan 30 días como prueba y se borran después.
+
+8. **Dejar constancia:** fecha, cliente, `T`, quién lo pidió y el informe, en la incidencia o el ticket del cliente.
+
+## Archivos (S3)
+
+El bucket de archivos es versionado: un archivo borrado tiene un «delete marker» encima de su última versión durante 90 días. Las rutas son `tenants/<id>/…`. Con un usuario de administración (no el de la API):
+
+```bash
+# Delete markers del cliente, con su clave y versión
+aws s3api list-object-versions --bucket gesfar-files-production --prefix "tenants/<id>/" \
+    --query 'DeleteMarkers[?IsLatest].[Key,VersionId]' --output text > marcadores.txt
+# Quitar cada marcador devuelve el archivo a su última versión
+while read -r key version; do
+    aws s3api delete-object --bucket gesfar-files-production --key "$key" --version-id "$version"
+done < marcadores.txt
+```
+
+Solo tiene sentido para archivos cuyas filas de `files` se han recuperado en el paso 5.
+
+## Exportar un cliente (portabilidad, RGPD)
+
+`gesfar:export-tenant` (hito 7A) genera un ZIP con un JSON por tabla (sin contraseñas, tokens ni claves de 2FA; los campos cifrados de las incidencias salen descifrados) y sus archivos, cifrado con `age` para `EXPORT_AGE_RECIPIENT`, y lo sube a `exports/` del bucket de copias:
+
+```bash
+docker exec "$(docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=api" | head -n 1)" php artisan gesfar:export-tenant <id>
+# imprime «Exportación cifrada del cliente <id> guardada en …exports/tenant-<id>-<fecha>-<código>.zip.age»
+```
+
+Para entregarlo, en la máquina de restauración (la clave privada de exportaciones, la pareja de `EXPORT_AGE_RECIPIENT`, nunca está en el servidor):
+
+```bash
+aws s3 cp s3://gesfar-backups/exports/tenant-<id>-<fecha>-<código>.zip.age .   # credenciales gesfar-backup-reader
+age -d -i <clave privada de exportaciones> -o cliente-<id>.zip tenant-<id>-<fecha>-<código>.zip.age
+```
+
+Enviar el ZIP al cliente por un canal seguro (enlace con caducidad) y borrar la copia descifrada al terminar. Anotar la entrega (fecha, quién la pidió y cómo se verificó su identidad). `gesfar:purge-tenants` exporta igual antes de purgar (`EXPORT_BEFORE_PURGE=true`); las exportaciones caducan a los 400 días (ciclo de vida de `exports/`).

@@ -103,3 +103,56 @@ binlog_epoch() {
     fi
     cat "$file"
 }
+
+# Tablas de un cliente, en orden de claves ajenas (padres primero), con el WHERE que selecciona sus filas.
+# {T} es el id del cliente. extract-tenant.sh --check-schema falla si aparece una tabla con tenant_id o team_id que no
+# esté aquí (o en TENANT_EXCLUDED_TABLES). Las 21 tablas con tenant_id son las de TenantExporter::TENANT_TABLES (API).
+# shellcheck disable=SC2034 # lo usan extract-tenant.sh y apply-tenant.sh
+TENANT_TABLES=(
+    "tenants|id = {T}"
+    "roles|team_id = {T}"
+    "role_has_permissions|role_id IN (SELECT id FROM roles WHERE team_id = {T})"
+    "users|tenant_id = {T}"
+    "model_has_roles|team_id = {T}"
+    "model_has_permissions|team_id = {T}"
+    "pharmacies|tenant_id = {T}"
+    "pharmacy_user|pharmacy_id IN (SELECT id FROM pharmacies WHERE tenant_id = {T})"
+    "tenant_consents|tenant_id = {T}"
+    "tenant_notices|tenant_id = {T}"
+    "tenant_sequences|tenant_id = {T}"
+    "subscriptions|tenant_id = {T}"
+    "subscription_items|subscription_id IN (SELECT id FROM subscriptions WHERE tenant_id = {T})"
+    "demo_requests|tenant_id = {T}"
+    "files|tenant_id = {T}"
+    "centers|tenant_id = {T}"
+    "center_invitations|tenant_id = {T}"
+    "center_pharmacy|center_id IN (SELECT id FROM centers WHERE tenant_id = {T})"
+    "center_user|center_id IN (SELECT id FROM centers WHERE tenant_id = {T})"
+    "shipments|tenant_id = {T}"
+    "shipment_items|tenant_id = {T}"
+    "shipment_temperature_logs|tenant_id = {T}"
+    "shipment_signatures|tenant_id = {T}"
+    "shipment_status_history|tenant_id = {T}"
+    "shipment_locations|tenant_id = {T}"
+    "incidents|tenant_id = {T}"
+    "incident_comments|tenant_id = {T}"
+    "incident_mentions|tenant_id = {T}"
+    "notifications|tenant_id = {T}"
+    "audit_logs|tenant_id = {T}"
+)
+
+# Tablas de un usuario o cliente que quedan fuera de la recuperación por cliente a propósito (credenciales, tokens y
+# retos de verificación: nunca se restauran; los usuarios recuperados entran con su contraseña y piden un token nuevo).
+# --check-schema las da por conocidas.
+# shellcheck disable=SC2034 # lo usa extract-tenant.sh
+TENANT_EXCLUDED_TABLES=(
+    personal_access_tokens
+    password_set_tokens
+    two_factor_challenges
+    sessions
+)
+
+tenant_where() { # "tabla|where" id
+    local where=${1#*|}
+    printf '%s' "${where//\{T\}/$2}"
+}

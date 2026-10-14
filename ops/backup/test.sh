@@ -301,6 +301,100 @@ fi
 grep -q 'falta el binlog' "$WORK/gap.err" || fail "el error no explica el binlog que falta"
 ok "un binlog que falta detiene la restauración"
 
+step "Recuperar un solo cliente (restore-tenant.sh)"
+tenant_count() { db_root -e "SELECT COUNT(*) FROM $1 WHERE tenant_id = $2"; }
+expected_incidents=$(tenant_count incidents 2)
+expected_comments=$(tenant_count incident_comments 2)
+expected_shipments=$(tenant_count shipments 2)
+expected_items=$(tenant_count shipment_items 2)
+[[ "$expected_incidents" -gt 0 && "$expected_shipments" -gt 0 && "$expected_items" -gt 0 ]] || fail "el cliente 2 del seeder debería tener incidencias, albaranes y líneas"
+tenant1_before=$(db_root -e "SELECT COUNT(*) FROM incidents WHERE tenant_id = 1")
+# Accidente en el cliente 2 después de la última subida de binlogs; el cliente 1 sigue trabajando.
+db_root -e "DELETE FROM incidents WHERE tenant_id = 2; DELETE FROM shipments WHERE tenant_id = 2"
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Posterior', NOW(), NOW())"
+[[ "$(tenant_count incidents 2)" == "0" && "$(tenant_count shipment_items 2)" == "0" ]] || fail "el borrado del cliente 2 no se aplicó"
+tenant1_pharmacies=$(tenant_count pharmacies 1)
+cat >"$WORK/target.env" <<ENV
+TARGET_DB_HOST=${DB}
+TARGET_DB_PORT=3306
+TARGET_DB_USER=gesfar_app
+TARGET_DB_PASSWORD=${APP_PW}
+ENV
+"$ROOT/ops/backup/restore-tenant.sh" --tenant 2 --env-file "$WORK/restore.env" --identity "$AGE_KEY" --out "$WORK/tenant" \
+    --apply --target-env-file "$WORK/target.env" --network "$NET" --yes >/dev/null
+[[ "$(tenant_count incidents 2)" == "$expected_incidents" ]] || fail "no se recuperaron las incidencias del cliente 2"
+[[ "$(tenant_count incident_comments 2)" == "$expected_comments" ]] || fail "no se recuperaron los comentarios del cliente 2"
+[[ "$(tenant_count shipments 2)" == "$expected_shipments" ]] || fail "no se recuperaron los albaranes del cliente 2"
+[[ "$(tenant_count shipment_items 2)" == "$expected_items" ]] || fail "no se recuperaron las líneas del cliente 2"
+[[ "$(tenant_count pharmacies 1)" == "$tenant1_pharmacies" ]] || fail "se tocó el cliente 1"
+[[ "$(db_root -e "SELECT COUNT(*) FROM incidents WHERE tenant_id = 1")" == "$tenant1_before" ]] || fail "se tocó el cliente 1"
+ls "$WORK/tenant"/before-tenant-2-*.sql "$WORK/tenant"/report-tenant-2-*.tsv >/dev/null || fail "faltan el SQL previo o el informe"
+head -n 7 "$WORK/tenant"/tenant-2-*[0-9].sql | grep -q "^SET FOREIGN_KEY_CHECKS = 0;" || fail "el SQL no empieza con las sentencias esperadas"
+grep -q '^COMMIT' "$WORK/tenant"/tenant-2-*[0-9].sql && fail "el SQL extraído no debe llevar COMMIT"
+ok "cliente 2 recuperado sin tocar al cliente 1 (que conserva su cambio posterior)"
+
+step "Una fila huérfana deshace toda la inserción"
+db_root -e "DELETE FROM incidents WHERE tenant_id = 2"
+sql=$(find "$WORK/tenant" -name 'tenant-2-*[0-9].sql' -print -quit)
+cp "$sql" "$WORK/tenant/orphan.sql"
+printf "INSERT INTO incident_comments (tenant_id, incident_id, user_id, type, created_at, updated_at) VALUES (2, 999999, (SELECT id FROM users WHERE tenant_id = 2 LIMIT 1), 'comment', NOW(), NOW());\n" \
+    >>"$WORK/tenant/orphan.sql"
+# El SQL termina con la marca de extracción completa: la fila huérfana va antes de ella.
+if docker run --rm --network "$NET" --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e DB_DATABASE=gesfar \
+    -e SOURCE_DB_HOST="$DB" -e SOURCE_DB_USER=root -e SOURCE_DB_PASSWORD="$ROOT_PW" \
+    -e TARGET_DB_HOST="$DB" -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD="$APP_PW" -v "$WORK/tenant:/out" \
+    "$BACKUP_IMAGE" apply-tenant.sh --tenant 2 --sql /out/orphan.sql --out /out >/dev/null 2>"$WORK/orphan.err"; then
+    fail "apply-tenant.sh debería fallar con una fila huérfana"
+fi
+grep -q 'huérfanas en incident_comments.incident_id' "$WORK/orphan.err" || fail "el error no nombra la clave huérfana ($(tail -n 3 "$WORK/orphan.err"))"
+[[ "$(tenant_count incidents 2)" == "0" ]] || fail "la transacción no se deshizo"
+[[ "$(tenant_count incident_comments 2)" == "0" ]] || fail "la transacción no se deshizo (comentarios)"
+ok "SIGNAL por fila huérfana y transacción deshecha"
+
+step "Aplicar por entrada estándar: SQL incompleto rechazado y copia previa cifrada"
+# Es lo que ocurre en producción: el SQL llega por SSH a docker run -i, sin copia restaurada ni disco con datos en claro.
+apply_stdin() { # fichero-sql fichero-error
+    docker run --rm -i --network "$NET" --user "$(id -u):$(id -g)" -e HOME=/tmp -e TMPDIR=/tmp -e DB_DATABASE=gesfar \
+        -e TARGET_DB_HOST="$DB" -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD="$APP_PW" -v "$WORK/tenant:/out" \
+        "$BACKUP_IMAGE" apply-tenant.sh --tenant 2 --sql - --copy-counts "/out/$(basename "$copy_counts")" --out /out \
+        --encrypt-to "$RECIPIENT" <"$1" 2>"$2"
+}
+copy_counts=$(find "$WORK/tenant" -name 'tenant-2-*-copia.tsv' -print -quit)
+sed '$d' "$sql" >"$WORK/tenant/truncated.sql"
+if apply_stdin "$WORK/tenant/truncated.sql" "$WORK/trunc.err" >/dev/null; then
+    fail "un SQL cortado no debería aplicarse"
+fi
+grep -q 'incompleto' "$WORK/trunc.err" || fail "el error no dice que el SQL está incompleto ($(tail -n 3 "$WORK/trunc.err"))"
+[[ "$(tenant_count incidents 2)" == "0" ]] || fail "el SQL incompleto insertó filas"
+rm -f "$WORK/tenant"/before-tenant-2-*
+apply_stdin "$sql" "$WORK/stdin.err" >"$WORK/stdin.out" || fail "apply-tenant.sh por entrada estándar falló ($(tail -n 5 "$WORK/stdin.err"))"
+[[ "$(tenant_count incidents 2)" == "$expected_incidents" ]] || fail "no se recuperaron las incidencias por entrada estándar"
+before_enc=$(find "$WORK/tenant" -name 'before-tenant-2-*.sql.age' -print -quit)
+[[ -n "$before_enc" ]] || fail "falta la copia previa cifrada"
+grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$before_enc")" || fail "la copia previa no está cifrada con age"
+if grep -aq 'INSERT' "$before_enc"; then fail "la copia previa se puede leer sin la clave"; fi
+docker run --rm -i -v "${AGE_KEY}:/k:ro" "$BACKUP_IMAGE" sh -c 'age -d -i /k' <"$before_enc" | grep -q 'extraídas de' \
+    || fail "la copia previa no se descifra con la clave privada"
+awk -F'\t' 'NR > 1 && $4 < $2 { bad = 1 } END { exit bad }' "$WORK/stdin.out" || fail "el informe muestra menos filas que la copia"
+ok "el SQL por stdin se aplica entero o nada; la copia previa va cifrada para la clave pública"
+
+step "--check-schema detecta tablas de cliente nuevas"
+check_schema() {
+    docker run --rm --network "$NET" -e TMPDIR=/tmp -e DB_DATABASE=gesfar -e SOURCE_DB_HOST="$DB" -e SOURCE_DB_USER=root \
+        -e SOURCE_DB_PASSWORD="$ROOT_PW" "$BACKUP_IMAGE" extract-tenant.sh --check-schema
+}
+check_schema 2>/dev/null || fail "TENANT_TABLES no cubre el esquema actual"
+db_root -e "CREATE TABLE zz_tenant_probe (id INT PRIMARY KEY, tenant_id BIGINT UNSIGNED)"
+check_schema 2>"$WORK/schema.err" && fail "--check-schema debería fallar con zz_tenant_probe"
+grep -q 'zz_tenant_probe' "$WORK/schema.err" || fail "el error no nombra la tabla nueva"
+db_root -e "DROP TABLE zz_tenant_probe"
+db_root -e "CREATE TABLE zz_child_probe (id INT PRIMARY KEY, pharmacy_id BIGINT UNSIGNED, FOREIGN KEY (pharmacy_id) REFERENCES pharmacies (id))"
+check_schema 2>"$WORK/schema.err" && fail "--check-schema debería fallar con un pivote sin tenant_id"
+grep -q 'zz_child_probe' "$WORK/schema.err" || fail "el error no nombra el pivote nuevo"
+db_root -e "DROP TABLE zz_child_probe"
+check_schema 2>/dev/null || fail "TENANT_TABLES debería cubrir el esquema otra vez"
+ok "TENANT_TABLES cubre todas las tablas con tenant_id o team_id (y sus pivotes)"
+
 step "Alerta por email cuando falla una copia"
 hb_before=$(heartbeats)
 if backup_run "${P}-state" gesfar-backups DB_PASSWORD=incorrecta backup-daily.sh >/dev/null 2>&1; then
