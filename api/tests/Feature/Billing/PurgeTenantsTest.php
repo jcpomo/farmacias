@@ -246,3 +246,23 @@ it('no exporta un cliente que ya no toca borrar, ni ninguno sin EXPORT_BEFORE_PU
 it('EXPORT_BEFORE_PURGE vale false salvo en producción', function () {
     expect(config('gesfar.export.before_purge'))->toBeFalse();
 });
+
+it('bloquea las suscripciones del cliente antes que la fila del cliente, en el mismo orden que el webhook de Stripe', function () {
+    Storage::fake('files');
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+    $locks = [];
+    DB::listen(function ($query) use (&$locks): void {
+        $sql = strtolower($query->sql);
+        if (str_contains($sql, 'for update')) {
+            $locks[] = str_contains($sql, 'from `subscriptions`') ? 'subscriptions' : (str_contains($sql, 'from `tenants`') ? 'tenants' : 'other');
+        }
+    });
+
+    expect(app(TenantPurger::class)->purge($tenant))->toBe(PurgeResult::Purged);
+
+    $subscriptions = array_search('subscriptions', $locks, true);
+    $tenants = array_search('tenants', $locks, true);
+    expect($subscriptions)->toBeInt()
+        ->and($tenants)->toBeInt()
+        ->and($subscriptions)->toBeLessThan($tenants);
+});

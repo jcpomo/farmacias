@@ -90,3 +90,30 @@ it('en local la URL firmada sirve el fichero y una URL manipulada no', function 
 
     Storage::disk('files')->deleteDirectory('tenants');
 });
+
+it('los discos S3 de archivos y exportaciones envían la ACL bucket-owner-full-control', function () {
+    $previous = ['FILES_DISK' => getenv('FILES_DISK'), 'EXPORTS_DISK' => getenv('EXPORTS_DISK')];
+    putenv('FILES_DISK=s3');
+    putenv('EXPORTS_DISK=s3');
+    $_ENV['FILES_DISK'] = $_SERVER['FILES_DISK'] = 's3';
+    $_ENV['EXPORTS_DISK'] = $_SERVER['EXPORTS_DISK'] = 's3';
+
+    try {
+        $disks = (require config_path('filesystems.php'))['disks'];
+    } finally {
+        foreach ($previous as $name => $value) {
+            if ($value === false) {
+                putenv($name);
+                unset($_ENV[$name], $_SERVER[$name]);
+            } else {
+                putenv("{$name}={$value}");
+                $_ENV[$name] = $_SERVER[$name] = $value;
+            }
+        }
+    }
+
+    foreach (['files', 'exports'] as $disk) {
+        expect($disks[$disk]['driver'])->toBe('s3')
+            ->and($disks[$disk]['options'] ?? null)->toBe(['ACL' => 'bucket-owner-full-control']);
+    }
+});

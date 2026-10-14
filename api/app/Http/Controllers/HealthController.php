@@ -10,8 +10,8 @@ use Throwable;
 
 /**
  * GET /up (hito 7, §3.4): healthcheck del contenedor y del monitor externo. 200 si responde la base de datos y la cola
- * no tiene trabajos que debieron empezar hace más de 15 minutos (los programados para más tarde no cuentan); 503 si
- * no. La respuesta nunca lleva datos de clientes ni el motivo del fallo.
+ * no tiene trabajos que debieron empezar hace más de 15 minutos (los programados para más tarde y los que un worker ya
+ * está ejecutando no cuentan); 503 si no. La respuesta nunca lleva datos de clientes ni el motivo del fallo.
  */
 final class HealthController extends Controller
 {
@@ -23,6 +23,7 @@ final class HealthController extends Controller
             DB::select('select 1');
 
             $stuck = DB::table((string) config('queue.connections.database.table', 'jobs'))
+                ->whereNull('reserved_at')
                 ->where('available_at', '<=', now()->subMinutes(self::MAX_QUEUE_DELAY_MINUTES)->getTimestamp())
                 ->exists();
         } catch (Throwable $e) {

@@ -72,3 +72,10 @@ it('/up es pública y lleva su limitador de 60 peticiones por minuto', function 
 
     $this->getJson('/up')->assertStatus(429);
 });
+
+it('/up no cuenta los trabajos que un worker ya está ejecutando', function () {
+    healthQueuedJob(now()->subMinutes(30));
+    DB::table('jobs')->update(['reserved_at' => now()->getTimestamp(), 'attempts' => 1]);
+
+    $this->getJson('/up')->assertOk()->assertExactJson(['status' => 'up']);
+});

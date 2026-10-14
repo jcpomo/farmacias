@@ -46,6 +46,11 @@ final class TenantPurger
 
         try {
             $purged = DB::transaction(function () use ($id, $force): bool {
+                // Orden global de bloqueo de facturación: primero las suscripciones del cliente y después su fila
+                // (`tenants`), igual que el webhook de Stripe (TenantBillingSync bloquea la suscripción del evento y
+                // luego el cliente). Al revés, un webhook y una purga simultáneos se bloquearían mutuamente.
+                DB::table('subscriptions')->where('tenant_id', $id)->orderBy('id')->lockForUpdate()->pluck('id');
+
                 // Se revalida con bloqueo: el cliente pudo pagar/reactivarse tras cargarlo el comando.
                 $locked = Tenant::query()->lockForUpdate()->find($id);
                 if ($locked === null || ! self::isDue($locked, $force)) {

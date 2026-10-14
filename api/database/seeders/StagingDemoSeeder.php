@@ -28,7 +28,8 @@ use RuntimeException;
 /**
  * Datos ficticios para staging (spec del hito 7, §6): dos clientes con farmacias, centros, usuarios de cada rol base,
  * albaranes e incidencias. Nunca datos de producción. Sin Faker (la imagen se construye sin dependencias de desarrollo).
- * Idempotente: si ya existe el primer cliente de demostración, no hace nada.
+ * Idempotente por cliente: se salta cada cliente de demostración que ya existe (por su email de contacto) y crea el
+ * que falte. Todos los emails van a dominios reservados (`.test`), también los de las fichas de los centros.
  */
 class StagingDemoSeeder extends Seeder
 {
@@ -51,15 +52,15 @@ class StagingDemoSeeder extends Seeder
             throw new RuntimeException('Define STAGING_DEMO_PASSWORD (12 caracteres como mínimo) antes de sembrar staging.');
         }
 
-        if (Tenant::query()->where('contact_email', self::email('norte', 'contacto'))->exists()) {
-            $this->command->info('Los clientes de demostración ya existen: no se cambia nada.');
-
-            return;
-        }
-
         $catalog->sync();
 
         foreach (self::TENANTS as $definition) {
+            if (Tenant::query()->where('contact_email', self::email($definition['slug'], 'contacto'))->exists()) {
+                $this->command->info("El cliente de demostración {$definition['name']} ya existe: no se cambia.");
+
+                continue;
+            }
+
             DB::transaction(function () use ($definition, $password, $roles, $context): void {
                 $tenant = new Tenant(['name' => $definition['name'], 'contact_email' => self::email($definition['slug'], 'contacto')]);
                 $tenant->status = TenantStatus::Active;
@@ -111,6 +112,7 @@ class StagingDemoSeeder extends Seeder
                 'nombre_centro' => "Residencia {$name} ({$city})",
                 'ciudad' => $city,
                 'provincia' => $city,
+                ...self::centerContacts($slug, $index),
             ]));
             $center->forceFill(['created_by' => $owner->id])->save();
             $center->pharmacies()->attach($pharmacies[$index]->id);
@@ -140,6 +142,27 @@ class StagingDemoSeeder extends Seeder
             'type' => IncidentComment::TYPE_COMMENT,
             'body' => '<p>Avisado el servicio técnico.</p>',
         ]);
+    }
+
+    /**
+     * Contactos de la ficha del centro con emails de demostración (los de CenterFactory son de dominios reales).
+     *
+     * @return array<string, mixed>
+     */
+    private static function centerContacts(string $tenantSlug, int $index): array
+    {
+        $payload = CenterFactory::payload();
+        $email = fn (string $handle): string => self::email($tenantSlug, "{$handle}.centro{$index}");
+
+        return [
+            'director' => [...$payload['director'], 'email' => $email('direccion')],
+            'supervisor' => [...$payload['supervisor'], 'email' => $email('supervision')],
+            'medicos' => array_map(
+                fn (array $medico, int $position): array => [...$medico, 'email' => $email("medico{$position}")],
+                $payload['medicos'],
+                array_keys($payload['medicos']),
+            ),
+        ];
     }
 
     /**

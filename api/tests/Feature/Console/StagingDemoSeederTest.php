@@ -97,3 +97,29 @@ it('exige STAGING_DEMO_PASSWORD de 12 caracteres como mínimo', function (?strin
         ->toThrow(RuntimeException::class, 'STAGING_DEMO_PASSWORD');
     expect(Tenant::query()->count())->toBe(0);
 })->with([null, 'corta']);
+
+it('los centros de demostración solo llevan emails de dominios reservados', function () {
+    stagingSeed();
+
+    foreach (Tenant::query()->get() as $tenant) {
+        inTenant($tenant, function (): void {
+            foreach (Center::query()->get() as $center) {
+                preg_match_all('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/', (string) json_encode($center->getAttributes()), $matches);
+                expect($matches[0])->not->toBeEmpty();
+                foreach ($matches[0] as $email) {
+                    expect($email)->toMatch('/\.(test|invalid)$/');
+                }
+            }
+        });
+    }
+});
+
+it('la comprobación de idempotencia es por cliente: crea el que falta', function () {
+    makeTenant(['name' => 'Farmacias Demo Norte', 'contact_email' => StagingDemoSeeder::email('norte', 'contacto')]);
+
+    stagingSeed();
+
+    expect(Tenant::query()->orderBy('id')->pluck('name')->all())->toBe(['Farmacias Demo Norte', 'Farmacias Demo Sur'])
+        ->and(User::query()->count())->toBe(4)
+        ->and(User::query()->where('email', StagingDemoSeeder::email('sur', 'titular'))->exists())->toBeTrue();
+});

@@ -71,6 +71,9 @@ return [
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
             'visibility' => 'private',
+            // Flysystem envía siempre una ACL (prefiere `options.ACL` a `visibility`): con ObjectOwnership=BucketOwnerEnforced
+            // solo se aceptan las de propietario del bucket, así que se fija esta (hito 7, revisión final).
+            'options' => ['ACL' => 'bucket-owner-full-control'],
             'throw' => true,
             'report' => false,
         ] : [
@@ -94,6 +97,9 @@ return [
             'endpoint' => env('EXPORTS_AWS_ENDPOINT'),
             'use_path_style_endpoint' => (bool) env('EXPORTS_AWS_USE_PATH_STYLE_ENDPOINT', false),
             'visibility' => 'private',
+            // Flysystem envía siempre una ACL (prefiere `options.ACL` a `visibility`): con ObjectOwnership=BucketOwnerEnforced
+            // solo se aceptan las de propietario del bucket, así que se fija esta (hito 7, revisión final).
+            'options' => ['ACL' => 'bucket-owner-full-control'],
             'throw' => true,
             'report' => false,
         ] : [
