@@ -25,7 +25,7 @@ El hito se divide en tres partes:
 | Cola, caché y bloqueos | Driver `database` (sin Redis). Cubre el almacén compartido del limitador de Nominatim. |
 | Archivos y copias | AWS S3 en `eu-south-2` (Madrid). Buckets separados por entorno y uno de copias con otra clave. Réplica de archivos en `eu-west-3` (París). |
 | Copias de la base | Contenedor propio: volcado diario cifrado con `age` + binlogs cada 15 min (RPO 15 min), retención 7/4/12 con Object Lock. |
-| Verificación en dos pasos | TOTP (app de autenticación) con 10 códigos de recuperación. Obligatoria para Titular, Super-administrador y quien tenga `roles.manage`; opcional para el resto. |
+| Verificación en dos pasos | TOTP (app de autenticación) con 10 códigos de recuperación. Opcional para todos (decisión del 2026-10-14, que se aparta del protocolo global de datos); la obligatoriedad para Titular, Super-administrador y `roles.manage` queda implementada tras `gesfar.app.two_factor_enforced` (desactivada). |
 | CAPTCHA | Cloudflare Turnstile en alta, solicitud de demostración y envío de la invitación pública. |
 | Email | Proveedor transaccional en la UE: Amazon SES (`eu-west-1`) por defecto; configurable. SPF, DKIM y DMARC en el dominio. |
 | Imágenes | Construidas en GitHub Actions y publicadas en GitHub Container Registry (GHCR), etiquetadas por commit. Dokploy despliega una etiqueta concreta (vuelta atrás = etiqueta anterior). |

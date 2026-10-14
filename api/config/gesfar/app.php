@@ -9,6 +9,9 @@ return [
     'demo_notify_email' => env('DEMO_NOTIFY_EMAIL'),
     // Contraseña común de los usuarios de StagingDemoSeeder (solo staging).
     'staging_demo_password' => env('STAGING_DEMO_PASSWORD'),
+    // Verificación en dos pasos obligatoria (TwoFactorPolicy): desactivada por decisión del 2026-10-14; es opcional
+    // para todos. Con true vuelve a exigirse al Super-administrador, al Titular y a quien tiene `roles.manage`.
+    'two_factor_enforced' => false,
     'superadmin' => [
         'email' => env('SUPERADMIN_EMAIL'),
         'name' => env('SUPERADMIN_NAME'),

@@ -9,8 +9,9 @@ use App\Support\Tenancy\TenantContext;
 use Spatie\Permission\Exceptions\PermissionDoesNotExist;
 
 /**
- * Quién debe tener la verificación en dos pasos (hito 7, §4.1): el Super-administrador, el rol Titular y quien tiene
- * `roles.manage` (equivale a administrador). Al resto le es opcional. Sin ella, el login de quien la necesita emite un
+ * Quién debe tener la verificación en dos pasos (hito 7, §4.1). Hoy nadie: es opcional para todos
+ * (`gesfar.app.two_factor_enforced` = false). Con la opción activa, el Super-administrador, el rol Titular y quien tiene
+ * `roles.manage` (equivale a administrador); al resto le es opcional. Sin ella, el login de quien la necesita emite un
  * token con la sola habilidad SETUP_ABILITY, que EnsureTwoFactor bloquea fuera de /auth/me, /auth/logout y /me/two-factor*.
  */
 final class TwoFactorPolicy
@@ -19,6 +20,10 @@ final class TwoFactorPolicy
 
     public static function required(User $user): bool
     {
+        if (! config('gesfar.app.two_factor_enforced')) {
+            return false;
+        }
+
         if ($user->is_superadmin) {
             return true;
         }

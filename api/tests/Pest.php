@@ -480,3 +480,12 @@ function fakeAgeEncryption(): void
         },
     ]);
 }
+
+/**
+ * Vuelve obligatoria la verificación en dos pasos (Super-administrador, Titular, `roles.manage`), desactivada por defecto
+ * (`gesfar.app.two_factor_enforced`), para probar ese modo.
+ */
+function enforceTwoFactor(): void
+{
+    config(['gesfar.app.two_factor_enforced' => true]);
+}

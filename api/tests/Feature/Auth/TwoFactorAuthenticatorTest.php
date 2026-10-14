@@ -123,6 +123,7 @@ it('regenerar sustituye los códigos y desactivar o restablecer lo borra todo', 
 });
 
 it('es obligatoria para el Super-administrador, el Titular y quien tiene roles.manage', function () {
+    enforceTwoFactor();
     $tenant = makeTenant();
 
     expect(TwoFactorPolicy::required(User::factory()->superadmin()->create()))->toBeTrue()

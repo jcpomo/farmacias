@@ -276,7 +276,7 @@ Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **pro
    gesfar api php artisan gesfar:create-superadmin     # pregunta email, nombre y contraseña (12+ caracteres)
    ```
 
-   En el primer inicio de sesión en la web, el Super-administrador **debe configurar la verificación en dos pasos** (`/platform/seguridad`) y guardar sus códigos de recuperación en el gestor antes de hacer nada más. Si la pierde: `gesfar api php artisan gesfar:reset-two-factor <email>` (`despliegue.md`).
+   En el primer inicio de sesión en la web, el Super-administrador configura la verificación en dos pasos (`/platform/seguridad`; es opcional, pero muy recomendable porque esta cuenta ve todos los clientes) y guarda sus códigos de recuperación en el gestor. Si la pierde: `gesfar api php artisan gesfar:reset-two-factor <email>` (`despliegue.md`).
 
 7. **Cortafuegos del servidor:** entrada solo 22 (restringido), 80 y 443. MariaDB no publica puerto.
 
@@ -322,7 +322,7 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 3. **Emails:** invitación de usuario, contraseña olvidada y aviso de albarán llegan a Mailtrap.
 4. **Archivos en S3:** subir a una farmacia un PDF, un DOCX, un XLSX, un ODT y un ODS (se aceptan) y un ZIP (se rechaza); descargar uno desde la web: se abre con su nombre (URL firmada con `ResponseContentDisposition`). Firma y fotos de un albarán se ven (`FILES_ORIGIN` bien puesto). Si la subida falla con `AccessControlListNotSupported` o `AccessDenied`, revisar `BucketOwnerEnforced` y `s3:PutObjectAcl` (paso 2.2 y 2.4): es la misma subida que hará producción.
 5. **Turnstile:** alta, solicitud de demostración e invitación pública de centro piden el CAPTCHA y funcionan.
-6. **Verificación en dos pasos:** el Titular de demo tiene que configurarla al entrar; un técnico no; restablecer la de un usuario desde su ficha.
+6. **Verificación en dos pasos:** es opcional para todos: el Titular de demo entra sin ella, la activa desde su perfil, el login le pide el código y puede desactivarla; restablecer la de un usuario desde su ficha.
 7. **Exportación:** `gesfar api php artisan gesfar:export-tenant 1` termina sin error (con `EXPORTS_DISK=local` se queda en el contenedor). La exportación a S3 se prueba en el punto 8, cuando existe `gesfar-backups-staging`.
 8. **Ensayo de copias y restauración real.** Staging no tiene copias normalmente. Crear `gesfar-backups-staging`, `gesfar-backup-writer-staging` y `gesfar-backup-reader-staging` (paso 2.3 y 2.4) y una pareja de age de staging. En el compose de staging, poner `COMPOSE_PROFILES=copias` **y, obligatoriamente, `BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_ACCESS_KEY_ID` y `BACKUP_AWS_SECRET_ACCESS_KEY`** (también `BACKUP_IMAGE_TAG`, que si falta usa `develop`, y `OPS_ALERT_EMAIL`; plantilla comentada al final de `staging.env.example`) → Deploy. Sin esas variables, el servicio `backup` arranca sin poder subir nada. Después:
 
@@ -352,7 +352,7 @@ Aquí se hace el **primer Deploy de producción** (el servicio y sus variables s
 2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; un segundo heartbeat para los binlogs con periodo de 15 min y margen de 45 min (avisa si pasa ~1 h sin una subida correcta, p. ej. con el contenedor `backup` parado o caído, cuando ningún script puede mandar la alerta por email) → su URL en `BACKUP_BINLOG_HEARTBEAT_URL` (opcional: vacía no envía nada, pero sin ella un `backup` caído solo se nota a las 26 h); y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Todos avisan a `OPS_ALERT_EMAIL`.
 3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy), crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** del paso 3 contra `api.<dominio>`.
 4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
-5. **Super-administrador con verificación en dos pasos** y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
+5. **Super-administrador con verificación en dos pasos** (opcional pero recomendada) y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
 6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
 7. **Abrir el alta:** enlazar `/registro` desde la web comercial cuando el paso 6 esté cerrado.
 

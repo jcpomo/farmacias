@@ -45,6 +45,7 @@ it('con la verificación activada, la contraseña correcta devuelve un reto y no
 });
 
 it('el código de la app completa el inicio de sesión con token completo, sesión y auditoría', function () {
+    enforceTwoFactor();
     $owner = tfOwner();
     ['secret' => $secret] = enableTwoFactor($owner);
 
@@ -188,6 +189,7 @@ it('limita a 5 intentos por minuto', function () {
 });
 
 it('el Titular sin verificación recibe un token que solo sirve para configurarla', function () {
+    enforceTwoFactor();
     $owner = tfOwner();
 
     $token = tfLogin()->assertOk()
@@ -207,6 +209,7 @@ it('el Titular sin verificación recibe un token que solo sirve para configurarl
 });
 
 it('tras confirmar con el token de configuración, el nuevo token abre la aplicación y el viejo ya no existe', function () {
+    enforceTwoFactor();
     $owner = tfOwner();
     $setup = tfLogin()->json('data.token');
 
@@ -232,6 +235,7 @@ it('un técnico sin verificación recibe un token completo', function () {
 });
 
 it('el Super-administrador sin verificación no entra en la plataforma hasta configurarla', function () {
+    enforceTwoFactor();
     User::factory()->superadmin()->create(['email' => 'admin@gesfar.es', 'password' => 'secreto123']);
 
     $token = tfLogin('admin@gesfar.es')->assertOk()->assertJsonPath('data.two_factor.required', true)->json('data.token');

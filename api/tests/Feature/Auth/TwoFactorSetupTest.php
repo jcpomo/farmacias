@@ -100,6 +100,7 @@ it('desactivarla pide la contraseña, la borra y lo audita', function () {
 });
 
 it('no se puede desactivar si es obligatoria para el rol', function () {
+    enforceTwoFactor();
     $owner = makeTenantUser(makeTenant(), role: BaseRole::OWNER, attributes: ['password' => 'secreto123']);
     enableTwoFactor($owner);
     Sanctum::actingAs($owner);
@@ -150,6 +151,7 @@ it('confirmar con el token de configuración lo sustituye por uno completo con e
 });
 
 it('la sesión dice si la verificación está activa y si es obligatoria', function () {
+    enforceTwoFactor();
     $tenant = makeTenant();
     $owner = makeTenantUser($tenant, role: BaseRole::OWNER);
     $tech = makeTenantUser($tenant, role: BaseRole::TECHNICIAN);
@@ -223,4 +225,20 @@ it('confirmar y regenerar releen al usuario con bloqueo dentro de una transacci�
 
     $this->postJson('/api/me/two-factor/recovery-codes', ['password' => 'secreto123'])->assertOk();
     expect($queries)->toHaveCount(2);
+});
+
+it('por defecto no es obligatoria para nadie: el Titular y el Super-administrador entran con token completo y pueden desactivarla', function () {
+    $tenant = makeTenant();
+    $owner = makeTenantUser($tenant, role: BaseRole::OWNER, attributes: ['password' => 'secreto123']);
+    $admin = User::factory()->superadmin()->create();
+
+    expect(TwoFactorPolicy::required($owner))->toBeFalse()
+        ->and(TwoFactorPolicy::required($admin))->toBeFalse();
+
+    Sanctum::actingAs($owner, ['*']);
+    $this->getJson('/api/auth/me')->assertOk()->assertJsonPath('data.two_factor', ['enabled' => false, 'required' => false]);
+
+    enableTwoFactor($owner);
+    $this->deleteJson('/api/me/two-factor', ['password' => 'secreto123'])->assertNoContent();
+    expect($owner->fresh()->hasTwoFactorEnabled())->toBeFalse();
 });
