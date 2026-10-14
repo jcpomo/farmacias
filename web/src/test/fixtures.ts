@@ -23,6 +23,7 @@ import type {
 export function makeAccount(overrides: Partial<SessionData> = {}): SessionData {
   return {
     user: { id: 1, name: 'Ana', last_name: 'López', email: 'ana@farmacia.com', is_superadmin: false },
+    two_factor: { enabled: false, required: false },
     tenant: { id: 1, name: 'Farmacia Demo', status: 'active' },
     roles: ['Titular'],
     permissions: [],

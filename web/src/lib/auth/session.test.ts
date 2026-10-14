@@ -3,7 +3,13 @@ import type * as ReactModule from 'react'
 
 import { makeAccount } from '@/test/fixtures'
 
-import { requireTenantPermission } from './session'
+import {
+  redirectIfAuthenticated,
+  requirePlatformSession,
+  requireTenantPermission,
+  requireTenantSession,
+  requireTwoFactorSetupSession,
+} from './session'
 
 vi.mock('server-only', () => ({}))
 vi.mock('react', async importOriginal => ({
@@ -44,5 +50,55 @@ describe('requireTenantPermission', () => {
     const admin = makeAccount({ user: { ...makeAccount().user, is_superadmin: true }, tenant: null })
     serverSession.mockResolvedValue({ accessToken: 't', account: admin, expires: 'x' } as never)
     await expect(requireTenantPermission('pharmacies.view')).rejects.toThrow('REDIRECT:/platform')
+  })
+})
+
+describe('verificación en dos pasos pendiente', () => {
+  const pending = { required: true, enabled: false }
+  const admin = (twoFactor = pending) =>
+    makeAccount({ user: { ...makeAccount().user, is_superadmin: true }, tenant: null, two_factor: twoFactor })
+
+  it('las páginas de cliente y de plataforma llevan a /configurar-verificacion', async () => {
+    serverSession.mockResolvedValue({
+      accessToken: 't',
+      account: makeAccount({ two_factor: pending }),
+      expires: 'x',
+    } as never)
+    await expect(requireTenantSession()).rejects.toThrow('REDIRECT:/configurar-verificacion')
+    await expect(requireTenantPermission([])).rejects.toThrow('REDIRECT:/configurar-verificacion')
+    await expect(redirectIfAuthenticated()).rejects.toThrow('REDIRECT:/configurar-verificacion')
+
+    serverSession.mockResolvedValue({ accessToken: 't', account: admin(), expires: 'x' } as never)
+    await expect(requirePlatformSession()).rejects.toThrow('REDIRECT:/configurar-verificacion')
+  })
+
+  it('/configurar-verificacion exige la verificación pendiente; si no, cada uno a su inicio', async () => {
+    serverSession.mockResolvedValue({
+      accessToken: 't',
+      account: makeAccount({ two_factor: pending }),
+      expires: 'x',
+    } as never)
+    await expect(requireTwoFactorSetupSession()).resolves.toMatchObject({ accessToken: 't' })
+
+    const done = { required: true, enabled: true }
+    serverSession.mockResolvedValue({
+      accessToken: 't',
+      account: makeAccount({ two_factor: done }),
+      expires: 'x',
+    } as never)
+    await expect(requireTwoFactorSetupSession()).rejects.toThrow('REDIRECT:/')
+
+    serverSession.mockResolvedValue({ accessToken: 't', account: admin(done), expires: 'x' } as never)
+    await expect(requireTwoFactorSetupSession()).rejects.toThrow('REDIRECT:/platform')
+
+    serverSession.mockResolvedValue(null as never)
+    await expect(requireTwoFactorSetupSession()).rejects.toThrow('REDIRECT:/login')
+  })
+
+  it('activada u opcional no cambia nada', async () => {
+    const account = makeAccount({ two_factor: { required: true, enabled: true } })
+    serverSession.mockResolvedValue({ accessToken: 't', account, expires: 'x' } as never)
+
+    await expect(requireTenantSession()).resolves.toMatchObject({ account })
   })
 })

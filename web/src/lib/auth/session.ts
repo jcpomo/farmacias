@@ -8,6 +8,7 @@ import type { SessionData } from '@/lib/api/types'
 
 import { authOptions } from './options'
 import { hasAny } from './permissions'
+import { homePath, needsTwoFactorSetup, TWO_FACTOR_SETUP_PATH } from './twoFactor'
 
 /** Sesión válida: con token y cuenta (una sesión revocada llega sin ellos). */
 export type AuthenticatedSession = Session & { accessToken: string; account: SessionData }
@@ -23,10 +24,15 @@ export const getSession = cache(async (): Promise<AuthenticatedSession | null> =
   return isAuthenticated(session) ? session : null
 })
 
+/**
+ * Con el token de solo configuración (verificación obligatoria sin activar) ninguna página de cliente ni de
+ * plataforma se pinta: todas llevan a `/configurar-verificacion` (spec §4.6).
+ */
 export async function requireTenantSession(): Promise<AuthenticatedSession> {
   const session = await getSession()
 
   if (!session) redirect('/login')
+  if (needsTwoFactorSetup(session.account)) redirect(TWO_FACTOR_SETUP_PATH)
   if (session.account.user.is_superadmin) redirect('/platform')
 
   return session
@@ -36,7 +42,18 @@ export async function requirePlatformSession(): Promise<AuthenticatedSession> {
   const session = await getSession()
 
   if (!session) redirect('/login')
+  if (needsTwoFactorSetup(session.account)) redirect(TWO_FACTOR_SETUP_PATH)
   if (!session.account.user.is_superadmin) redirect('/')
+
+  return session
+}
+
+/** `/configurar-verificacion`: solo con la verificación pendiente; si ya está, a su inicio. */
+export async function requireTwoFactorSetupSession(): Promise<AuthenticatedSession> {
+  const session = await getSession()
+
+  if (!session) redirect('/login')
+  if (!needsTwoFactorSetup(session.account)) redirect(homePath(session.account))
 
   return session
 }
@@ -44,7 +61,7 @@ export async function requirePlatformSession(): Promise<AuthenticatedSession> {
 export async function redirectIfAuthenticated(): Promise<void> {
   const session = await getSession()
 
-  if (session) redirect(session.account.user.is_superadmin ? '/platform' : '/')
+  if (session) redirect(needsTwoFactorSetup(session.account) ? TWO_FACTOR_SETUP_PATH : homePath(session.account))
 }
 
 /** Página de cliente que exige un permiso (o cualquiera de una lista). Sin él responde 404, como la API. */

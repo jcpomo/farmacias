@@ -39,8 +39,16 @@ export type SessionBilling = {
   usage: PlanQuantities
 }
 
+/**
+ * Verificación en dos pasos de la sesión (hito 7, contrato 7A-1). Con `required && !enabled` el token de la sesión es
+ * de solo configuración: la API responde 403 `TWO_FACTOR_REQUIRED` a todo salvo `/auth/me`, `/auth/logout` y
+ * `/me/two-factor*`.
+ */
+export type SessionTwoFactor = { enabled: boolean; required: boolean }
+
 export type SessionData = {
   user: { id: number; name: string; last_name: string | null; email: string; is_superadmin: boolean }
+  two_factor: SessionTwoFactor
   tenant: { id: number; name: string; status: TenantStatus } | null
   roles: string[]
   permissions: string[]
