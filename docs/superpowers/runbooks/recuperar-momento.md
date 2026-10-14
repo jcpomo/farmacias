@@ -11,12 +11,15 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
 - **Dos sitios, y la clave privada solo en uno:**
   - **Máquina de restauración** (portátil de operaciones o VM temporal con Docker y este repositorio): ahí van la clave privada de `age` y las credenciales de solo lectura `gesfar-backup-reader`; se prepara como en `restauracion-prueba.md` («Qué hace falta» y paso 1). La base se reconstruye en un MariaDB temporal de esta máquina.
   - **Servidor de producción** (acceso por SSH, con el repositorio y la imagen de copias): nunca recibe la clave privada ni el `restore.env`; solo recibe el volcado ya descifrado de la base restaurada, por SSH.
-- Variables de ayuda en el servidor:
+- Variables de ayuda en el servidor (antes del paso 1; en **bash**). `GESFAR_BACKUP_IMAGE` es la imagen exacta del contenedor `backup` en marcha (la del paso 2 la usa para cifrar):
 
   ```bash
+  set -o pipefail
   export GESFAR_PROJECT=<App Name del compose de producción en Dokploy>
   gesfar_container() { docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=$1" | head -n 1; }
   DB=$(gesfar_container mariadb)
+  GESFAR_BACKUP_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$(gesfar_container backup)")
+  echo "$DB $GESFAR_BACKUP_IMAGE"   # los dos deben tener valor
   ```
 
 ## Pasos
@@ -30,12 +33,14 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
    docker stop "$(gesfar_container backup)"
    ```
 
-2. **(Servidor) Guardar el estado actual** (prueba de lo que había y vía de vuelta), cifrado con la clave pública de las copias (no hace falta la privada):
+2. **(Servidor) Guardar el estado actual** (prueba de lo que había y vía de vuelta), cifrado con la clave pública de las copias (no hace falta la privada). Con `pipefail` (fijado arriba) un fallo de `mariadb-dump` hace fallar la tubería; `test -s` comprueba que el fichero no ha quedado vacío. **No sigas** si no aparece «estado anterior guardado»:
 
    ```bash
+   set -o pipefail
+   ANTES=~/gesfar-antes-$(date +%F_%H%M).sql.zst.age
    docker exec "$DB" sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines --triggers --events --hex-blob gesfar' \
        | docker run --rm -i --entrypoint sh "$GESFAR_BACKUP_IMAGE" -c "zstd -q | age -r '<BACKUP_AGE_RECIPIENT>'" \
-       > ~/gesfar-antes-$(date +%F_%H%M).sql.zst.age
+       > "$ANTES" && test -s "$ANTES" && echo "estado anterior guardado en $ANTES"
    ```
 
 3. **(Máquina de restauración) Restaurar en un MariaDB temporal**, conservándolo (`--keep`):
@@ -109,13 +114,21 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
    SQL
    ```
 
-8. **(Servidor) Volver a arrancar.** Volver a desplegar la misma etiqueta en Dokploy (ejecuta `migrate`, que no debería tener nada pendiente, y recrea `api`, `worker`, `scheduler` y `backup`); después:
+   **Justo después, volver a poner el modo mantenimiento:** el modo mantenimiento se guarda en la caché de la base (`APP_MAINTENANCE_STORE=database`) y la base restaurada es de antes del paso 1, así que el intercambio lo ha quitado y la API vuelve a aceptar escrituras:
 
    ```bash
+   docker exec "$(gesfar_container api)" php artisan down --retry=60
+   ```
+
+8. **(Servidor) Volver a arrancar.** Volver a desplegar la misma etiqueta en Dokploy (ejecuta `migrate`, que no debería tener nada pendiente, y recrea `api`, `worker`, `scheduler` y `backup`; con el modo mantenimiento, el worker y el planificador no ejecutan nada). **Primero la copia nueva y después abrir**, para que nada se escriba en la base restaurada sin una copia base de la que partir:
+
+   ```bash
+   docker exec "$(gesfar_container backup)" backup-daily.sh   # debe terminar con «copia diaria terminada»
    docker exec "$(gesfar_container api)" php artisan up
-   docker exec "$(gesfar_container backup)" backup-daily.sh   # copia nueva: empieza un tramo limpio
    curl -fsS https://api.<dominio>/up
    ```
+
+   **No hay recuperación a un momento a través del intercambio:** los binlogs de antes del paso 7 son de la base dañada y los de después, de la restaurada. Desde ahora, un momento posterior al intercambio se recupera con la copia de este paso y los binlogs siguientes; uno anterior a `T`, con las copias de siempre; y el tramo entre `T` y el intercambio solo está en `gesfar_rota` y en `~/gesfar-antes-….sql.zst.age`. (La copia de este paso se hace con la API en mantenimiento: si algún día se restaura, terminar con `php artisan up`.)
 
 9. **Limpiar.** En la máquina de restauración: borrar el temporal (`docker rm -f -v "$TEMP" && docker network rm "${TEMP}-net"`) y los secretos (`restauracion-prueba.md`, paso 6; si es una VM, destruirla). En el servidor, conservar `gesfar_rota` y `~/gesfar-antes-….sql.zst.age` 30 días como prueba; después, con la confirmación de la persona responsable, borrar `gesfar_rota` (`DROP DATABASE gesfar_rota`, nunca otra base).
 

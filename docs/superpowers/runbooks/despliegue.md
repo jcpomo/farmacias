@@ -28,6 +28,15 @@ El **App Name** está en Dokploy (servicio → pestaña General) o, en el servid
 3. PR de `develop` a `main`. Al fusionar, `docker.yml` publica `:<sha>` y `:main`.
 4. **Producción:** compose de producción → Environment → `API_IMAGE_TAG=<sha>` (y `BACKUP_IMAGE_TAG=<sha>` si cambió `ops/backup/`) → Deploy. Anotar la etiqueta anterior antes de cambiarla: la vuelta atrás es volver a ella.
 
+**Qué `<sha>` usar (pasos 2 y 4):** el del **último commit con imagen publicada** en esa rama, que no siempre es el último commit. `docker.yml` solo se ejecuta si el push toca `api/**`, `ops/**` o el propio workflow: una fusión que solo cambia `web/` no publica imagen, y su SHA no existe en GHCR (el Deploy fallaría al descargarla). Se obtiene del último `docker.yml` correcto de la rama y se comprueba que existe antes de desplegar:
+
+```bash
+gh run list --workflow docker.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha'   # develop para staging
+docker buildx imagetools inspect ghcr.io/<org>/gesfar-api:<sha> >/dev/null && echo "existe"            # y gesfar-backup:<sha> si cambia BACKUP_IMAGE_TAG
+```
+
+(Con `gh` sin acceso, en GitHub → Actions → «Docker» → última ejecución verde de la rama → su commit; o en Packages, la etiqueta de commit que comparte digest con `:main`/`:develop`.)
+
 El autodespliegue de Dokploy queda desactivado: se despliega cambiando la etiqueta.
 
 ## Qué pasa al desplegar

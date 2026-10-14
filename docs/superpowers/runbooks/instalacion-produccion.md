@@ -76,6 +76,7 @@ aws kms create-alias --region eu-west-3 --alias-name alias/gesfar-files-replica 
 B=gesfar-files-production
 aws s3api create-bucket --bucket $B --region eu-south-2 --create-bucket-configuration LocationConstraint=eu-south-2
 aws s3api put-public-access-block --bucket $B --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-ownership-controls --bucket $B --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
 aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled
 aws s3api put-bucket-encryption --bucket $B --server-side-encryption-configuration \
     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"alias/gesfar-files"},"BucketKeyEnabled":true}]}'
@@ -85,10 +86,16 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 R=gesfar-files-production-replica
 aws s3api create-bucket --bucket $R --region eu-west-3 --create-bucket-configuration LocationConstraint=eu-west-3
 aws s3api put-public-access-block --bucket $R --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-ownership-controls --bucket $R --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
 aws s3api put-bucket-versioning --bucket $R --versioning-configuration Status=Enabled
 aws s3api put-bucket-encryption --bucket $R --server-side-encryption-configuration \
     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"alias/gesfar-files-replica"},"BucketKeyEnabled":true}]}'
+# Las versiones antiguas caducan como en el bucket principal (90 días)
+aws s3api put-bucket-lifecycle-configuration --bucket $R --lifecycle-configuration \
+    '{"Rules":[{"ID":"versiones-antiguas","Filter":{"Prefix":""},"Status":"Enabled","NoncurrentVersionExpiration":{"NoncurrentDays":90},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":2}}]}'
 ```
+
+`ObjectOwnership=BucketOwnerEnforced` (el valor por defecto de los buckets nuevos, aquí explícito) desactiva las ACL: todos los objetos son del dueño del bucket y solo se aceptan subidas sin ACL o con `bucket-owner-full-control`, que es la que envían los discos `files` y `exports` de la API (`options.ACL` en `config/filesystems.php`).
 
 Rol de replicación `gesfar-files-replication` (confianza: `s3.amazonaws.com`) con esta política:
 
@@ -115,9 +122,9 @@ aws s3api put-bucket-replication --bucket $B --replication-configuration '{
       "EncryptionConfiguration": {"ReplicaKmsKeyID": "<Arn clave eu-west-3>"}}}]}'
 ```
 
-Los borrados no se replican (la réplica protege también contra borrados accidentales).
+Los borrados no se replican (la réplica protege también contra borrados accidentales). Por eso, **al purgar un cliente** (`gesfar:purge-tenants` o «Borrar ahora» en la plataforma), sus archivos siguen en París hasta que se borren a mano: ver el paso 2.6.
 
-**Staging:** `gesfar-files-staging` en `eu-south-2` con bloqueo de acceso público, versionado y cifrado (puede ser SSE-S3), sin réplica.
+**Staging:** `gesfar-files-staging` en `eu-south-2` con bloqueo de acceso público, `BucketOwnerEnforced`, versionado y cifrado (puede ser SSE-S3), sin réplica.
 
 ### 2.3 Bucket de copias (Object Lock)
 
@@ -127,6 +134,7 @@ Object Lock solo se puede activar al crear el bucket:
 K=gesfar-backups
 aws s3api create-bucket --bucket $K --region eu-south-2 --create-bucket-configuration LocationConstraint=eu-south-2 --object-lock-enabled-for-bucket
 aws s3api put-public-access-block --bucket $K --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-ownership-controls --bucket $K --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'   # también para exports/
 aws s3api put-bucket-lifecycle-configuration --bucket $K --lifecycle-configuration '{"Rules": [
   {"ID": "daily", "Filter": {"Prefix": "db/daily/"}, "Status": "Enabled", "Expiration": {"Days": 7}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
   {"ID": "weekly", "Filter": {"Prefix": "db/weekly/"}, "Status": "Enabled", "Expiration": {"Days": 35}, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}},
@@ -136,7 +144,9 @@ aws s3api put-bucket-lifecycle-configuration --bucket $K --lifecycle-configurati
   {"ID": "multipart", "Filter": {"Prefix": ""}, "Status": "Enabled", "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 2}}]}'
 ```
 
-El contenedor `backup` pone a cada objeto, al subirlo, un bloqueo «compliance» con la misma retención que su prefijo (7, 35, 400 y 8 días): ni la cuenta raíz puede borrarlo antes. El bucket no tiene retención por defecto. Para el ensayo de staging (paso 5), crear igual `gesfar-backups-staging`.
+El contenedor `backup` pone a cada objeto, al subirlo, un bloqueo «compliance» con la misma retención que su prefijo (7, 35, 400 y 8 días): ni la cuenta raíz puede borrarlo antes. El bucket no tiene retención por defecto. Para el ensayo de staging (paso 5), crear igual `gesfar-backups-staging` (también con `BucketOwnerEnforced`).
+
+**Las exportaciones (`exports/`) no llevan bloqueo:** la API las sube con `gesfar-exports-writer`, que tiene `s3:PutObject` sobre `exports/*` y por tanto podría sobrescribir una exportación con el mismo nombre (los nombres llevan fecha y un código aleatorio, así que no ocurre en el uso normal). Una exportación no es una copia de seguridad: lo que protege los datos son las copias de `db/` y los archivos versionados.
 
 ### 2.4 Usuarios IAM (uno por función, sin consola, solo claves de acceso)
 
@@ -153,7 +163,7 @@ El contenedor `backup` pone a cada objeto, al subirlo, un bloqueo «compliance»
 }
 ```
 
-`s3:PutObjectAcl` se mantiene en este usuario y en `gesfar-exports-writer` porque los discos `files` y `exports` declaran `visibility => private` y el SDK envía la cabecera ACL al subir; el bucket sigue sin acceso público.
+`s3:PutObjectAcl` se mantiene en este usuario y en `gesfar-exports-writer` porque Flysystem **siempre** envía una ACL al subir (la de `options.ACL` o, si no hay, la de `visibility`). Los discos `files` y `exports` envían `bucket-owner-full-control`, la única (junto a ninguna) que aceptan los buckets con `BucketOwnerEnforced`; con `private` u otra ACL la subida fallaría con `AccessControlListNotSupported`. Las ACL no dan acceso a nadie más: el bucket sigue sin acceso público.
 
 `gesfar-exports-writer` (exportaciones de clientes, `EXPORTS_AWS_*`):
 
@@ -196,6 +206,25 @@ aws sesv2 put-email-identity-mail-from-attributes --region eu-west-1 --email-ide
 
 Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity <dominio> --query 'DkimAttributes.Status'` → `SUCCESS`.
 
+### 2.6 Purga de un cliente: réplica de París
+
+La API borra los archivos de un cliente purgado del bucket principal (y su ciclo de vida elimina las versiones antiguas a los 90 días), pero la réplica no recibe borrados: sin este paso, los archivos de un cliente purgado se quedarían en París para siempre. **Después de cada purga** (el evento `tenant_purged` de la plataforma o la salida de `gesfar:purge-tenants` da el `<id>`), con el usuario de administración, borrar todas las versiones y marcadores de `tenants/<id>/` en la réplica:
+
+```bash
+R=gesfar-files-production-replica
+ID=<id del cliente purgado>
+aws s3api list-object-versions --bucket $R --prefix "tenants/${ID}/" --output json \
+    --query '{Objects: [Versions, DeleteMarkers][][].{Key: Key, VersionId: VersionId}}' > borrar.json
+jq '.Objects | length' borrar.json            # revisar el número; si es 0 no hay nada que borrar
+# delete-objects admite 1000 por llamada: repetir el listado y el borrado hasta que devuelva 0
+jq -c '{Objects: .Objects[:1000], Quiet: true}' borrar.json > lote.json
+aws s3api delete-objects --bucket $R --delete file://lote.json
+```
+
+Comprobación: `aws s3api list-object-versions --bucket $R --prefix "tenants/${ID}/" --query 'length([Versions, DeleteMarkers][][])'` → `0`. Anotar la fecha y el `<id>` junto al registro de la purga. Con `--prefix "tenants/${ID}/"` (con la barra final) nunca se toca otro cliente (`tenants/12/` no incluye `tenants/123/`).
+
+La plataforma («Borrar ahora») ejecuta la exportación previa (`EXPORT_BEFORE_PURGE`) **dentro de la petición**: con un cliente grande puede superar el tiempo de la petición y no purgar. En ese caso, o si el cliente tiene muchos archivos, hacerlo desde el servidor (sin límite de tiempo): `gesfar api php artisan gesfar:export-tenant <id>` para comprobar que la exportación termina y, después, `gesfar api php artisan gesfar:purge-tenants` si su fecha de borrado ya venció (purga los vencidos y exporta de nuevo antes de borrar). Si aún no ha vencido y hay que borrarlo ya (lo que hace «Borrar ahora»): `gesfar api php artisan tinker --execute 'echo app(App\Services\Purge\TenantPurger::class)->purge(App\Models\Tenant::findOrFail(<id>), force: true)->name;'` → `Purged`. Después, la réplica de París como arriba.
+
 ## 3. Dokploy (staging primero; producción se configura aquí y se despliega en el paso 7)
 
 El compose exige (`:?`) variables que solo existen cuando se han hecho otros pasos, y un `Deploy` con una vacía falla. Orden obligado:
@@ -210,7 +239,7 @@ El compose exige (`:?`) variables que solo existen cuando se han hecho otros pas
 | `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso y paso 1 | ambos |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_*`, `STRIPE_TAX_RATE_ID`, `STRIPE_WEBHOOK_SECRET` | staging: «Configuración inicial» de `stripe-modo-test.md` en modo test y un endpoint de webhook de prueba hacia `https://staging-api.<dominio>/api/stripe/webhook` (Stripe lo crea sin que la API exista aún; copiar su `whsec_…`). Producción: paso 7.1 (modo live) | staging: antes de su Deploy; **producción: no antes del paso 7** |
 | `STAGING_DEMO_PASSWORD` | solo staging, 12+ caracteres | staging |
-| `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` | solo producción: paso 7.2 (el monitor genera la URL del heartbeat) | **producción: no antes del paso 7** |
+| `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` (y la opcional `BACKUP_BINLOG_HEARTBEAT_URL`) | solo producción: paso 7.2 (el monitor genera las URL de los heartbeats) | **producción: no antes del paso 7** |
 
 Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **producción** solo se crea el servicio y se rellenan las variables; su primer Deploy es el del paso 7, cuando existan Stripe live y el heartbeat.
 
@@ -235,7 +264,7 @@ Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **pro
    docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet}}'
    ```
 
-   Variables imprescindibles de la API (el compose falla al desplegar si falta una; origen de cada una en la tabla de arriba): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG`, `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL`). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`.
+   Variables imprescindibles de la API (el compose falla al desplegar si falta una; origen de cada una en la tabla de arriba): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG`, `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` y, opcional, `BACKUP_BINLOG_HEARTBEAT_URL`). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`.
 
 4. **Dominio** (pestaña Domains de Dokploy; el compose no lleva etiquetas de Traefik): host `api.<dominio>` (staging: `staging-api.<dominio>`), servicio `api`, puerto `8080`, ruta `/`, HTTPS con Let's Encrypt.
 
@@ -291,10 +320,10 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 1. Datos ficticios: `gesfar api php artisan db:seed --class=StagingDemoSeeder` (con `GESFAR_PROJECT` del proyecto de staging).
 2. **Stripe en modo de pruebas:** la configuración inicial y el endpoint de webhook ya existen (paso 3); aquí se hace la «Verificación manual» de `stripe-modo-test.md` entera contra `staging-api`.
 3. **Emails:** invitación de usuario, contraseña olvidada y aviso de albarán llegan a Mailtrap.
-4. **Archivos en S3:** subir a una farmacia un PDF, un DOCX, un XLSX, un ODT y un ODS (se aceptan) y un ZIP (se rechaza); descargar uno desde la web: se abre con su nombre (URL firmada con `ResponseContentDisposition`). Firma y fotos de un albarán se ven (`FILES_ORIGIN` bien puesto).
+4. **Archivos en S3:** subir a una farmacia un PDF, un DOCX, un XLSX, un ODT y un ODS (se aceptan) y un ZIP (se rechaza); descargar uno desde la web: se abre con su nombre (URL firmada con `ResponseContentDisposition`). Firma y fotos de un albarán se ven (`FILES_ORIGIN` bien puesto). Si la subida falla con `AccessControlListNotSupported` o `AccessDenied`, revisar `BucketOwnerEnforced` y `s3:PutObjectAcl` (paso 2.2 y 2.4): es la misma subida que hará producción.
 5. **Turnstile:** alta, solicitud de demostración e invitación pública de centro piden el CAPTCHA y funcionan.
 6. **Verificación en dos pasos:** el Titular de demo tiene que configurarla al entrar; un técnico no; restablecer la de un usuario desde su ficha.
-7. **Exportación:** `gesfar api php artisan gesfar:export-tenant 1` termina sin error (en staging se queda en el contenedor salvo que `EXPORTS_DISK=s3`).
+7. **Exportación:** `gesfar api php artisan gesfar:export-tenant 1` termina sin error (con `EXPORTS_DISK=local` se queda en el contenedor). La exportación a S3 se prueba en el punto 8, cuando existe `gesfar-backups-staging`.
 8. **Ensayo de copias y restauración real.** Staging no tiene copias normalmente. Crear `gesfar-backups-staging`, `gesfar-backup-writer-staging` y `gesfar-backup-reader-staging` (paso 2.3 y 2.4) y una pareja de age de staging. En el compose de staging, poner `COMPOSE_PROFILES=copias` **y, obligatoriamente, `BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_ACCESS_KEY_ID` y `BACKUP_AWS_SECRET_ACCESS_KEY`** (también `BACKUP_IMAGE_TAG`, que si falta usa `develop`, y `OPS_ALERT_EMAIL`; plantilla comentada al final de `staging.env.example`) → Deploy. Sin esas variables, el servicio `backup` arranca sin poder subir nada. Después:
 
    ```bash
@@ -303,7 +332,11 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
    gesfar backup backup-binlogs.sh
    ```
 
-   y, **desde la máquina de restauración** (no desde el servidor), `restauracion-prueba.md` contra `gesfar-backups-staging`, con la pareja de age de staging y el usuario `gesfar-backup-reader-staging`, con `--record`. Al terminar, quitar `COMPOSE_PROFILES` → Deploy.
+   y, **desde la máquina de restauración** (no desde el servidor), `restauracion-prueba.md` contra `gesfar-backups-staging`, con la pareja de age de staging y el usuario `gesfar-backup-reader-staging`, con `--record`.
+
+   **Exportación a S3 (la misma subida que producción):** crear `gesfar-exports-writer-staging` (igual que `gesfar-exports-writer`, sobre `gesfar-backups-staging/exports/*`, con `s3:PutObjectAcl`) y, en el compose de staging, `EXPORTS_DISK=s3`, `EXPORTS_AWS_BUCKET=gesfar-backups-staging` y sus `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` → Deploy. Entonces `gesfar api php artisan gesfar:export-tenant 1` imprime la clave `exports/tenant-1-…zip.age`; desde la máquina de restauración, `aws s3 cp` con `gesfar-backup-reader-staging` la descarga y `age -d` con la clave privada de exportaciones de staging la abre (un ZIP con los JSON del cliente). Un fallo aquí (`AccessControlListNotSupported`, `AccessDenied`) también rompería la exportación previa a cada purga en producción.
+
+   Al terminar, quitar `COMPOSE_PROFILES` y volver a `EXPORTS_DISK=local` → Deploy.
 9. `/up` responde 503 si se para el worker más de 15 minutos con trabajos en cola, y vuelve a 200 al arrancarlo.
 
 ## 6. Revisión legal y Verifactu
@@ -316,11 +349,13 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 Aquí se hace el **primer Deploy de producción** (el servicio y sus variables se prepararon en el paso 3). Antes del Deploy hacen falta los puntos 1 y 2: sin las variables de Stripe live y `BACKUP_HEARTBEAT_URL` el compose no arranca.
 
 1. **Stripe real:** apartado «Requisitos de producción» de `stripe-modo-test.md` (precios, Tax Rate, portal sin cambio de plan, reintentos que cancelan, webhook live y su `STRIPE_WEBHOOK_SECRET`).
-2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Ambos avisan a `OPS_ALERT_EMAIL`.
+2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; un segundo heartbeat para los binlogs con periodo de 15 min y margen de 45 min (avisa si pasa ~1 h sin una subida correcta, p. ej. con el contenedor `backup` parado o caído, cuando ningún script puede mandar la alerta por email) → su URL en `BACKUP_BINLOG_HEARTBEAT_URL` (opcional: vacía no envía nada, pero sin ella un `backup` caído solo se nota a las 26 h); y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Todos avisan a `OPS_ALERT_EMAIL`.
 3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy), crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** del paso 3 contra `api.<dominio>`.
 4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
 5. **Super-administrador con verificación en dos pasos** y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
 6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
 7. **Abrir el alta:** enlazar `/registro` desde la web comercial cuando el paso 6 esté cerrado.
 
-Después: prueba de restauración mensual (`restauracion-prueba.md`), despliegues por etiqueta (`despliegue.md`) y rotación anual de claves (`rotar-claves.md`).
+8. **Recordatorio mensual de la prueba de restauración:** crear un evento recurrente el primer lunes de cada mes en el calendario compartido de operaciones (con aviso por email a `OPS_ALERT_EMAIL` y a la persona responsable) que enlace `restauracion-prueba.md`; opcionalmente, un heartbeat mensual en el mismo monitor (periodo 31 días) que se marca al terminar cada prueba (`curl -fsS <url>` en el paso de registro), para que se avise si un mes se salta. Comprobación: el evento existe y lo ve alguien más que quien lo creó.
+
+Después: prueba de restauración mensual (`restauracion-prueba.md`), despliegues por etiqueta (`despliegue.md`), purga de la réplica tras cada purga de cliente (paso 2.6) y rotación anual de claves (`rotar-claves.md`).

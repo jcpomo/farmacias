@@ -54,7 +54,7 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
    TARGET_DB_PASSWORD=$(docker exec "$API" printenv DB_PASSWORD)
    export TARGET_DB_PASSWORD
    exec docker run --rm -i --user "$(id -u):$(id -g)" --network "${PROJECT}_internal" -e HOME=/tmp -e TMPDIR=/tmp -e ALERT_ON_FAILURE=false \
-       -e DB_DATABASE=gesfar -e TARGET_DB_HOST=mariadb -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD \
+       -e DB_DATABASE=gesfar -e TARGET_DB_HOST=gesfar-mariadb -e TARGET_DB_USER=gesfar_app -e TARGET_DB_PASSWORD \
        -v "$HOME/cliente-<id>:/out" "$IMAGE" \
        apply-tenant.sh --tenant <id> --sql - --copy-counts /out/copia.tsv --out /out --encrypt-to <BACKUP_AGE_RECIPIENT> "$@"
    SH
@@ -91,19 +91,30 @@ Para exportar todos los datos de un cliente (portabilidad del RGPD o antes de da
 
 ## Archivos (S3)
 
-El bucket de archivos es versionado: un archivo borrado tiene un «delete marker» encima de su última versión durante 90 días. Las rutas son `tenants/<id>/…`. Con un usuario de administración (no el de la API):
+El bucket de archivos es versionado: un archivo borrado tiene un «delete marker» encima de su última versión durante 90 días. Las rutas son `tenants/<id>/…`. **Solo se quitan los marcadores de los archivos cuyas filas de `files` se han recuperado en el paso 5:** los demás archivos borrados del cliente (los que borró a propósito y no se han recuperado) deben seguir borrados.
 
-```bash
-# Delete markers del cliente, con su clave y versión
-aws s3api list-object-versions --bucket gesfar-files-production --prefix "tenants/<id>/" \
-    --query 'DeleteMarkers[?IsLatest].[Key,VersionId]' --output text > marcadores.txt
-# Quitar cada marcador devuelve el archivo a su última versión
-while read -r key version; do
-    aws s3api delete-object --bucket gesfar-files-production --key "$key" --version-id "$version"
-done < marcadores.txt
-```
+1. **(Servidor) Rutas de los archivos que el cliente tiene ahora en `files`** (tras el paso 5 incluyen las recuperadas; las de los archivos borrados a propósito no están):
 
-Solo tiene sentido para archivos cuyas filas de `files` se han recuperado en el paso 5.
+   ```bash
+   docker exec "$(docker ps -q -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=mariadb" | head -n 1)" \
+       sh -c 'mariadb -N -uroot -p"$MARIADB_ROOT_PASSWORD" gesfar -e "SELECT path FROM files WHERE tenant_id = <id> AND disk = \"files\" ORDER BY path"' > rutas.txt
+   wc -l rutas.txt
+   ```
+
+2. **(Con un usuario de administración, no el de la API)** marcadores vigentes del cliente y, de ellos, solo los de esas rutas:
+
+   ```bash
+   aws s3api list-object-versions --bucket gesfar-files-production --prefix "tenants/<id>/" \
+       --query 'DeleteMarkers[?IsLatest].[Key,VersionId]' --output text > marcadores.txt
+   awk -F '\t' 'NR == FNR { keep[$0] = 1; next } ($1 in keep)' rutas.txt marcadores.txt > quitar.txt
+   wc -l marcadores.txt quitar.txt   # revisar: quitar.txt solo trae archivos recuperados
+   # Quitar cada marcador devuelve el archivo a su última versión
+   while IFS=$'\t' read -r key version; do
+       aws s3api delete-object --bucket gesfar-files-production --key "$key" --version-id "$version"
+   done < quitar.txt
+   ```
+
+Un marcador de `marcadores.txt` que no está en `quitar.txt` es un archivo que el cliente no ha recuperado: se deja. Si una ruta de `rutas.txt` no tiene marcador ni versión, el archivo se perdió antes de los 90 días de versiones (anotarlo en el informe).
 
 ## Exportar un cliente (portabilidad, RGPD)
 

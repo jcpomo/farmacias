@@ -58,13 +58,17 @@ Nunca toca la base de producción ni la de desarrollo: todo ocurre en un contene
        --query ReplicationStatus --output text   # COMPLETED
    ```
 
-5. Comprobar que el monitor de heartbeat (Better Stack o UptimeRobot) ha recibido la señal de la última copia diaria.
+5. Comprobar que el monitor de heartbeat (Better Stack o UptimeRobot) ha recibido la señal de la última copia diaria (y, si se configuró `BACKUP_BINLOG_HEARTBEAT_URL`, la de los binlogs de la última hora).
 
-6. Confirmar el registro en el repositorio y borrar los secretos:
+6. Confirmar el registro en el repositorio y borrar los secretos. `main` y `develop` solo aceptan PR: el registro va en una rama propia desde `develop` y un PR hacia `develop` (llega a `main` con la siguiente publicación):
 
    ```bash
+   git switch develop && git pull --ff-only
+   git switch -c "ops/restauracion-$(date +%F)"
    git add docs/superpowers/runbooks/registro-restauraciones.md
-   git commit -m "docs: prueba de restauración $(date +%F)"
+   git commit -m "docs(ops): prueba de restauración $(date +%F)"
+   git push -u origin HEAD
+   gh pr create --base develop --title "docs(ops): prueba de restauración $(date +%F)" --body "Registro de la prueba de restauración mensual."
    rm -P ~/gesfar-restauracion/age-identity.txt 2>/dev/null || shred -u ~/gesfar-restauracion/age-identity.txt
    rm -rf ~/gesfar-restauracion
    ```
