@@ -110,6 +110,21 @@ describe('TwoFactorCard', () => {
     expect(enqueueSnackbar).toHaveBeenCalledWith(t.disabledDone, { variant: 'success' })
   })
 
+  it('si falla el refresco de la sesión tras desactivar, no se muestra como un error de desactivar', async () => {
+    account = makeAccount({ two_factor: { enabled: true, required: false } })
+    disable.mockResolvedValue(undefined)
+    update.mockRejectedValue(new Error('network'))
+    render(<TwoFactorCard />)
+
+    const dialog = await openDialog(t.disable)
+    await userEvent.type(within(dialog).getByLabelText(t.password), 'secreta1')
+    await userEvent.click(within(dialog).getByRole('button', { name: t.disable }))
+
+    expect(enqueueSnackbar).toHaveBeenCalledWith(t.disabledDone, { variant: 'success' })
+    expect(enqueueSnackbar).not.toHaveBeenCalledWith(expect.anything(), { variant: 'error' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('si la API la declara obligatoria (403) avisa, cierra y refresca la sesión', async () => {
     account = makeAccount({ two_factor: { enabled: true, required: false } })
     disable.mockRejectedValue(

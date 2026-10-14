@@ -98,6 +98,32 @@ describe('TwoFactorSetupFlow', () => {
     expect(onDone).toHaveBeenCalled()
   })
 
+  it('si el refresco de la sesión lanza, los códigos se enseñan igual y se pide entrar de nuevo', async () => {
+    render(<TwoFactorSetupFlow onDone={vi.fn()} />)
+    const field = await reachCode()
+
+    confirm.mockResolvedValue({ recovery_codes: CODES, token: '16|nuevo' })
+    update.mockRejectedValue(new Error('network'))
+    await userEvent.type(field, '123456')
+    await userEvent.click(screen.getByRole('button', { name: t.confirm }))
+
+    expect(await screen.findByText(t.sessionLost)).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: t.codesListLabel })).toHaveTextContent(CODES[0])
+    expect(update).toHaveBeenCalledTimes(2)
+  })
+
+  it('un 422 en el código devuelve el foco al campo', async () => {
+    render(<TwoFactorSetupFlow onDone={vi.fn()} />)
+    const field = await reachCode()
+
+    confirm.mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'x', { code: ['Incorrecto.'] }))
+    await userEvent.type(field, '123456')
+    await userEvent.click(screen.getByRole('button', { name: t.confirm }))
+
+    expect(await screen.findByText('Incorrecto.')).toBeInTheDocument()
+    expect(field).toHaveFocus()
+  })
+
   it('con un token normal (perfil) solo refresca la sesión', async () => {
     render(<TwoFactorSetupFlow onDone={vi.fn()} />)
     const field = await reachCode()

@@ -14,6 +14,7 @@ export function useStartTwoFactor() {
   const api = useApi()
 
   return useMutation({
+    gcTime: 0,
     mutationFn: async (): Promise<TwoFactorSetupWithQr> => {
       const setup = (await api.post<{ data: TwoFactorSetup }>('/me/two-factor')).data.data
 
@@ -49,6 +50,7 @@ export function useDisableTwoFactor() {
   const api = useApi()
 
   return useMutation({
+    gcTime: 0,
     mutationFn: async (password: string) => {
       await api.delete('/me/two-factor', { data: { password } })
     },

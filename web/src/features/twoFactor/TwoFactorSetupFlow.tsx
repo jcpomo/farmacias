@@ -42,6 +42,8 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
   const [sessionLost, setSessionLost] = useState(false)
   const form = useForm<TwoFactorCodeInput>({ resolver: zodResolver(totpCodeSchema), defaultValues: { code: '' } })
 
+  const { ref, ...codeField } = form.register('code')
+
   const begin = async () => {
     try {
       setSetup(await start.mutateAsync())
@@ -56,26 +58,39 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
   const onConfirm = form.handleSubmit(async ({ code }) => {
     try {
       const result = await confirm.mutateAsync(code)
-      if (result.token) {
-        // La API ya borró el token de solo configuración: si la sesión no pasa al nuevo, se cerrará en el siguiente
-        // refresco. Se comprueba el resultado (un fallo transitorio de /auth/me deja el token viejo) y se reintenta.
-        const token = result.token
-        const swapped = async () => {
-          const session = await update({ accessToken: token })
-
-          return session?.accessToken === token && session.account?.two_factor?.enabled === true
-        }
-
-        if (!(await swapped()) && !(await swapped())) setSessionLost(true)
-      } else {
-        await update()
-      }
-      // Los códigos solo viven en este estado: nunca en la caché de consultas ni en el almacenamiento.
+      // Los códigos solo viven en este estado (nunca en la caché ni en el almacenamiento) y se guardan ya: la
+      // verificación está activa y la API no los vuelve a enseñar, pase lo que pase con la sesión.
       setCodes(result.recovery_codes)
+      try {
+        if (result.token) {
+          // La API ya borró el token de solo configuración: si la sesión no pasa al nuevo, se cerrará en el siguiente
+          // refresco. Se comprueba el resultado (un fallo transitorio de /auth/me deja el token viejo) y se reintenta.
+          const token = result.token
+          const swapped = async () => {
+            try {
+              const session = await update({ accessToken: token })
+
+              return session?.accessToken === token && session.account?.two_factor?.enabled === true
+            } catch {
+              return false
+            }
+          }
+
+          if (!(await swapped()) && !(await swapped())) setSessionLost(true)
+        } else {
+          await update()
+        }
+      } catch {
+        // Con un token normal el refresco falla sin consecuencias: la sesión se refresca sola en 5 minutos.
+      }
     } catch (error) {
       const apiError = toApiError(error)
 
-      if (applyFieldErrors(apiError, form.setError, ['code'])) return
+      if (applyFieldErrors(apiError, form.setError, ['code'])) {
+        form.setFocus('code')
+
+        return
+      }
       // «Primero genera el código QR…»: el secreto ya no vale (se generó otro en otra pestaña); se vuelve a empezar.
       if (apiError.code === 'INVALID_TRANSITION') setSetup(null)
       enqueueSnackbar(apiError.message, { variant: 'error' })
@@ -137,7 +152,8 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
         autoComplete="one-time-code"
         autoFocus
         slotProps={{ htmlInput: { inputMode: 'numeric' } }}
-        {...form.register('code')}
+        {...codeField}
+        inputRef={ref}
         error={!!form.formState.errors.code}
         helperText={form.formState.errors.code?.message}
       />

@@ -112,7 +112,8 @@ export function TwoFactorCard() {
             await disable.mutateAsync(password)
             setMode('idle')
             enqueueSnackbar(t.disabledDone, { variant: 'success' })
-            await update()
+            // El borrado ya se hizo: un fallo al refrescar la sesión no es un fallo de desactivar (se refresca sola).
+            await update().catch(() => undefined)
           }}
           onFailure={failed}
           onClose={() => setMode('idle')}
