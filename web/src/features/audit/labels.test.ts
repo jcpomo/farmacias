@@ -52,6 +52,7 @@ describe('etiquetas de la auditoría', () => {
     expect(subjectHref({ type: 'shipment', id: 12, label: 'ALB-2026-0007' })).toBe('/albaranes/12')
     expect(subjectHref({ type: 'role', id: 3, label: 'Técnico' })).toBe('/roles/3')
     expect(subjectHref({ type: 'auth', id: 7, label: 'Ana Ruiz' })).toBeNull()
+    expect(subjectHref({ type: 'tenant', id: 1, label: 'Farmacias Ruzafa' })).toBeNull()
     expect(subjectHref({ type: 'center', id: null, label: 'Residencia' })).toBeNull()
   })
 
@@ -66,5 +67,6 @@ describe('etiquetas de la auditoría', () => {
       { value: '8', label: 'Luis Pérez (eliminado)' },
     ])
     expect(SUBJECT_TYPE_OPTIONS.map(option => option.label)).toEqual(Object.values(es.audit.subjectTypes))
+    expect(SUBJECT_TYPE_OPTIONS).toContainEqual({ value: 'tenant', label: 'Cliente' })
   })
 })

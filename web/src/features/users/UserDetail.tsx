@@ -28,14 +28,15 @@ import { PlanLimitNotice } from '@/features/billing/PlanLimitNotice'
 import { FileList } from '@/features/files/FileList'
 import { es } from '@/i18n/es'
 import { toApiError } from '@/lib/api/errors'
+import { OWNER_ROLE } from '@/lib/auth/roles'
 import { usePermissions } from '@/lib/auth/usePermissions'
 import { formatDateTime, fullName } from '@/lib/format'
 
-import { useDeleteUser, useUser, useUserAction, type UserAction } from './api'
+import { useDeleteUser, useResetTwoFactor, useUser, useUserAction, type UserAction } from './api'
 
 const t = es.users
 
-type Confirming = 'deactivate' | 'delete' | null
+type Confirming = 'deactivate' | 'delete' | 'resetTwoFactor' | null
 
 export function UserDetail({ id }: { id: number }) {
   const router = useRouter()
@@ -46,6 +47,7 @@ export function UserDetail({ id }: { id: number }) {
   const { data: user, isPending, error, refetch } = useUser(id, !deleted)
   const action = useUserAction()
   const remove = useDeleteUser(id)
+  const resetTwoFactor = useResetTwoFactor(id)
   const [confirming, setConfirming] = useState<Confirming>(null)
   const [limitReached, setLimitReached] = useState(false)
   const [inUse, setInUse] = useState<string | null>(null)
@@ -55,6 +57,8 @@ export function UserDetail({ id }: { id: number }) {
 
   const isSelf = session?.account?.user.id === user.id
   const canUpdate = can('users.update')
+  // Solo un Titular restablece la verificación de otro (contrato 7A-1); la propia se gestiona desde el perfil.
+  const canResetTwoFactor = !!session?.account?.roles.includes(OWNER_ROLE) && !isSelf && user.two_factor_enabled
   const name = fullName(user)
 
   const run = async (kind: UserAction) => {
@@ -90,6 +94,18 @@ export function UserDetail({ id }: { id: number }) {
       // 409 RESOURCE_IN_USE: es el conductor de albaranes pendientes o en ruta.
       if (apiError.code === 'RESOURCE_IN_USE') setInUse(apiError.message)
       else enqueueSnackbar(apiError.message, { variant: 'error' })
+    } finally {
+      setConfirming(null)
+    }
+  }
+
+  const onResetTwoFactor = async () => {
+    try {
+      await resetTwoFactor.mutateAsync()
+      enqueueSnackbar(t.twoFactorReset, { variant: 'success' })
+    } catch (e) {
+      // 403 con el motivo (techo de privilegios) o 422 si ya no la tenía activada: el mensaje de la API.
+      enqueueSnackbar(toApiError(e).message, { variant: 'error' })
     } finally {
       setConfirming(null)
     }
@@ -146,6 +162,11 @@ export function UserDetail({ id }: { id: number }) {
               {t.actions.deactivate}
             </Button>
           )}
+          {canResetTwoFactor && (
+            <Button variant="outlined" color="warning" onClick={() => setConfirming('resetTwoFactor')}>
+              {t.actions.resetTwoFactor}
+            </Button>
+          )}
           {can('users.delete') && !isSelf && (
             <Button
               variant="outlined"
@@ -190,6 +211,10 @@ export function UserDetail({ id }: { id: number }) {
               </Typography>
               <Typography mb={2}>{user.role ?? t.noRole}</Typography>
               <Typography variant="body2" color="text.secondary">
+                {t.twoFactor}
+              </Typography>
+              <Typography mb={2}>{user.two_factor_enabled ? t.twoFactorOn : t.twoFactorOff}</Typography>
+              <Typography variant="body2" color="text.secondary">
                 {t.fields.pharmacies}
               </Typography>
               {user.pharmacies.length === 0 ? (
@@ -221,6 +246,16 @@ export function UserDetail({ id }: { id: number }) {
         color="warning"
         loading={action.isPending}
         onConfirm={() => void run('deactivate')}
+        onClose={() => setConfirming(null)}
+      />
+      <ConfirmDialog
+        open={confirming === 'resetTwoFactor'}
+        title={t.resetTwoFactorTitle}
+        message={t.resetTwoFactorConfirm(name)}
+        confirmLabel={t.actions.resetTwoFactor}
+        color="warning"
+        loading={resetTwoFactor.isPending}
+        onConfirm={() => void onResetTwoFactor()}
         onClose={() => setConfirming(null)}
       />
       <ConfirmDialog

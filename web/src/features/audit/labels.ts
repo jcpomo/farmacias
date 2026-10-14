@@ -13,6 +13,7 @@ export const AUDIT_SUBJECT_TYPES: readonly AuditSubjectType[] = [
   'shipment',
   'incident',
   'auth',
+  'tenant',
 ]
 
 export const subjectTypeLabel = (type: AuditSubjectType): string => t.subjectTypes[type]
@@ -22,8 +23,11 @@ export const SUBJECT_TYPE_OPTIONS: FilterOption<AuditSubjectType>[] = AUDIT_SUBJ
   label: subjectTypeLabel(value),
 }))
 
-/** Página de cada tipo de ficha; `auth` no tiene. */
-const SUBJECT_PATHS: Record<Exclude<AuditSubjectType, 'auth'>, string> = {
+/** Tipos de ficha sin página en la web: accesos y el propio cliente (`tenant.exported`). */
+type SubjectWithoutPage = 'auth' | 'tenant'
+
+/** Página de cada tipo de ficha; `auth` y `tenant` no tienen. */
+const SUBJECT_PATHS: Record<Exclude<AuditSubjectType, SubjectWithoutPage>, string> = {
   pharmacy: '/farmacias',
   user: '/usuarios',
   role: '/roles',
@@ -34,7 +38,7 @@ const SUBJECT_PATHS: Record<Exclude<AuditSubjectType, 'auth'>, string> = {
 
 /** Enlace a la ficha, o `null` si el tipo no tiene página o no hay id. Si la ficha ya no existe, su página da 404. */
 export function subjectHref(subject: AuditLog['subject']): string | null {
-  if (subject.type === 'auth' || subject.id === null) return null
+  if (subject.type === 'auth' || subject.type === 'tenant' || subject.id === null) return null
 
   return `${SUBJECT_PATHS[subject.type]}/${subject.id}`
 }

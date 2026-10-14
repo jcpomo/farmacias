@@ -106,6 +106,7 @@ export function makeUser(overrides: Partial<TenantUser> = {}): TenantUser {
     last_login_at: null,
     avatar_url: null,
     has_password: true,
+    two_factor_enabled: false,
     created_at: '2026-10-01T10:00:00Z',
     ...overrides,
   }

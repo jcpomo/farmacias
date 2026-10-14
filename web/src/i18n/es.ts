@@ -461,7 +461,12 @@ export const es = {
     reactivateBody: (name: string) => `Este email es de ${name}, que está desactivado. ¿Reactivarlo?`,
     reactivate: 'Reactivar',
     reactivated: (name: string) => `${name} vuelve a estar activo.`,
-    actions: { activate: 'Activar', deactivate: 'Desactivar', resendInvite: 'Reenviar invitación' },
+    actions: {
+      activate: 'Activar',
+      deactivate: 'Desactivar',
+      resendInvite: 'Reenviar invitación',
+      resetTwoFactor: 'Restablecer verificación en dos pasos',
+    },
     done: {
       activate: 'Usuario activado.',
       deactivate: 'Usuario desactivado.',
@@ -475,6 +480,13 @@ export const es = {
       `Se eliminará a ${name}: perderá el acceso y su email quedará libre para usarse de nuevo, también en otra cuenta. ¿Continuar?`,
     deleted: 'Usuario eliminado.',
     resendThrottled: 'Ya has reenviado la invitación varias veces. Inténtalo de nuevo dentro de una hora.',
+    twoFactor: 'Verificación en dos pasos',
+    twoFactorOn: 'Activada',
+    twoFactorOff: 'Desactivada',
+    resetTwoFactorTitle: 'Restablecer verificación en dos pasos',
+    resetTwoFactorConfirm: (name: string) =>
+      `Se borrará la verificación en dos pasos de ${name} y se cerrarán todas sus sesiones. Si su rol la exige, tendrá que configurarla de nuevo al entrar. ¿Continuar?`,
+    twoFactorReset: 'Verificación en dos pasos restablecida. Se han cerrado sus sesiones.',
   },
   centers: {
     title: 'Centros',
@@ -1273,6 +1285,7 @@ export const es = {
       shipment: 'Albarán',
       incident: 'Incidencia',
       auth: 'Acceso',
+      tenant: 'Cliente',
     },
     deletedActor: (name: string) => `${name} (eliminado)`,
     showDetail: 'Ver detalle',

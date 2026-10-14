@@ -100,6 +100,23 @@ export function useUserAction() {
   })
 }
 
+/** `DELETE /users/{id}/two-factor` (204; solo Titular): borra su verificación y cierra todas sus sesiones. */
+export function useResetTwoFactor(id: number) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async () => {
+      await api.delete(`/users/${id}/two-factor`)
+    },
+    // También si falla: un 422 INVALID_TRANSITION dice que la ficha estaba desfasada.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.detail(id) })
+      void queryClient.invalidateQueries({ queryKey: userKeys.lists })
+    },
+  })
+}
+
 export function useDeleteUser(id: number) {
   const api = useApi()
   const queryClient = useQueryClient()

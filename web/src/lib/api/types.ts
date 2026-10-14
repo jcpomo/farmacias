@@ -180,6 +180,8 @@ export type TenantUser = {
   avatar_url: string | null
   /** Si ya creó su contraseña (si no, se le puede reenviar la invitación). */
   has_password: boolean
+  /** Verificación en dos pasos activada (hito 7): la trae todo `UserResource` (`/users`, `/users/{id}`, `/me`). */
+  two_factor_enabled: boolean
   /** Centros asignados (`center_user`) que ve quien consulta (`[]` sin `centers.view`). En `/users` (listado, ficha, alta y edición); `/auth/me` no la trae. */
   centers?: { id: number; nombre_centro: string }[]
   created_at: string
@@ -765,8 +767,8 @@ export type Dashboard = {
   counts: DashboardCounts
 }
 
-/** Tipos de ficha de la auditoría (spec 6C §3.1). `auth`: accesos (logins). */
-export type AuditSubjectType = 'pharmacy' | 'user' | 'role' | 'center' | 'shipment' | 'incident' | 'auth'
+/** Tipos de ficha de la auditoría (spec 6C §3.1). `auth`: accesos (logins); `tenant`: el propio cliente (hito 7). */
+export type AuditSubjectType = 'pharmacy' | 'user' | 'role' | 'center' | 'shipment' | 'incident' | 'auth' | 'tenant'
 
 /** Valor de un cambio: texto, número, sí/no, lista de etiquetas (opciones múltiples) o fecha ISO en UTC. */
 export type AuditValue = string | number | boolean | string[] | null

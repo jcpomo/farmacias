@@ -11,6 +11,7 @@ import { UserDetail } from './UserDetail'
 const useUser = vi.fn()
 const runAction = vi.fn()
 const removeUser = vi.fn()
+const resetTwoFactor = vi.fn()
 const push = vi.fn()
 const enqueueSnackbar = vi.fn()
 let account: SessionData = makeAccount()
@@ -22,6 +23,7 @@ vi.mock('./api', () => ({
   useUser: () => useUser(),
   useUserAction: () => ({ mutateAsync: runAction, isPending: false }),
   useDeleteUser: () => ({ mutateAsync: removeUser, isPending: false }),
+  useResetTwoFactor: () => ({ mutateAsync: resetTwoFactor, isPending: false }),
 }))
 vi.mock('@/features/files/FileList', () => ({
   FileList: ({ endpoint }: { endpoint: string }) => <div>{`files:${endpoint}`}</div>,
@@ -176,5 +178,55 @@ describe('UserDetail', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  describe('restablecer la verificación en dos pasos', () => {
+    it('el Titular la restablece a otro usuario que la tiene activada, con confirmación', async () => {
+      present({ two_factor_enabled: true })
+      resetTwoFactor.mockResolvedValue(undefined)
+      render(<UserDetail id={5} />)
+
+      expect(screen.getByText(t.twoFactorOn)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: t.actions.resetTwoFactor }))
+      const dialog = screen.getByRole('dialog')
+      expect(dialog).toHaveTextContent(t.resetTwoFactorConfirm('Luis Pérez'))
+      await userEvent.click(within(dialog).getByRole('button', { name: t.actions.resetTwoFactor }))
+
+      expect(resetTwoFactor).toHaveBeenCalled()
+      expect(enqueueSnackbar).toHaveBeenCalledWith(t.twoFactorReset, { variant: 'success' })
+    })
+
+    it('no se ofrece sin verificación activa, a uno mismo ni a quien no es Titular', () => {
+      present({ two_factor_enabled: false })
+      const { unmount } = render(<UserDetail id={5} />)
+      expect(screen.getByText(t.twoFactorOff)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: t.actions.resetTwoFactor })).not.toBeInTheDocument()
+      unmount()
+
+      present({ id: 1, two_factor_enabled: true })
+      const self = render(<UserDetail id={1} />)
+      expect(screen.queryByRole('button', { name: t.actions.resetTwoFactor })).not.toBeInTheDocument()
+      self.unmount()
+
+      account = makeAccount({ roles: ['Farmacéutico'], permissions: ['users.view', 'users.update', 'users.delete'] })
+      present({ two_factor_enabled: true })
+      render(<UserDetail id={5} />)
+      expect(screen.queryByRole('button', { name: t.actions.resetTwoFactor })).not.toBeInTheDocument()
+    })
+
+    it('muestra el motivo de la API si lo rechaza (403 techo, 422 ya restablecida)', async () => {
+      present({ two_factor_enabled: true })
+      resetTwoFactor.mockRejectedValue(
+        new ApiError(422, 'INVALID_TRANSITION', 'Este usuario no tiene activada la verificación en dos pasos.')
+      )
+      render(<UserDetail id={5} />)
+
+      await userEvent.click(screen.getByRole('button', { name: t.actions.resetTwoFactor }))
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t.actions.resetTwoFactor }))
+
+      expect(enqueueSnackbar).toHaveBeenCalledWith('Este usuario no tiene activada la verificación en dos pasos.', {
+        variant: 'error',
+      })
+    })
   })
 })
