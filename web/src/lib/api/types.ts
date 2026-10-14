@@ -56,6 +56,12 @@ export type SessionData = {
   billing: SessionBilling | null
 }
 
+/** `POST /me/two-factor`: secreto base32 (para escribirlo a mano) y URI `otpauth://` del QR. */
+export type TwoFactorSetup = { secret: string; otpauth_url: string }
+
+/** `POST /me/two-factor/confirm`. `token` solo si se confirmó con el token de solo configuración (la API lo borra). */
+export type TwoFactorConfirmation = { recovery_codes: string[]; token: string | null }
+
 export type Tenant = {
   id: number
   name: string
