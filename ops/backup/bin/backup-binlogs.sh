@@ -48,7 +48,8 @@ if [[ -n "$last_uploaded" ]]; then
     if [[ "$last_uploaded" > "$current_last" ]]; then
         renumbered=true
     elif printf '%s\n' "${binlogs[@]}" | grep -qxF "$last_uploaded"; then
-        if [[ "$(stat -c %s "$BINLOG_DIR/$last_uploaded" 2>/dev/null || true)" != "$last_size" ]]; then
+        current_size=$(stat -c %s "$BINLOG_DIR/$last_uploaded") || die "no se puede leer el tamaño de ${BINLOG_DIR}/${last_uploaded}"
+        if [[ "$current_size" != "$last_size" ]]; then
             renumbered=true
         fi
     elif [[ ! "$last_uploaded" < "${binlogs[0]}" ]]; then

@@ -7,3 +7,7 @@ vendor/
 .idea/
 .vscode/
 .superpowers/
+
+# Secretos de las restauraciones (ops/backup): nunca en el repositorio.
+ops/**/*.env
+*age-identity*

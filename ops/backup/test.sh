@@ -201,6 +201,57 @@ s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups/${binlog_key}" - >"$W
 grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$WORK/binlog.age")" || fail "el binlog no está cifrado con age"
 ok "binlogs cerrados subidos y cifrados; una segunda pasada solo sube el nuevo"
 
+step "Hora de parada y un cambio posterior"
+sleep 2
+STOP_AT=$(TZ=Europe/Madrid date '+%F %T')
+sleep 2
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Tras Parada', NOW(), NOW())"
+backup_run "${P}-state" gesfar-backups backup-binlogs.sh
+
+cat >"$WORK/restore.env" <<ENV
+BACKUP_BUCKET=gesfar-backups
+DB_DATABASE=gesfar
+AWS_ACCESS_KEY_ID=backup-reader
+AWS_SECRET_ACCESS_KEY=${READER_PW}
+AWS_DEFAULT_REGION=eu-south-2
+AWS_ENDPOINT_URL=http://${S3}:9000
+ENV
+
+docker run --rm --network "$NET" -e DB_DATABASE=gesfar -e TARGET_DB_HOST="$DB" -e TARGET_DB_USER=root \
+    -e TARGET_DB_PASSWORD="$ROOT_PW" -e TMPDIR=/tmp "$BACKUP_IMAGE" verify-restore.sh >"$WORK/source.tsv"
+
+step "Prueba de restauración completa (restore-test.sh)"
+"$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore.env" --identity "$AGE_KEY" --network "$NET" \
+    --report "$WORK/restored.tsv" --record "$WORK/registro.md" >/dev/null
+diff -u "$WORK/source.tsv" "$WORK/restored.tsv" || fail "la restauración no coincide con el origen"
+grep -q '| OK |' "$WORK/registro.md" || fail "no se registró el resultado"
+ok "volcado + binlogs = mismo recuento de filas en todas las tablas; resultado registrado"
+
+step "Recuperación a un momento exacto (--stop-datetime)"
+"$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore.env" --identity "$AGE_KEY" --network "$NET" \
+    --stop-datetime "$STOP_AT" --report "$WORK/pitr.tsv" >/dev/null
+full=$(awk -F'\t' '$1 == "pharmacies" { print $2 }' "$WORK/restored.tsv")
+pitr=$(awk -F'\t' '$1 == "pharmacies" { print $2 }' "$WORK/pitr.tsv")
+[[ "$pitr" == "$((full - 1))" ]] || fail "a las ${STOP_AT} debería haber $((full - 1)) farmacias y hay ${pitr}"
+ok "restaurar hasta ${STOP_AT} incluye el cambio anterior y no el posterior"
+
+step "Hueco en los binlogs (bucket sin Object Lock)"
+backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-daily.sh
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Hueco 1', NOW(), NOW())"
+backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-binlogs.sh
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Hueco 2', NOW(), NOW())"
+backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-binlogs.sh
+manifest_key=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups-nolock --prefix db/daily/ --query 'Contents[].Key' --output text | tr '\t' '\n' | grep 'manifest' | head -n 1)
+dump_binlog=$(s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups-nolock/${manifest_key}" - | docker run --rm -i "$BACKUP_IMAGE" jq -r '.binlog.epoch + "/" + .binlog.file')
+s3_admin aws s3api delete-object --bucket gesfar-backups-nolock --key "binlogs/${dump_binlog}.zst.age" >/dev/null
+sed 's/^BACKUP_BUCKET=.*/BACKUP_BUCKET=gesfar-backups-nolock/' "$WORK/restore.env" >"$WORK/restore-nolock.env"
+if "$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore-nolock.env" --identity "$AGE_KEY" --network "$NET" \
+    >/dev/null 2>"$WORK/gap.err"; then
+    fail "restore-test.sh debería fallar si falta un binlog"
+fi
+grep -q 'falta el binlog' "$WORK/gap.err" || fail "el error no explica el binlog que falta"
+ok "un binlog que falta detiene la restauración"
+
 step "Alerta por email cuando falla una copia"
 hb_before=$(heartbeats)
 if backup_run "${P}-state" gesfar-backups DB_PASSWORD=incorrecta backup-daily.sh >/dev/null 2>&1; then

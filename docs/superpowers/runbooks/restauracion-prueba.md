@@ -1,0 +1,86 @@
+# Prueba de restauración mensual (Gesfar)
+
+Comprueba, una vez al mes y siempre después de cambiar algo de las copias, que la última copia diaria y sus binlogs se pueden restaurar. Lo hace `ops/backup/restore-test.sh`: descarga la copia, comprueba su SHA-256 con el manifiesto, la descifra con la clave privada de `age`, la carga en un MariaDB temporal, aplica los binlogs, comprueba que existen las tablas básicas y que hay migraciones, cuenta las filas de cada tabla, destruye el MariaDB temporal y apunta el resultado en `registro-restauraciones.md`.
+
+Nunca toca la base de producción ni la de desarrollo: todo ocurre en un contenedor temporal sin volumen ni puerto publicado.
+
+## Qué hace falta
+
+- Un equipo con Docker y una copia del repositorio (vale el portátil de operaciones; también el servidor).
+- La imagen de copias: `docker login ghcr.io` (token con `read:packages`) y `docker pull ghcr.io/<org>/gesfar-backup:main`.
+- Del gestor de contraseñas:
+  - las credenciales del usuario IAM **gesfar-backup-reader** (solo lectura del bucket de copias);
+  - la **clave privada de age de las copias** (la pareja de `BACKUP_AGE_RECIPIENT`). Si se ha rotado en los últimos 400 días, también las anteriores (ver `rotar-claves.md`).
+
+## Pasos
+
+1. Preparar los secretos en una carpeta temporal que solo pueda leer tu usuario:
+
+   ```bash
+   umask 077
+   mkdir -p ~/gesfar-restauracion && cd ~/gesfar-restauracion
+   cat > restore.env <<'ENV'
+   BACKUP_BUCKET=gesfar-backups
+   DB_DATABASE=gesfar
+   AWS_ACCESS_KEY_ID=<gesfar-backup-reader>
+   AWS_SECRET_ACCESS_KEY=<gesfar-backup-reader>
+   AWS_DEFAULT_REGION=eu-south-2
+   ENV
+   # Pegar la clave privada (AGE-SECRET-KEY-1…) desde el gestor de contraseñas; si hay varias, una por línea.
+   cat > age-identity.txt
+   ```
+
+2. Ejecutar la prueba desde la raíz del repositorio:
+
+   ```bash
+   export GESFAR_BACKUP_IMAGE=ghcr.io/<org>/gesfar-backup:main
+   ops/backup/restore-test.sh --env-file ~/gesfar-restauracion/restore.env \
+       --identity ~/gesfar-restauracion/age-identity.txt \
+       --report ~/gesfar-restauracion/recuento.tsv \
+       --record docs/superpowers/runbooks/registro-restauraciones.md
+   ```
+
+   Salida esperada (las cifras cambian):
+
+   ```
+   … MariaDB temporal gesfar-restore-20261102093000-4242 listo
+   … [restore-db] descargando db/daily/2026-11-02_033000.sql.zst.age
+   … [restore-db] aplicando 26 binlogs (mysql-bin.000412:1543 → mysql-bin.000437)
+   … prueba de restauración correcta: 45 tablas, 18342 filas
+   ```
+
+3. Revisar el recuento (`recuento.tsv`): `tenants`, `users`, `pharmacies`, `centers`, `shipments` e `incidents` deben tener filas y parecerse a lo que se ve en el panel de plataforma. Una tabla de cliente a cero que en producción tiene datos es un fallo aunque el script diga «correcta».
+
+4. Comprobar los archivos: la réplica de un archivo subido en los últimos días debe estar completada.
+
+   ```bash
+   aws s3api head-object --bucket gesfar-files-production --key <clave de un archivo reciente> \
+       --query ReplicationStatus --output text   # COMPLETED
+   ```
+
+5. Comprobar que el monitor de heartbeat (Better Stack o UptimeRobot) ha recibido la señal de la última copia diaria.
+
+6. Confirmar el registro en el repositorio y borrar los secretos:
+
+   ```bash
+   git add docs/superpowers/runbooks/registro-restauraciones.md
+   git commit -m "docs: prueba de restauración $(date +%F)"
+   rm -P ~/gesfar-restauracion/age-identity.txt 2>/dev/null || shred -u ~/gesfar-restauracion/age-identity.txt
+   rm -rf ~/gesfar-restauracion
+   ```
+
+## Si falla
+
+| Mensaje | Qué significa | Qué hacer |
+|---|---|---|
+| `no hay ninguna copia diaria` | No hay manifiestos en `db/daily/` (o ninguno anterior a `--stop-datetime`) | Revisar los logs del servicio `backup` en Dokploy y las alertas en `OPS_ALERT_EMAIL`; lanzar `backup-daily.sh` a mano (`despliegue.md`, «Copias a mano») |
+| `el SHA-256 … no coincide con el manifiesto` | La copia está dañada o incompleta | Restaurar la copia anterior con `--stop-datetime` (la diaria previa) y abrir incidencia |
+| `falta el binlog …` / `hueco en los binlogs` | Falta algún binlog entre la copia y ahora: la recuperación a un momento exacto no es fiable en ese tramo | Revisar los logs de `backup-binlogs.sh`; hacer una copia diaria a mano para empezar un tramo nuevo |
+| `age: error: no identity matched any of the recipients` | La clave privada no es la de esa copia | Usar la clave correcta (o todas las vigentes en el mismo fichero) |
+| `falta la tabla …` / `la tabla migrations está vacía` | La copia no es de Gesfar o está vacía | Incidencia grave: revisar `DB_DATABASE` y `DB_USERNAME` del servicio `backup` |
+
+Un fallo también queda en el registro (resultado `FALLO`): no se borra la línea.
+
+## Restaurar a otro momento
+
+`--stop-datetime 'YYYY-MM-DD HH:MM:SS'` (hora de Madrid) restaura hasta ese instante; para usar el resultado como base nueva, ver `recuperar-momento.md`.
