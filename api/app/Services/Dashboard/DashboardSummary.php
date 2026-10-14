@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Http\Resources\ShipmentResource;
+use App\Models\Center;
+use App\Models\Incident;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Support\Dashboard\DashboardPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Panel de inicio (hito 6C, §4). Todo sale de los scopes de visibilidad de cada módulo (nunca de condiciones propias),
@@ -77,6 +80,51 @@ final class DashboardSummary
     }
 
     /**
+     * Incidencias visibles: recuentos de abiertas y en curso y hasta 5 sin resolver, de la más antigua a la más nueva.
+     * Con $pharmacy, las de los centros que atiende esa farmacia.
+     *
+     * @return array{open: int, in_progress: int, pending: array<int, array<string, mixed>>}
+     */
+    public function incidents(User $user, ?Pharmacy $pharmacy = null): array
+    {
+        $pharmacyId = $pharmacy?->id;
+
+        $totals = $this->incidentQuery($user, $pharmacyId)
+            ->whereIn('incidents.status', [Incident::STATUS_OPEN, Incident::STATUS_IN_PROGRESS])
+            ->select('incidents.status')
+            ->selectRaw('count(*) as total')
+            ->groupBy('incidents.status')
+            ->toBase()
+            ->pluck('total', 'status');
+
+        $pending = $this->incidentQuery($user, $pharmacyId)
+            ->where('incidents.status', '!=', Incident::STATUS_RESOLVED)
+            ->with('center')
+            ->orderBy('incidents.created_at')
+            ->orderBy('incidents.id')
+            ->limit(self::LIST_LIMIT)
+            ->get();
+
+        return [
+            'open' => (int) $totals->get(Incident::STATUS_OPEN, 0),
+            'in_progress' => (int) $totals->get(Incident::STATUS_IN_PROGRESS, 0),
+            'pending' => $pending->map(function (Incident $incident): array {
+                $center = $incident->center;
+                assert($center instanceof Center);
+
+                return [
+                    'id' => $incident->id,
+                    'code' => $incident->code,
+                    'title' => $incident->title,
+                    'status' => $incident->status,
+                    'center' => ['id' => $center->id, 'name' => $center->nombre_centro],
+                    'created_at' => $incident->created_at?->toIso8601String(),
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    /**
      * @return Builder<Shipment>
      */
     private function shipmentQuery(User $user, ?int $pharmacyId): Builder
@@ -85,6 +133,20 @@ final class DashboardSummary
 
         if ($pharmacyId !== null) {
             $query->where('shipments.pharmacy_id', $pharmacyId);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<Incident>
+     */
+    private function incidentQuery(User $user, ?int $pharmacyId): Builder
+    {
+        $query = Incident::query()->visibleTo($user);
+
+        if ($pharmacyId !== null) {
+            $query->whereIn('incidents.center_id', DB::table('center_pharmacy')->where('pharmacy_id', $pharmacyId)->select('center_id'));
         }
 
         return $query;
