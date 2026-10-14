@@ -21,12 +21,13 @@ describe('UserMenu', () => {
     expect(screen.getByRole('menuitem', { name: es.account.profile })).toHaveAttribute('href', '/perfil')
   })
 
-  it('el Super-administrador no tiene página de perfil en este hito', async () => {
+  it('el Super-administrador no tiene perfil: su menú lleva a la seguridad de la cuenta', async () => {
     account = makeAccount({ user: { ...makeAccount().user, is_superadmin: true }, tenant: null })
     render(<UserMenu />)
 
     await userEvent.click(screen.getByRole('button', { name: es.account.menuAria('Ana') }))
 
     expect(screen.queryByRole('menuitem', { name: es.account.profile })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: es.account.security })).toHaveAttribute('href', '/platform/seguridad')
   })
 })

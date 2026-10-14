@@ -2,6 +2,7 @@
 
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined'
 import PersonOutlined from '@mui/icons-material/PersonOutlined'
+import SecurityOutlined from '@mui/icons-material/SecurityOutlined'
 import { Avatar, Divider, IconButton, ListItemIcon, Menu, MenuItem, Typography } from '@mui/material'
 import Link from 'next/link'
 import { signOut, useSession } from 'next-auth/react'
@@ -30,7 +31,14 @@ export function UserMenu() {
           </Typography>
         </MenuItem>
         <Divider />
-        {!user.is_superadmin && (
+        {user.is_superadmin ? (
+          <MenuItem component={Link} href="/platform/seguridad" onClick={() => setAnchor(null)}>
+            <ListItemIcon>
+              <SecurityOutlined fontSize="small" />
+            </ListItemIcon>
+            {es.account.security}
+          </MenuItem>
+        ) : (
           <MenuItem component={Link} href="/perfil" onClick={() => setAnchor(null)}>
             <ListItemIcon>
               <PersonOutlined fontSize="small" />

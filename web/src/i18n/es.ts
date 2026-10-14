@@ -725,6 +725,7 @@ export const es = {
   account: {
     menuAria: (name: string) => `Cuenta de ${name}`,
     profile: 'Mi perfil',
+    security: 'Seguridad de la cuenta',
   },
   twoFactor: {
     title: 'Verificación en dos pasos',

@@ -5,6 +5,7 @@ import { CircularProgress, Stack, Typography } from '@mui/material'
 import { LoadError } from '@/components/feedback/LoadError'
 import { es } from '@/i18n/es'
 import { NotificationPreferencesCard } from '@/features/notifications/NotificationPreferencesCard'
+import { TwoFactorCard } from '@/features/twoFactor/TwoFactorCard'
 
 import { useProfile } from './api'
 import { AvatarCard } from './AvatarCard'
@@ -26,6 +27,7 @@ export function ProfileView() {
           <AvatarCard user={profile.data} />
           <ProfileForm key={profile.data.id} user={profile.data} />
           <PasswordChangeForm />
+          <TwoFactorCard />
           <NotificationPreferencesCard />
         </>
       )}
