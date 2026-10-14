@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -25,6 +26,9 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
+            // Todo usuario que no es super-administrador tiene cliente (CHECK de users, hito 7). for($tenant) y
+            // superadmin() lo sustituyen sin crear el cliente de más.
+            'tenant_id' => Tenant::factory(),
             'name' => fake()->name(),
             'last_name' => fake()->lastName(),
             'email' => fake()->unique()->safeEmail(),

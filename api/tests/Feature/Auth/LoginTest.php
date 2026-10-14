@@ -53,13 +53,6 @@ it('rechaza usuarios desactivados', function () {
         ->assertStatus(403)->assertJsonPath('code', 'USER_DISABLED');
 });
 
-it('rechaza usuarios sin cliente que no son super-administradores', function () {
-    User::factory()->create(['email' => 'huerfano@farmacia.com', 'password' => 'secreto123']);
-
-    $this->postJson('/api/auth/login', ['email' => 'huerfano@farmacia.com', 'password' => 'secreto123'])
-        ->assertStatus(403)->assertJsonPath('code', 'USER_DISABLED');
-});
-
 it('rechaza usuarios de clientes suspendidos', function () {
     [$tenant] = ownerWithPharmacies();
     $tenant->forceFill(['status' => 'suspended'])->save();

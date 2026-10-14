@@ -66,7 +66,7 @@ it('el Titular dado de alta puede crear su contraseña e iniciar sesión', funct
 });
 
 it('rechaza un email de Titular ya usado aunque cambien las mayúsculas', function () {
-    User::factory()->create(['email' => 'marta@ruzafa.es']);
+    User::factory()->superadmin()->create(['email' => 'marta@ruzafa.es']);
 
     $this->postJson('/api/platform/tenants', tenantPayload(['owner' => ['email' => ' MARTA@Ruzafa.es']]))
         ->assertStatus(422)->assertJsonValidationErrors('owner.email');

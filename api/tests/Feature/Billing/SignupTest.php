@@ -45,7 +45,7 @@ it('crea la cuenta en prueba de 15 días con su plan, Titular y consentimiento',
 });
 
 it('rechaza un email ya usado en cualquier cuenta, aunque cambien las mayúsculas', function () {
-    User::factory()->create(['email' => 'ana@farmaciasol.es']);
+    User::factory()->superadmin()->create(['email' => 'ana@farmaciasol.es']);
 
     $this->postJson('/api/public/signup', signupPayload(['owner' => ['email' => ' ANA@FarmaciaSol.es']]))
         ->assertStatus(422)

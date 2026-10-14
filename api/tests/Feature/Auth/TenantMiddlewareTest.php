@@ -41,9 +41,3 @@ it('un usuario desactivado recibe USER_DISABLED aunque tenga token', function ()
 it('sin token y sin cabecera Accept responde 401 en JSON', function () {
     $this->get('/api/account')->assertStatus(401)->assertJsonPath('code', 'UNAUTHENTICATED');
 });
-
-it('un usuario sin cliente que no es super-administrador recibe USER_DISABLED', function () {
-    Sanctum::actingAs(User::factory()->create());
-
-    $this->getJson('/api/account')->assertStatus(403)->assertJsonPath('code', 'USER_DISABLED');
-});
