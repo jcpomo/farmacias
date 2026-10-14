@@ -4,15 +4,25 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Exceptions\ApiException;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
+use App\Support\Api\ErrorCode;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
  * Reto del login en dos pasos (hito 7, §4.1): token opaco aleatorio, guardado como hash SHA-256, 5 minutos, un solo uso
  * y ligado al usuario. Un reto vivo por usuario. Tras MAX_ATTEMPTS códigos incorrectos deja de valer. Canjearlo bloquea
  * el reto y el usuario (lockForUpdate): dos peticiones a la vez no gastan dos veces el mismo código de recuperación.
+ *
+ * ORDEN DE BLOQUEO (todo el código que toque usuario y retos): primero la fila del usuario, después sus retos. Lo siguen
+ * attempt(), TwoFactorController, UserTwoFactorController y gesfar:reset-two-factor; así no hay interbloqueos entre
+ * canjear un reto y desactivar o restablecer la verificación.
+ *
+ * Además de los 5 fallos por reto, cada usuario admite USER_MAX_FAILURES códigos incorrectos cada USER_DECAY_SECONDS
+ * entre todos sus retos e IP: quien conoce la contraseña no puede pedir retos nuevos sin fin para adivinar el código.
  */
 final class TwoFactorChallenges
 {
@@ -20,7 +30,14 @@ final class TwoFactorChallenges
 
     public const MAX_ATTEMPTS = 5;
 
-    public function __construct(private readonly TwoFactorAuthenticator $twoFactor) {}
+    public const USER_MAX_FAILURES = 10;
+
+    public const USER_DECAY_SECONDS = 900;
+
+    public function __construct(
+        private readonly TwoFactorAuthenticator $twoFactor,
+        private readonly AccountAccess $access,
+    ) {}
 
     /**
      * @return string token en claro (64 caracteres): solo sale en la respuesta del login
@@ -50,24 +67,35 @@ final class TwoFactorChallenges
     public function attempt(string $plain, ?string $code, ?string $recoveryCode): ChallengeAttempt
     {
         return DB::transaction(function () use ($plain, $code, $recoveryCode): ChallengeAttempt {
-            $challenge = TwoFactorChallenge::query()->where('token_hash', hash('sha256', $plain))->lockForUpdate()->first();
+            $hash = hash('sha256', $plain);
+            $userId = TwoFactorChallenge::query()->where('token_hash', $hash)->value('user_id');
+
+            if ($userId === null) {
+                return ChallengeAttempt::expired();
+            }
+
+            // Orden de bloqueo: usuario y después reto; el reto se relee ya con el usuario bloqueado.
+            $user = User::query()->whereKey($userId)->lockForUpdate()->first();
+            $challenge = TwoFactorChallenge::query()->where('token_hash', $hash)->lockForUpdate()->first();
 
             if ($challenge === null) {
                 return ChallengeAttempt::expired();
             }
 
-            if ($challenge->expires_at->isPast() || $challenge->attempts >= self::MAX_ATTEMPTS) {
+            if ($user === null || ! $user->hasTwoFactorEnabled() || $challenge->expires_at->isPast() || $challenge->attempts >= self::MAX_ATTEMPTS) {
                 $challenge->delete();
 
                 return ChallengeAttempt::expired();
             }
 
-            $user = User::query()->whereKey($challenge->user_id)->lockForUpdate()->first();
+            // Antes de gastar un código de recuperación o un intervalo TOTP: un usuario desactivado o de un cliente
+            // suspendido no debe perderlos.
+            $this->access->assertCanAccess($user);
 
-            if ($user === null || ! $user->hasTwoFactorEnabled()) {
-                $challenge->delete();
+            $limiterKey = 'two-factor-user|'.$user->id;
 
-                return ChallengeAttempt::expired();
+            if (RateLimiter::tooManyAttempts($limiterKey, self::USER_MAX_FAILURES)) {
+                throw new ApiException(ErrorCode::TooManyRequests, 'Demasiados intentos fallidos. Inténtalo de nuevo en unos minutos.', 429);
             }
 
             $valid = $code !== null
@@ -75,11 +103,13 @@ final class TwoFactorChallenges
                 : $this->twoFactor->useRecoveryCode($user, (string) $recoveryCode);
 
             if (! $valid) {
+                RateLimiter::hit($limiterKey, self::USER_DECAY_SECONDS);
                 $challenge->forceFill(['attempts' => $challenge->attempts + 1])->save();
 
                 return ChallengeAttempt::invalid($user);
             }
 
+            RateLimiter::clear($limiterKey);
             $challenge->delete();
 
             return ChallengeAttempt::ok($user, $challenge->device_name);

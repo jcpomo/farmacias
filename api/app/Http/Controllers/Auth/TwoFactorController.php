@@ -113,6 +113,9 @@ final class TwoFactorController extends Controller
         return response()->noContent();
     }
 
+    /**
+     * Orden de bloqueo (ver TwoFactorChallenges): siempre el usuario primero; los retos solo se tocan con él bloqueado.
+     */
     private function lockedUser(User $user): User
     {
         return User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();

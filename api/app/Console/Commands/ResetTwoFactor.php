@@ -33,8 +33,10 @@ class ResetTwoFactor extends Command
         }
 
         DB::transaction(function () use ($user, $twoFactor): void {
-            $twoFactor->reset($user);
-            Audit::recordForUserTenant('user.two_factor_reset', $user, null, Audit::SYSTEM_ACTOR);
+            // Orden de bloqueo (ver TwoFactorChallenges): primero el usuario, después sus retos.
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $twoFactor->reset($locked);
+            Audit::recordForUserTenant('user.two_factor_reset', $locked, null, Audit::SYSTEM_ACTOR);
         });
 
         $this->info("Verificación en dos pasos restablecida para {$email}. Sus sesiones se han cerrado.");

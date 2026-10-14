@@ -8,7 +8,6 @@ use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\TwoFactorChallengeRequest;
 use App\Services\Audit\Audit;
-use App\Services\Auth\AccountAccess;
 use App\Services\Auth\ChallengeAttempt;
 use App\Services\Auth\SessionIssuer;
 use App\Services\Auth\TwoFactorChallenges;
@@ -24,7 +23,6 @@ final class TwoFactorChallengeController extends Controller
 {
     public function __construct(
         private readonly TwoFactorChallenges $challenges,
-        private readonly AccountAccess $access,
         private readonly SessionIssuer $sessions,
     ) {}
 
@@ -50,8 +48,6 @@ final class TwoFactorChallengeController extends Controller
                 ? ['code' => ['El código no es correcto.']]
                 : ['recovery_code' => ['El código de recuperación no es correcto o ya se ha usado.']]);
         }
-
-        $this->access->assertCanAccess($user);
 
         return response()->json(['data' => $this->sessions->issue($user, (string) $attempt->deviceName)]);
     }

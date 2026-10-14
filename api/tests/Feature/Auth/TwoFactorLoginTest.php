@@ -238,3 +238,61 @@ it('el Super-administrador sin verificación no entra en la plataforma hasta con
 
     $this->withToken($token)->getJson('/api/platform/tenants')->assertStatus(403)->assertJsonPath('code', 'TWO_FACTOR_REQUIRED');
 });
+
+it('limita los códigos fallidos por usuario entre retos: tras 10 en 15 minutos ni el código bueno sirve', function () {
+    $owner = tfOwner();
+    ['secret' => $secret] = enableTwoFactor($owner);
+
+    // Dos retos agotados con 5 fallos cada uno (el limitador por minuto se salva esperando 61 s).
+    foreach ([1, 2] as $_) {
+        $challenge = tfLogin()->json('data.challenge');
+
+        for ($i = 0; $i < 5; $i++) {
+            tfChallenge(['challenge' => $challenge, 'code' => wrongTotp($secret)])->assertStatus(422);
+        }
+
+        $this->travel(61)->seconds();
+    }
+
+    tfChallenge(['challenge' => tfLogin()->json('data.challenge'), 'code' => totp($secret)])
+        ->assertStatus(429)->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+    expect($owner->tokens()->count())->toBe(0);
+
+    // Pasados los 15 minutos vuelve a funcionar.
+    $this->travel(16)->minutes();
+    tfChallenge(['challenge' => tfLogin()->json('data.challenge'), 'code' => totp($secret)])->assertOk();
+});
+
+it('un segundo paso con el cliente suspendido responde 403 y no gasta el código de recuperación', function () {
+    $owner = tfOwner();
+    ['recovery_codes' => $codes] = enableTwoFactor($owner);
+    $challenge = tfLogin()->json('data.challenge');
+    $owner->tenant->forceFill(['status' => 'suspended'])->save();
+
+    tfChallenge(['challenge' => $challenge, 'recovery_code' => $codes[0]])->assertStatus(403)->assertJsonPath('code', 'TENANT_SUSPENDED');
+
+    expect($owner->fresh()->two_factor_recovery_codes)->toHaveCount(10)
+        ->and($owner->tokens()->count())->toBe(0);
+});
+
+it('un usuario desactivado no gasta el código TOTP en el segundo paso', function () {
+    $owner = tfOwner();
+    ['secret' => $secret] = enableTwoFactor($owner);
+    $challenge = tfLogin()->json('data.challenge');
+    $owner->forceFill(['active' => false])->save();
+
+    tfChallenge(['challenge' => $challenge, 'code' => totp($secret)])->assertStatus(403);
+
+    expect($owner->fresh()->two_factor_last_timestep)->toBeNull();
+});
+
+it('enviar code y recovery_code a la vez responde 422', function () {
+    $owner = tfOwner();
+    ['secret' => $secret, 'recovery_codes' => $codes] = enableTwoFactor($owner);
+
+    tfChallenge(['challenge' => tfLogin()->json('data.challenge'), 'code' => totp($secret), 'recovery_code' => $codes[0]])
+        ->assertStatus(422)->assertJsonValidationErrors(['code', 'recovery_code']);
+
+    expect($owner->fresh()->two_factor_recovery_codes)->toHaveCount(10)
+        ->and($owner->tokens()->count())->toBe(0);
+});

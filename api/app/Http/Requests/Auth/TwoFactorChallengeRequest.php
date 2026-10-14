@@ -20,8 +20,8 @@ final class TwoFactorChallengeRequest extends FormRequest
     {
         return [
             'challenge' => ['required', 'string', 'size:64'],
-            'code' => ['nullable', 'required_without:recovery_code', 'string', 'max:20'],
-            'recovery_code' => ['nullable', 'required_without:code', 'string', 'max:40'],
+            'code' => ['nullable', 'required_without:recovery_code', 'prohibits:recovery_code', 'string', 'max:20'],
+            'recovery_code' => ['nullable', 'required_without:code', 'prohibits:code', 'string', 'max:40'],
         ];
     }
 }

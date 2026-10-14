@@ -25,13 +25,16 @@ final class UserTwoFactorController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        if (! $user->hasTwoFactorEnabled()) {
-            throw ApiException::invalidTransition('Este usuario no tiene activada la verificación en dos pasos.');
-        }
-
         DB::transaction(function () use ($user, $actor): void {
-            $this->twoFactor->reset($user);
-            Audit::record('user.two_factor_reset', $user, [], $actor);
+            // Orden de bloqueo (ver TwoFactorChallenges): primero el usuario, después sus retos (los borra reset()).
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->hasTwoFactorEnabled()) {
+                throw ApiException::invalidTransition('Este usuario no tiene activada la verificación en dos pasos.');
+            }
+
+            $this->twoFactor->reset($locked);
+            Audit::record('user.two_factor_reset', $locked, [], $actor);
         });
 
         return response()->noContent();
