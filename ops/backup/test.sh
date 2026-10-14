@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Prueba de extremo a extremo de las copias (spec del hito 7, §7) con contenedores desechables: MariaDB 11.4 con la
+# configuración y los usuarios de producción, MinIO con Object Lock, Mailpit y un receptor de heartbeat. Nunca usa la
+# base local `gesfar` ni AWS. Todo lo que crea lleva el prefijo gesfar-7b-<pid> y se borra al salir.
+#
+#   ops/backup/test.sh                      construye las imágenes y ejecuta todas las comprobaciones
+#   API_IMAGE=… BACKUP_IMAGE=… ops/backup/test.sh   usa imágenes ya construidas (CI)
+set -Eeuo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+P="gesfar-7b-$$"
+NET="${P}-net"
+DB="${P}-db"
+S3="${P}-minio"
+MAIL="${P}-mail"
+HB="${P}-heartbeat"
+MINIO_IMAGE=pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+MAILPIT_IMAGE=axllent/mailpit:v1.31
+WORK=$(mktemp -d)
+PASSED=0
+
+cleanup() {
+    if [[ "${KEEP_TEST_ENV:-0}" == "1" ]]; then
+        printf 'KEEP_TEST_ENV=1: se conservan %s* y %s\n' "$P" "$WORK" >&2
+        return 0
+    fi
+    docker rm -f -v "$DB" "$S3" "$MAIL" "$HB" >/dev/null 2>&1 || true
+    for leftover in $(docker ps -aq --filter "name=gesfar-restore-" --filter "network=${NET}"); do
+        docker rm -f -v "$leftover" >/dev/null 2>&1 || true
+    done
+    docker volume rm "${P}-data" "${P}-state" "${P}-state2" >/dev/null 2>&1 || true
+    docker network rm "$NET" >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+ok() {
+    PASSED=$((PASSED + 1))
+    printf 'ok %d - %s\n' "$PASSED" "$*"
+}
+fail() {
+    printf 'FALLO - %s\n' "$*" >&2
+    exit 1
+}
+secret() { head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24; }
+
+if [[ -z "${API_IMAGE:-}" || -z "${BACKUP_IMAGE:-}" ]]; then
+    step "Construyendo las imágenes"
+    API_IMAGE=gesfar-api:backup-test
+    BACKUP_IMAGE=gesfar-backup:backup-test
+    docker build -q -t "$API_IMAGE" "$ROOT/api" >/dev/null
+    docker build -q -t "$BACKUP_IMAGE" "$ROOT/ops/backup" >/dev/null
+fi
+export GESFAR_BACKUP_IMAGE=$BACKUP_IMAGE
+
+ROOT_PW=$(secret)
+APP_PW=$(secret)
+MIGRATE_PW=$(secret)
+BACKUP_PW=$(secret)
+S3_ROOT_PW=$(secret)
+WRITER_PW=$(secret)
+READER_PW=$(secret)
+
+db_root() { docker exec -i "$DB" mariadb -uroot -p"$ROOT_PW" --batch --skip-column-names gesfar "$@"; }
+
+step "Arrancando MariaDB (producción), MinIO, Mailpit y heartbeat"
+docker network create "$NET" >/dev/null
+docker volume create "${P}-data" >/dev/null
+docker volume create "${P}-state" >/dev/null
+docker volume create "${P}-state2" >/dev/null
+docker run -d --name "$DB" --network "$NET" -v "${P}-data:/var/lib/mysql" \
+    -v "$ROOT/ops/dokploy/mariadb/10-gesfar-users.sh:/docker-entrypoint-initdb.d/10-gesfar-users.sh:ro" \
+    -e MARIADB_ROOT_PASSWORD="$ROOT_PW" -e MARIADB_DATABASE=gesfar \
+    -e GESFAR_APP_PASSWORD="$APP_PW" -e GESFAR_MIGRATE_PASSWORD="$MIGRATE_PW" -e GESFAR_BACKUP_PASSWORD="$BACKUP_PW" \
+    mariadb:11.4 --log-bin=mysql-bin --binlog-format=ROW --expire-logs-days=8 --server-id=1 \
+    --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci >/dev/null
+docker run -d --name "$S3" --network "$NET" -e MINIO_ROOT_USER=gesfar-root -e MINIO_ROOT_PASSWORD="$S3_ROOT_PW" \
+    "$MINIO_IMAGE" server /data >/dev/null
+docker run -d --name "$MAIL" --network "$NET" "$MAILPIT_IMAGE" >/dev/null
+docker run -d --name "$HB" --network "$NET" alpine:3.22 \
+    sh -c 'while true; do printf "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" | nc -l -p 8080; done' >/dev/null
+
+for _ in $(seq 1 60); do
+    docker exec "$DB" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+    sleep 2
+done
+docker exec "$DB" healthcheck.sh --connect --innodb_initialized >/dev/null || fail "MariaDB no arranca"
+
+cat >"$WORK/writer.json" <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject","s3:PutObjectRetention"],"Resource":["arn:aws:s3:::gesfar-backups/*","arn:aws:s3:::gesfar-backups-nolock/*"]}]}
+JSON
+cat >"$WORK/reader.json" <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::gesfar-backups","arn:aws:s3:::gesfar-backups-nolock"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::gesfar-backups/*","arn:aws:s3:::gesfar-backups-nolock/*"]}]}
+JSON
+docker run --rm --network "$NET" -v "$WORK:/w:ro" --entrypoint sh "$MINIO_IMAGE" -c "
+    for i in \$(seq 1 30); do mc alias set t http://${S3}:9000 gesfar-root '${S3_ROOT_PW}' >/dev/null 2>&1 && break; sleep 1; done
+    mc mb --with-lock t/gesfar-backups >/dev/null && mc mb t/gesfar-backups-nolock >/dev/null &&
+    mc admin user add t backup-writer '${WRITER_PW}' >/dev/null && mc admin user add t backup-reader '${READER_PW}' >/dev/null &&
+    mc admin policy create t backup-writer /w/writer.json >/dev/null && mc admin policy create t backup-reader /w/reader.json >/dev/null &&
+    mc admin policy attach t backup-writer --user backup-writer >/dev/null && mc admin policy attach t backup-reader --user backup-reader >/dev/null" \
+    || fail "no se pudo preparar MinIO"
+ok "servicios desechables listos"
+
+step "Usuarios de MariaDB (script de inicialización)"
+docker exec "$DB" mariadb -ugesfar_app -p"$APP_PW" gesfar -e 'CREATE TABLE zz_probe (id INT)' >/dev/null 2>&1 \
+    && fail "gesfar_app no debería poder crear tablas"
+docker exec "$DB" mariadb -ugesfar_backup -p"$BACKUP_PW" gesfar -e 'CREATE TABLE zz_probe (id INT)' >/dev/null 2>&1 \
+    && fail "gesfar_backup no debería poder crear tablas"
+ok "gesfar_app y gesfar_backup no pueden crear tablas"
+
+step "Migraciones (gesfar_migrate) y StagingDemoSeeder (gesfar_app) con la imagen de la API"
+APP_ENV_ARGS=(-e APP_KEY="base64:$(head -c 32 /dev/urandom | base64)" -e APP_ENV=staging -e APP_URL=http://localhost
+    -e DB_CONNECTION=mysql -e DB_HOST="$DB" -e DB_DATABASE=gesfar -e QUEUE_CONNECTION=database -e MAIL_MAILER=log
+    -e STAGING_DEMO_PASSWORD=staging-demo-password)
+docker run --rm --network "$NET" "${APP_ENV_ARGS[@]}" -e DB_USERNAME=gesfar_migrate -e DB_PASSWORD="$MIGRATE_PW" \
+    "$API_IMAGE" sh -c 'php artisan migrate --force && php artisan gesfar:sync-permissions' >/dev/null
+docker run --rm --network "$NET" "${APP_ENV_ARGS[@]}" -e DB_USERNAME=gesfar_app -e DB_PASSWORD="$APP_PW" \
+    "$API_IMAGE" php artisan db:seed --class=StagingDemoSeeder --force >/dev/null
+[[ "$(db_root -e 'SELECT COUNT(*) FROM tenants')" == "2" ]] || fail "el seeder debería crear 2 clientes"
+ok "base migrada y sembrada con 2 clientes"
+
+AGE_KEY="$WORK/age-identity.txt"
+docker run --rm "$BACKUP_IMAGE" age-keygen 2>/dev/null >"$AGE_KEY"
+chmod 600 "$AGE_KEY"
+RECIPIENT=$(docker run --rm -i "$BACKUP_IMAGE" age-keygen -y <"$AGE_KEY")
+
+backup_run() { # volumen-de-estado bucket [VAR=valor...] script
+    local state=$1 bucket=$2
+    shift 2
+    local extra=()
+    while [[ "$1" == *=* ]]; do
+        extra+=(-e "$1")
+        shift
+    done
+    docker run --rm --network "$NET" -v "${P}-data:/var/lib/mysql:ro" -v "${state}:/var/lib/gesfar-backup" \
+        -e DB_HOST="$DB" -e DB_DATABASE=gesfar -e DB_USERNAME=gesfar_backup -e DB_PASSWORD="$BACKUP_PW" \
+        -e BACKUP_BUCKET="$bucket" -e AGE_RECIPIENT="$RECIPIENT" -e BACKUP_ENV=prueba \
+        -e AWS_ACCESS_KEY_ID=backup-writer -e AWS_SECRET_ACCESS_KEY="$WRITER_PW" -e AWS_DEFAULT_REGION=eu-south-2 \
+        -e AWS_ENDPOINT_URL="http://${S3}:9000" \
+        -e SMTP_URL="smtp://${MAIL}:1025" -e SMTP_REQUIRE_TLS=false -e ALERT_FROM=copias@gesfar.test -e OPS_ALERT_EMAIL=ops@gesfar.test \
+        -e HEARTBEAT_URL="http://${HB}:8080/ping" \
+        ${extra[@]+"${extra[@]}"} "$BACKUP_IMAGE" "$@"
+}
+
+s3_admin() {
+    docker run --rm --network "$NET" -e AWS_ACCESS_KEY_ID=gesfar-root -e AWS_SECRET_ACCESS_KEY="$S3_ROOT_PW" \
+        -e AWS_DEFAULT_REGION=eu-south-2 -e AWS_ENDPOINT_URL="http://${S3}:9000" -e HOME=/tmp "$BACKUP_IMAGE" "$@"
+}
+
+step "Copia diaria de un domingo día 1 (BACKUP_TODAY=2026-11-01)"
+backup_run "${P}-state" gesfar-backups BACKUP_TODAY=2026-11-01 backup-daily.sh
+keys=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --query 'Contents[].Key' --output text | tr '\t' '\n')
+for prefix in daily weekly monthly; do
+    grep -Eq "^db/${prefix}/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.sql\.zst\.age$" <<<"$keys" || fail "falta la copia ${prefix}"
+    grep -Eq "^db/${prefix}/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.manifest\.json$" <<<"$keys" || fail "falta el manifiesto ${prefix}"
+done
+ok "copia en daily/, weekly/ y monthly/ con su manifiesto"
+
+daily_key=$(grep '^db/daily/.*\.sql\.zst\.age$' <<<"$keys" | head -n 1)
+monthly_key=$(grep '^db/monthly/.*\.sql\.zst\.age$' <<<"$keys" | head -n 1)
+retention=$(s3_admin aws s3api get-object-retention --bucket gesfar-backups --key "$daily_key" --query 'Retention.[Mode,RetainUntilDate]' --output text)
+[[ "$retention" == COMPLIANCE* ]] || fail "la copia diaria no tiene Object Lock compliance (${retention})"
+until_daily=$(cut -f2 <<<"$retention" | cut -c1-10)
+[[ "$until_daily" == "$(date -u -d '+7 days' +%F 2>/dev/null || date -u -v+7d +%F)" ]] || fail "retención diaria inesperada: ${until_daily}"
+until_monthly=$(s3_admin aws s3api get-object-retention --bucket gesfar-backups --key "$monthly_key" --query 'Retention.RetainUntilDate' --output text | cut -c1-10)
+[[ "$until_monthly" == "$(date -u -d '+400 days' +%F 2>/dev/null || date -u -v+400d +%F)" ]] || fail "retención mensual inesperada: ${until_monthly}"
+ok "Object Lock compliance: 7 días la diaria y 400 la mensual"
+
+s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups/${daily_key}" - >"$WORK/raw.age"
+grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$WORK/raw.age")" || fail "la copia no está cifrada con age"
+if grep -aq 'CREATE TABLE' "$WORK/raw.age"; then
+    fail "la copia se puede leer sin la clave privada"
+fi
+ok "la copia está cifrada (sin la clave no se lee)"
+
+if docker run --rm --network "$NET" -e AWS_ACCESS_KEY_ID=backup-writer -e AWS_SECRET_ACCESS_KEY="$WRITER_PW" \
+    -e AWS_DEFAULT_REGION=eu-south-2 -e AWS_ENDPOINT_URL="http://${S3}:9000" -e HOME=/tmp "$BACKUP_IMAGE" \
+    aws s3api get-object --bucket gesfar-backups --key "$daily_key" /tmp/x >/dev/null 2>&1; then
+    fail "el usuario de copias no debería poder leer"
+fi
+ok "el usuario de copias solo escribe (no lee)"
+
+grep -q 'GET /ping' <<<"$(docker logs "$HB" 2>&1)" || fail "no llegó el heartbeat"
+ok "heartbeat enviado tras la copia"
+
+step "Cambios después de la copia y subida de binlogs"
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Tras Copia', NOW(), NOW())"
+backup_run "${P}-state" gesfar-backups backup-binlogs.sh
+binlog_keys=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix binlogs/ --query 'Contents[].Key' --output text | tr '\t' '\n')
+grep -q '^binlogs/[0-9TZ]*/mysql-bin\.[0-9]*\.zst\.age$' <<<"$binlog_keys" || fail "no se subieron binlogs"
+backup_run "${P}-state" gesfar-backups backup-binlogs.sh
+[[ "$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix binlogs/ --query 'length(Contents)' --output text)" \
+    == "$(($(wc -l <<<"$binlog_keys") + 1))" ]] || fail "la segunda pasada debería subir solo el binlog nuevo"
+ok "binlogs cerrados subidos y cifrados; una segunda pasada solo sube el nuevo"
+
+step "Alerta por email cuando falla una copia"
+if backup_run "${P}-state" gesfar-backups DB_PASSWORD=incorrecta backup-daily.sh >/dev/null 2>&1; then
+    fail "la copia debería fallar con una contraseña incorrecta"
+fi
+subjects=$(docker run --rm --network "$NET" "$BACKUP_IMAGE" curl -fsS "http://${MAIL}:8025/api/v1/messages" | \
+    docker run --rm -i "$BACKUP_IMAGE" jq -r '.messages[].Subject')
+grep -q '^\[Gesfar prueba\] Fallo en backup-daily$' <<<"$subjects" || fail "no llegó la alerta (asuntos: ${subjects})"
+ok "alerta enviada a OPS_ALERT_EMAIL"
+
+printf '\nOK: %d comprobaciones de copias y restauración\n' "$PASSED"
