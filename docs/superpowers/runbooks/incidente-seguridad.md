@@ -10,38 +10,42 @@ Gesfar trata datos de salud (centros, albaranes, incidencias): una brecha suele 
 - Avisar a la persona responsable de Gesfar y a quien opere el servidor.
 - El reloj de las **72 horas** para la AEPD empieza cuando se tiene constancia razonable de la brecha.
 
-## 1. Contener (primera hora)
+## 1. Conservar pruebas (antes de revocar o limpiar nada)
 
-Según lo que haya pasado; variables de ayuda en `despliegue.md` (`GESFAR_PROJECT` = App Name del compose; todo `docker compose` manual lleva el mismo `-p`).
-
-- **Credenciales de usuarios** (una cuenta comprometida): desactivar el usuario desde la ficha (revoca sus tokens) y, si es Titular o Super-administrador, restablecer su verificación en dos pasos (`DELETE /users/{id}/two-factor` desde la ficha o `gesfar api php artisan gesfar:reset-two-factor <email>`, que también cierra sus sesiones).
-- **Todos los accesos**: revocar todas las sesiones de la API:
-
-  ```bash
-  gesfar api php artisan tinker --execute 'DB::table("personal_access_tokens")->delete(); DB::table("two_factor_challenges")->delete();'
-  ```
-
-- **Parar el servicio** si hay fuga activa: `gesfar api php artisan down` (la web muestra error; `/up` sigue) o parar el compose en Dokploy.
-- **Claves o secretos expuestos** (repositorio, logs, portátil): rotarlos ya (`rotar-claves.md`), empezando por AWS, `APP_KEY`, contraseñas de MariaDB, Stripe y la clave de age si se expuso la privada.
-- **Servidor comprometido**: no apagarlo antes de guardar pruebas (paso 2); cortar su acceso a AWS desactivando las claves IAM; restringir SSH a una IP. La clave privada de age no está en el servidor, pero sí las claves públicas, las de escritura de S3 y la `APP_KEY`: rotarlas.
-- **Fuga entre clientes** (un cliente ve datos de otro): parar el servicio, identificar la versión (`API_IMAGE_TAG`) y volver a la etiqueta de commit anterior (`despliegue.md`, «Vuelta atrás») mientras se investiga.
-
-## 2. Conservar pruebas (antes de limpiar nada)
-
-Guardar en un almacenamiento aparte, con su hash SHA-256 y la hora:
+Revocar sesiones, desactivar usuarios o parar servicios **borra o modifica** justo lo que hace falta investigar (`personal_access_tokens`, `two_factor_challenges`, el estado de los contenedores). Primero se guardan las pruebas, en minutos, y después se contiene; si hay una fuga activa, parar el servicio (`down`, abajo) es lo único que puede ir antes. Guardar en un almacenamiento aparte, con su hash SHA-256 y la hora (variables de ayuda en `despliegue.md`; `GESFAR_PROJECT` = App Name del compose; todo `docker compose` manual lleva el mismo `-p`):
 
 ```bash
 mkdir -p ~/incidente-$(date +%F) && cd ~/incidente-$(date +%F)
 for service in api worker scheduler mariadb backup; do
     docker logs --timestamps "$(gesfar_container "$service")" > "${service}.log" 2>&1
 done
-docker logs --timestamps dokploy-traefik > traefik.log 2>&1   # accesos HTTP (IP, ruta, estado)
-docker exec "$(gesfar_container mariadb)" sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction gesfar audit_logs personal_access_tokens' \
+docker exec "$(gesfar_container mariadb)" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction gesfar audit_logs personal_access_tokens two_factor_challenges sessions' \
     | docker run --rm -i ghcr.io/<org>/gesfar-backup:main sh -c "zstd -q | age -r '<BACKUP_AGE_RECIPIENT>'" > auditoria.sql.zst.age
 sha256sum ./* > SHA256SUMS
 ```
 
+(El volcado va cifrado con la clave **pública** de las copias; se descifra en la máquina de restauración. La contraseña de `root` se pasa con `MYSQL_PWD` dentro del contenedor, no en la línea de órdenes.)
+
+Los accesos HTTP (IP, ruta, estado) están en los registros del proxy de Dokploy (Traefik) **solo si están activados**, que por defecto no lo están: **comprueba en tu servidor** qué contenedor es (`docker ps --filter name=traefik`) y si guarda accesos (`docker logs --tail 5 <contenedor>`; si no hay líneas de petición, no hay registro de accesos). Si no los hay, no los prometas en el informe; para el futuro, activa `accessLog` en la configuración de Traefik desde Dokploy (Settings → Traefik). Si existen: `docker logs --timestamps <contenedor> > traefik.log 2>&1`.
+
 Más fuentes: el registro de auditoría de cada cliente (panel «Auditoría»), CloudTrail (accesos a AWS), los eventos de Stripe y el historial de despliegues de Dokploy y Vercel. Las copias de la base de los días anteriores (Object Lock, no se pueden borrar) también son prueba; se leen desde la máquina de restauración (`restauracion-prueba.md`).
+
+## 2. Contener (primera hora)
+
+Según lo que haya pasado.
+
+- **Parar el servicio** si hay fuga activa (puede ir antes del paso 1): `gesfar api php artisan down` (la web muestra error; `/up` sigue) o parar el compose en Dokploy.
+- **Credenciales de usuarios** (una cuenta comprometida): desactivar el usuario desde la ficha (revoca sus tokens) y, si es Titular, restablecer su verificación en dos pasos (`DELETE /users/{id}/two-factor` desde la ficha o `gesfar api php artisan gesfar:reset-two-factor <email>`, que también cierra sus sesiones).
+- **Super-administrador comprometido:** (1) `gesfar api php artisan gesfar:reset-two-factor <email>` (borra el segundo factor y cierra sus sesiones); (2) cambiar su contraseña con el flujo «He olvidado mi contraseña» de la pantalla de acceso (el enlace llega a su email: comprobar antes que el buzón no está comprometido); (3) revocar todos los tokens (punto siguiente); (4) al volver a entrar, configurar de nuevo la verificación en dos pasos en `/platform/seguridad` y guardar los códigos nuevos en el gestor.
+- **Todos los accesos**: revocar todas las sesiones de la API (ya guardadas las pruebas del paso 1):
+
+  ```bash
+  gesfar api php artisan tinker --execute 'DB::table("personal_access_tokens")->delete(); DB::table("two_factor_challenges")->delete();'
+  ```
+
+- **Claves o secretos expuestos** (repositorio, logs, portátil): rotarlos ya (`rotar-claves.md`), empezando por AWS, `APP_KEY`, contraseñas de MariaDB, Stripe y la clave de age si se expuso la privada.
+- **Servidor comprometido**: no apagarlo antes de guardar pruebas (paso 1); cortar su acceso a AWS desactivando las claves IAM; restringir SSH a una IP. La clave privada de age no está en el servidor, pero sí las claves públicas, las de escritura de S3 y la `APP_KEY`: rotarlas.
+- **Fuga entre clientes** (un cliente ve datos de otro): parar el servicio, identificar la versión (`API_IMAGE_TAG`) y volver a la etiqueta de commit anterior (`despliegue.md`, «Vuelta atrás») mientras se investiga.
 
 ## 3. Evaluar (primeras 24 horas)
 

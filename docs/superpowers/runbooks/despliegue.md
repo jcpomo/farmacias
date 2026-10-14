@@ -13,7 +13,9 @@ gesfar() { local service=$1; shift; local tty=(); [ -t 0 ] && tty=(-t); docker e
 # Ejemplo: gesfar api php artisan about
 ```
 
-`gesfar_container` y `gesfar` filtran por la etiqueta del proyecto, que es el `-p` de Dokploy. Si hace falta `docker compose` a mano (poco habitual), se ejecuta desde la carpeta del compose en el servidor (normalmente `/etc/dokploy/compose/<App Name>/code/`) con el mismo `-p` y el fichero: `docker compose -p "$GESFAR_PROJECT" -f ops/dokploy/compose.production.yml <orden>`.
+El **App Name** está en Dokploy (servicio → pestaña General) o, en el servidor, con `docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u`.
+
+`gesfar_container` y `gesfar` filtran por la etiqueta del proyecto, que es el `-p` de Dokploy. Si hace falta `docker compose` a mano (poco habitual), se ejecuta con el mismo `-p` y el fichero del compose: `docker compose -p "$GESFAR_PROJECT" -f <ruta>/ops/dokploy/compose.production.yml <orden>`. **Comprueba en tu servidor** dónde deja Dokploy el repositorio (suele ser `/etc/dokploy/compose/<App Name>/code/`): `docker inspect "$(gesfar_container api)" --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'`.
 
 ## Imágenes y etiquetas
 
@@ -32,7 +34,7 @@ El autodespliegue de Dokploy queda desactivado: se despliega cambiando la etique
 
 `docker compose up -d` con este orden: `mariadb` sano → `migrate` (`php artisan migrate --force && php artisan gesfar:sync-permissions` con el usuario `gesfar_migrate`) → `api`, `worker` y `scheduler` con la imagen nueva. Si `migrate` falla, los tres siguen con la versión anterior: revisar sus logs en Dokploy (o `docker logs "$(gesfar_container migrate)"`), corregir y desplegar otra vez.
 
-Las migraciones tienen que ser compatibles hacia atrás (ampliar primero, retirar en un despliegue posterior): durante unos segundos la versión anterior trabaja con el esquema nuevo, y la vuelta atrás no deshace migraciones.
+Las migraciones tienen que ser compatibles hacia atrás (ampliar primero, retirar en un despliegue posterior): durante unos segundos la versión anterior trabaja con el esquema nuevo. Por eso la vuelta atrás normal es **solo cambiar la etiqueta** (no se deshacen migraciones); deshacer una es una excepción (ver «Vuelta atrás»).
 
 ## Comprobaciones después de desplegar
 
@@ -47,7 +49,16 @@ Y en la web: iniciar sesión, abrir un listado y una ficha.
 
 ## Vuelta atrás
 
-1. Si la versión mala trajo migraciones que rompen la anterior, deshacerlas **antes** de cambiar la etiqueta, con la imagen nueva (es la que tiene sus `down()`) y el entorno del contenedor `migrate`:
+Por defecto, **solo hacia delante en la base**: cambiar la etiqueta (paso 2) basta, porque las migraciones son compatibles con la versión anterior.
+
+1. Solo si la versión mala trajo una migración que rompe la anterior (excepción): **primero una copia completa**, y esperar a que termine sin error:
+
+   ```bash
+   gesfar backup backup-daily.sh
+   docker logs --since 10m "$(gesfar_container backup)"
+   ```
+
+   (en staging sin perfil `copias`, no hay copia: es un entorno con datos ficticios.) Un `down()` puede borrar columnas o tablas con datos, y las copias solo se restauran desde la máquina de restauración. Después, deshacer **antes** de cambiar la etiqueta, con la imagen nueva (es la que tiene sus `down()`) y el entorno del contenedor `migrate`:
 
    ```bash
    M=$(gesfar_container migrate)

@@ -26,6 +26,12 @@ Se guardan **fuera del servidor y aparte de las copias**: en el gestor de contra
 | Cuenta raíz de AWS: contraseña, MFA y códigos de recuperación | consola de AWS | solo gestor y offline |
 | Credenciales de `gesfar-backup-reader` | IAM (paso 2.4) | solo gestor y máquina de restauración |
 
+**Antes de generar las claves** (necesitas imágenes ya publicadas): fusionar a `develop` y `main` al menos una vez para que `docker.yml` publique `gesfar-api:<sha>` y `gesfar-backup:<sha>` en GHCR (pestaña Packages del repositorio; el `<sha>` es el del commit fusionado), y en el portátil de operaciones iniciar sesión en GHCR con un token con `read:packages` (sin dejarlo en el historial):
+
+```bash
+read -rs T && printf %s "$T" | docker login ghcr.io -u <usuario-github> --password-stdin; unset T
+```
+
 Comprobación: alguien que no las ha creado las encuentra en el gestor y en la copia offline.
 
 ## 1. Dominio y DNS
@@ -142,10 +148,12 @@ El contenedor `backup` pone a cada objeto, al subirlo, un bloqueo «compliance»
   "Statement": [
     {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::gesfar-files-production"},
     {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:PutObjectAcl", "s3:DeleteObject"], "Resource": "arn:aws:s3:::gesfar-files-production/*"},
-    {"Effect": "Allow", "Action": ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"], "Resource": "<Arn clave eu-south-2>"}
+    {"Effect": "Allow", "Action": ["kms:Decrypt", "kms:GenerateDataKey"], "Resource": "<Arn clave eu-south-2>"}
   ]
 }
 ```
+
+`s3:PutObjectAcl` se mantiene en este usuario y en `gesfar-exports-writer` porque los discos `files` y `exports` declaran `visibility => private` y el SDK envía la cabecera ACL al subir; el bucket sigue sin acceso público.
 
 `gesfar-exports-writer` (exportaciones de clientes, `EXPORTS_AWS_*`):
 
@@ -188,12 +196,28 @@ aws sesv2 put-email-identity-mail-from-attributes --region eu-west-1 --email-ide
 
 Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity <dominio> --query 'DkimAttributes.Status'` → `SUCCESS`.
 
-## 3. Dokploy
+## 3. Dokploy (staging primero; producción se configura aquí y se despliega en el paso 7)
 
-1. **Acceso a GHCR** en el servidor (las imágenes son privadas): token de GitHub (classic) solo con `read:packages`:
+El compose exige (`:?`) variables que solo existen cuando se han hecho otros pasos, y un `Deploy` con una vacía falla. Orden obligado:
+
+| Variable(s) obligatorias | Se crean en | ¿Antes del primer Deploy de…? |
+|---|---|---|
+| `GHCR_OWNER`, `API_IMAGE_TAG` (y `BACKUP_IMAGE_TAG` en producción) | paso 0 (imágenes publicadas) | ambos |
+| `APP_KEY`, `DB_*_PASSWORD`, `EXPORT_AGE_RECIPIENT`, `BACKUP_AGE_RECIPIENT` | paso 0 | ambos (staging: sin `BACKUP_AGE_RECIPIENT`) |
+| `AWS_*`, `AWS_BUCKET`, `EXPORTS_AWS_*`, `BACKUP_BUCKET`, `BACKUP_AWS_*` | paso 2 | producción: todas; staging: solo `AWS_*` y `AWS_BUCKET` |
+| `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | producción: paso 2.5 (SES); staging: Mailtrap | ambos |
+| `TURNSTILE_SECRET_KEY` | paso 4.4 (crear el widget en Cloudflare: no necesita Vercel) | ambos |
+| `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso y paso 1 | ambos |
+| `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_*`, `STRIPE_TAX_RATE_ID`, `STRIPE_WEBHOOK_SECRET` | staging: «Configuración inicial» de `stripe-modo-test.md` en modo test y un endpoint de webhook de prueba hacia `https://staging-api.<dominio>/api/stripe/webhook` (Stripe lo crea sin que la API exista aún; copiar su `whsec_…`). Producción: paso 7.1 (modo live) | staging: antes de su Deploy; **producción: no antes del paso 7** |
+| `STAGING_DEMO_PASSWORD` | solo staging, 12+ caracteres | staging |
+| `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` | solo producción: paso 7.2 (el monitor genera la URL del heartbeat) | **producción: no antes del paso 7** |
+
+Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **producción** solo se crea el servicio y se rellenan las variables; su primer Deploy es el del paso 7, cuando existan Stripe live y el heartbeat.
+
+1. **Acceso a GHCR** en el servidor (las imágenes son privadas): token de GitHub (classic) solo con `read:packages`, sin dejarlo en el historial:
 
    ```bash
-   echo '<token>' | docker login ghcr.io -u <usuario-github> --password-stdin
+   read -rs T && printf %s "$T" | docker login ghcr.io -u <usuario-github> --password-stdin; unset T
    ```
 
 2. **Proyecto** «Gesfar» con dos servicios *Docker Compose* desde el proveedor de GitHub (este repositorio):
@@ -203,7 +227,7 @@ Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity
    | gesfar-production | `main` | `./ops/dokploy/compose.production.yml` | desactivado |
    | gesfar-staging | `develop` | `./ops/dokploy/compose.staging.yml` | desactivado |
 
-   Los compose no llevan `name:`: Dokploy ejecuta `docker compose -p <App Name>`. Anotar el **App Name** de cada servicio (Dokploy lo genera, p. ej. `gesfar-production-ab12cd`): es el `GESFAR_PROJECT` de los runbooks y todo `docker compose`/`docker run --network` manual debe usarlo (la red interna es `<App Name>_internal`). «Isolated Deployment» desactivado: los compose ya declaran su red interna y solo `api` entra en `dokploy-network`.
+   Los compose no llevan `name:`: Dokploy ejecuta `docker compose -p <App Name>`. Anotar el **App Name** de cada servicio (en Dokploy, abrir el servicio → pestaña General → «App Name», o en el servidor `docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u`; lo genera Dokploy, p. ej. `gesfar-production-ab12cd`): es el `GESFAR_PROJECT` de los runbooks y todo `docker compose`/`docker run --network` manual debe usarlo (la red interna es `<App Name>_internal`). «Isolated Deployment» desactivado: los compose ya declaran su red interna y solo `api` entra en `dokploy-network`.
 
 3. **Variables** (pestaña Environment): copiar `ops/dokploy/production.env.example` (o `staging.env.example`) y rellenar cada línea. `TRUSTED_PROXIES` es la subred de la red de Traefik (sin ella, la API no ve la IP real ni el HTTPS):
 
@@ -211,13 +235,13 @@ Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity
    docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet}}'
    ```
 
-   Variables imprescindibles de la API (el compose falla al desplegar si falta una): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG`, `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL`). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`.
+   Variables imprescindibles de la API (el compose falla al desplegar si falta una; origen de cada una en la tabla de arriba): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG`, `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL`). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`.
 
 4. **Dominio** (pestaña Domains de Dokploy; el compose no lleva etiquetas de Traefik): host `api.<dominio>` (staging: `staging-api.<dominio>`), servicio `api`, puerto `8080`, ruta `/`, HTTPS con Let's Encrypt.
 
-5. **Deploy.** Primer arranque: MariaDB crea los usuarios `gesfar_app`, `gesfar_migrate` y `gesfar_backup` (`ops/dokploy/mariadb/10-gesfar-users.sh`), `migrate` crea el esquema y sincroniza los permisos, y arrancan `api`, `worker`, `scheduler` y (producción) `backup`.
+5. **Deploy de staging** (el de producción, en el paso 7). Primer arranque: MariaDB crea los usuarios `gesfar_app`, `gesfar_migrate` y `gesfar_backup` (`ops/dokploy/mariadb/10-gesfar-users.sh`), `migrate` crea el esquema y sincroniza los permisos, y arrancan `api`, `worker`, `scheduler` y (producción) `backup`.
 
-6. **Super-administrador** (variables de ayuda en `despliegue.md`):
+6. **Super-administrador** (en staging ahora; en producción, en el paso 7.3; variables de ayuda en `despliegue.md`):
 
    ```bash
    gesfar api php artisan gesfar:create-superadmin     # pregunta email, nombre y contraseña (12+ caracteres)
@@ -230,10 +254,12 @@ Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity
 Comprobaciones **[sin credenciales]**:
 
 ```bash
-curl -fsS https://api.<dominio>/up                      # {"status":"up"}
-curl -sI https://api.<dominio>/up | head -n 1           # HTTP/2 200
-echo | openssl s_client -connect api.<dominio>:443 -servername api.<dominio> 2>/dev/null | openssl x509 -noout -issuer -enddate
+curl -fsS https://staging-api.<dominio>/up              # {"status":"up"}
+curl -sI https://staging-api.<dominio>/up | head -n 1   # HTTP/2 200
+echo | openssl s_client -connect staging-api.<dominio>:443 -servername staging-api.<dominio> 2>/dev/null | openssl x509 -noout -issuer -enddate
 ```
+
+(con `api.<dominio>` en el paso 7).
 
 ## 4. Vercel
 
@@ -249,7 +275,7 @@ echo | openssl s_client -connect api.<dominio>:443 -servername api.<dominio> 2>/
    | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | clave pública del widget de Turnstile del entorno (obligatoria en staging y producción) |
    | `FILES_ORIGIN` | origen del bucket de archivos para la CSP `img-src`, solo `http(s)`, p. ej. `https://gesfar-files-production.s3.eu-south-2.amazonaws.com` (sin él, no se ven las fotos y la firma de los albaranes) |
 
-4. **Turnstile:** en Cloudflare, dos widgets (hostnames `app.<dominio>` y `staging-app.<dominio>`); la clave pública va a Vercel y la secreta a `TURNSTILE_SECRET_KEY` del compose del mismo entorno.
+4. **Turnstile** (crear los widgets **antes** del Deploy del paso 3, para tener `TURNSTILE_SECRET_KEY`): en Cloudflare, dos widgets (hostnames `app.<dominio>` y `staging-app.<dominio>`); la clave pública va a Vercel y la secreta a `TURNSTILE_SECRET_KEY` del compose del mismo entorno.
 5. **Web comercial:** el formulario de solicitud de demostración (`POST /api/public/demo-requests`) debe enviar `captcha_token` (el token de Turnstile del widget del sitio comercial, que debe incluir su hostname); sin él, la API responde 422.
 
 Comprobaciones **[sin credenciales]**:
@@ -263,7 +289,7 @@ curl -sI https://app.<dominio>/login | grep -iE 'strict-transport-security|conte
 Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 
 1. Datos ficticios: `gesfar api php artisan db:seed --class=StagingDemoSeeder` (con `GESFAR_PROJECT` del proyecto de staging).
-2. **Stripe en modo de pruebas:** seguir `stripe-modo-test.md` entero contra `staging-api` (webhook de prueba apuntando a `https://staging-api.<dominio>/api/stripe/webhook`).
+2. **Stripe en modo de pruebas:** la configuración inicial y el endpoint de webhook ya existen (paso 3); aquí se hace la «Verificación manual» de `stripe-modo-test.md` entera contra `staging-api`.
 3. **Emails:** invitación de usuario, contraseña olvidada y aviso de albarán llegan a Mailtrap.
 4. **Archivos en S3:** subir a una farmacia un PDF, un DOCX, un XLSX, un ODT y un ODS (se aceptan) y un ZIP (se rechaza); descargar uno desde la web: se abre con su nombre (URL firmada con `ResponseContentDisposition`). Firma y fotos de un albarán se ven (`FILES_ORIGIN` bien puesto).
 5. **Turnstile:** alta, solicitud de demostración e invitación pública de centro piden el CAPTCHA y funcionan.
@@ -287,11 +313,14 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 
 ## 7. Producción
 
+Aquí se hace el **primer Deploy de producción** (el servicio y sus variables se prepararon en el paso 3). Antes del Deploy hacen falta los puntos 1 y 2: sin las variables de Stripe live y `BACKUP_HEARTBEAT_URL` el compose no arranca.
+
 1. **Stripe real:** apartado «Requisitos de producción» de `stripe-modo-test.md` (precios, Tax Rate, portal sin cambio de plan, reintentos que cancelan, webhook live y su `STRIPE_WEBHOOK_SECRET`).
 2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Ambos avisan a `OPS_ALERT_EMAIL`.
-3. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>`.
-4. **Super-administrador con verificación en dos pasos** (paso 3.6) y sus códigos de recuperación en el gestor.
-5. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
-6. **Abrir el alta:** enlazar `/registro` desde la web comercial cuando el paso 6 esté cerrado.
+3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy), crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** del paso 3 contra `api.<dominio>`.
+4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
+5. **Super-administrador con verificación en dos pasos** y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
+6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
+7. **Abrir el alta:** enlazar `/registro` desde la web comercial cuando el paso 6 esté cerrado.
 
 Después: prueba de restauración mensual (`restauracion-prueba.md`), despliegues por etiqueta (`despliegue.md`) y rotación anual de claves (`rotar-claves.md`).

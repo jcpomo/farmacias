@@ -10,7 +10,7 @@ Cifra las incidencias (descripción, notas de resolución, comentarios), el secr
 
 1. Generar la nueva: `docker run --rm --entrypoint php ghcr.io/<org>/gesfar-api:<sha> artisan key:generate --show`. Guardarla en el gestor junto a la anterior (con fechas).
 2. En Dokploy: `APP_PREVIOUS_KEYS=<clave actual>` (si ya había, separadas por comas, la más reciente primero) y `APP_KEY=<nueva>` → Deploy. Laravel cifra con la nueva y descifra con cualquiera de las dos.
-3. Re-cifrar con la nueva lo que está en la base (el usuario `gesfar_app` puede actualizar):
+3. Re-cifrar con la nueva lo que está en la base. **En modo mantenimiento**: el script lee y reescribe cada fila, y una edición de un usuario entre la lectura y la escritura se perdería. `gesfar api php artisan down --retry=60` antes (la API responde 503; `/up` sigue respondiendo) y `gesfar api php artisan up` al terminar; no lo ejecutes con la aplicación en marcha. El usuario `gesfar_app` puede actualizar:
 
    ```bash
    docker exec -i "$(gesfar_container api)" php artisan tinker <<'PHP'
@@ -31,6 +31,8 @@ Cifra las incidencias (descripción, notas de resolución, comentarios), el secr
    echo "Filas re-cifradas: {$total}".PHP_EOL;
    PHP
    ```
+
+   (Fuera del `down`, parar también el worker y el planificador evita trabajos que escriban estas tablas: `docker stop "$(gesfar_container worker)" "$(gesfar_container scheduler)"`; arrancarlos de nuevo con `docker start` o con un Deploy.)
 
    La lista de columnas son todas las que tienen el cast `encrypted` en `api/app/Models`; comprobarla antes con `grep -rn "'encrypted'" api/app/Models` y añadir las nuevas.
 4. Esperar a que la cola se vacíe (los trabajos encolados antes del cambio llevan la clave anterior) y a que pasen 400 días antes de olvidar la anterior: las copias de ese periodo la necesitan para leer los campos cifrados. Pasado ese plazo, quitarla de `APP_PREVIOUS_KEYS` → Deploy.
@@ -57,15 +59,36 @@ Las credenciales SMTP de SES se generan desde la consola de SES (no son la clave
 
 ## Contraseñas de MariaDB
 
-1. Cambiar en Dokploy la variable (`DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD` o `DB_ROOT_PASSWORD`) → Deploy: el contenedor `mariadb` se recrea con el entorno nuevo (los datos siguen en el volumen; el script de usuarios no se vuelve a ejecutar solo).
-2. Aplicar las contraseñas de los usuarios de Gesfar (el script es idempotente):
+MariaDB solo lee las contraseñas de su entorno la primera vez que crea el volumen, y `10-gesfar-users.sh` no se ejecuta solo al redesplegar. El orden es, por tanto, **primero cambiarla en la base, después en Dokploy, después redesplegar**: si se cambia antes la variable, los contenedores nuevos usan una contraseña que la base aún no tiene.
+
+Hay un corte breve (segundos a unos minutos) entre el `ALTER USER` y el Deploy: durante él la API devuelve errores de base de datos y las copias fallan; hacerlo en horario de poco uso y avisar. No toca los datos.
+
+1. Generar la nueva (`openssl rand -hex 24`) y guardarla en el gestor, sin escribirla en la línea de comandos. Cambiarla en la base con la actual de `root` (la lee del entorno del contenedor y no sale en `ps` del servidor):
 
    ```bash
-   docker exec "$(gesfar_container mariadb)" bash /docker-entrypoint-initdb.d/10-gesfar-users.sh
+   read -rs NEW   # pegar la contraseña nueva
+   docker exec -i "$(gesfar_container mariadb)" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' <<SQL
+   ALTER USER 'gesfar_app'@'%' IDENTIFIED BY '${NEW}';
+   SQL
+   unset NEW
    ```
 
-   Para `root`: `ALTER USER 'root'@'%' IDENTIFIED BY '<nueva>'; ALTER USER 'root'@'localhost' IDENTIFIED BY '<nueva>';` con la contraseña anterior, antes del paso 1.
-3. Volver a desplegar para que `api`, `worker`, `scheduler`, `migrate` y `backup` se conecten con la nueva.
+   Cambiar `gesfar_app` por `gesfar_migrate` o `gesfar_backup` según la variable (`DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`). Las contraseñas son hexadecimales: sin comillas ni barras que escapar.
+2. En Dokploy, cambiar la variable correspondiente al mismo valor → **Deploy**: `api`, `worker`, `scheduler`, `migrate` y `backup` se recrean con la nueva y se conectan. El `Deploy` también recrea `mariadb` con el entorno actualizado, sin perder datos (el volumen se conserva).
+3. Comprobar: `curl -fsS https://api.<dominio>/up`, `gesfar backup backup-binlogs.sh`.
+
+**`root`** (`DB_ROOT_PASSWORD`): mismo orden, con las dos cuentas:
+
+```bash
+read -rs NEW
+docker exec -i "$(gesfar_container mariadb)" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot' <<SQL
+ALTER USER 'root'@'localhost' IDENTIFIED BY '${NEW}';
+ALTER USER 'root'@'%' IDENTIFIED BY '${NEW}';
+SQL
+unset NEW
+```
+
+y después `DB_ROOT_PASSWORD` en Dokploy → Deploy. (Si `root@%` no existe en tu instalación, MariaDB lo dirá: omite esa línea.)
 
 ## Otros secretos
 
