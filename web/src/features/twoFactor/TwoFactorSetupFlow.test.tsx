@@ -188,4 +188,18 @@ describe('TwoFactorSetupFlow', () => {
     render(<TwoFactorSetupFlow onDone={vi.fn()} />)
     expect(screen.queryByRole('button', { name: es.common.cancel })).not.toBeInTheDocument()
   })
+
+  it('al generar el QR lleva el foco a las instrucciones (no al campo del código) y, al confirmar, al título de los códigos', async () => {
+    render(<TwoFactorSetupFlow onDone={vi.fn()} />)
+    const field = await reachCode()
+
+    expect(screen.getByText(t.scanStep)).toHaveFocus()
+    expect(field).not.toHaveFocus()
+
+    confirm.mockResolvedValue({ recovery_codes: CODES, token: null })
+    await userEvent.type(field, '123456')
+    await userEvent.click(screen.getByRole('button', { name: t.confirm }))
+
+    expect(await screen.findByRole('heading', { name: t.codesTitle })).toHaveFocus()
+  })
 })

@@ -81,7 +81,8 @@ export const authOptions: NextAuthOptions = {
   session: { strategy: 'jwt', maxAge: 60 * 60 * 8 },
   useSecureCookies: SECURE_COOKIES,
   cookies: authCookies(SECURE_COOKIES),
-  pages: { signIn: '/login' },
+  // Con `error` propio, next-auth no sirve /api/auth/error (página sin la CSP de la app).
+  pages: { signIn: '/login', error: '/login' },
   providers: [
     CredentialsProvider({
       id: 'credentials',

@@ -20,6 +20,12 @@ import { RecoveryCodes } from './RecoveryCodes'
 
 const t = es.twoFactor
 
+/**
+ * Lleva el foco al elemento al montarse (referencia estable: React solo la llama al montar y desmontar). Al pasar de
+ * paso, el botón pulsado desaparece y el foco se perdería; así el lector de pantalla lee primero las instrucciones.
+ */
+const focusOnMount = (node: HTMLElement | null) => node?.focus()
+
 type Props = {
   /** Tras ver los códigos de recuperación («He guardado los códigos»). */
   onDone: () => void
@@ -106,7 +112,7 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
     return (
       <Stack spacing={2}>
         <Alert severity={sessionLost ? 'error' : 'success'}>{sessionLost ? t.sessionLost : t.enabledDone}</Alert>
-        <Typography variant="h3" component="h2">
+        <Typography variant="h3" component="h2" tabIndex={-1} ref={focusOnMount} sx={{ outline: 'none' }}>
           {t.codesTitle}
         </Typography>
         <RecoveryCodes codes={codes} />
@@ -133,7 +139,9 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
 
   return (
     <Stack component="form" spacing={2} onSubmit={onConfirm} noValidate>
-      <Typography>{t.scanStep}</Typography>
+      <Typography tabIndex={-1} ref={focusOnMount} sx={{ outline: 'none' }}>
+        {t.scanStep}
+      </Typography>
       <Box component="img" src={setup.qr} alt={t.qrAlt} sx={{ width: 200, height: 200, alignSelf: 'center' }} />
       <Typography variant="body2" color="text.secondary">
         {t.manualKey}
@@ -150,7 +158,6 @@ export function TwoFactorSetupFlow({ onDone, onCancel }: Props) {
       <TextField
         label={t.codeLabel}
         autoComplete="one-time-code"
-        autoFocus
         slotProps={{ htmlInput: { inputMode: 'numeric' } }}
         {...codeField}
         inputRef={ref}

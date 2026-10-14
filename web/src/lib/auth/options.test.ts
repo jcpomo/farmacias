@@ -223,3 +223,9 @@ describe('authOptions.cookies', () => {
     expect(authOptions.useSecureCookies).toBe(authOptions.cookies?.sessionToken?.options.secure)
   })
 })
+
+describe('authOptions.pages', () => {
+  it('lleva los errores de next-auth al login (con CSP) y no a /api/auth/error', () => {
+    expect(authOptions.pages).toEqual({ signIn: '/login', error: '/login' })
+  })
+})
