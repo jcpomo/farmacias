@@ -7,6 +7,7 @@ use App\Models\IncidentComment;
 use App\Models\PlatformEvent;
 use App\Models\User;
 use App\Services\Export\TenantExporter;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToWriteFile;
 use Symfony\Component\Process\ExecutableFinder;
 
 beforeEach(fn () => Storage::fake('exports'));
@@ -258,6 +260,40 @@ it('dos exportaciones del mismo cliente en el mismo segundo no se pisan y quedan
     expect(Storage::disk('exports')->files('exports'))->toHaveCount(2)
         ->and(PlatformEvent::query()->where('type', 'tenant_exported')->count())->toBe(2)
         ->and(PlatformEvent::query()->where('type', 'tenant_exported')->first()->payload['tenant_id'])->toBe($tenant->id);
+});
+
+it('si el disco de copias no guarda el archivo (false o excepción), falla sin auditar', function (Closure $behaviour) {
+    fakeAgeEncryption();
+    $tenant = fullTenant();
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('writeStream')->andReturnUsing($behaviour);
+    Storage::set('exports', $disk);
+
+    $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id])
+        ->expectsOutputToContain('No se ha podido guardar la exportación')
+        ->assertFailed();
+
+    expect(auditEntries($tenant, 'tenant.exported'))->toBe([])
+        ->and(PlatformEvent::query()->where('type', 'tenant_exported')->count())->toBe(0);
+})->with([
+    'devuelve false' => [fn () => false],
+    'UnableToWriteFile' => [fn () => throw UnableToWriteFile::atLocation('exports/x')],
+]);
+
+it('con --output, si la copia falla no deja un archivo parcial', function () {
+    fakeAgeEncryption();
+    $tenant = fullTenant();
+    $dir = sys_get_temp_dir().'/gesfar-export-test-'.Str::random(8);
+    File::ensureDirectoryExists($dir);
+    chmod($dir, 0500);
+
+    try {
+        $this->artisan('gesfar:export-tenant', ['tenant' => $tenant->id, '--output' => $dir])->assertFailed();
+        expect(glob("{$dir}/*"))->toBe([]);
+    } finally {
+        chmod($dir, 0700);
+        File::deleteDirectory($dir);
+    }
 });
 
 it('con age real, el archivo se descifra con la clave privada y contiene el manifiesto', function () {

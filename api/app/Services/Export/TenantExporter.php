@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToWriteFile;
 use ZipArchive;
 
 /**
@@ -61,11 +62,13 @@ final class TenantExporter
     {
         $recipient = $this->recipient($recipient);
         $workDir = rtrim(sys_get_temp_dir(), '/').'/gesfar-export-'.Str::uuid()->toString();
-        // Datos de clientes en claro en un directorio compartido: solo el usuario del proceso (0700 / 0600).
-        $previousUmask = umask(0077);
 
         try {
+            // Datos de clientes en claro en un directorio compartido: solo el usuario del proceso (0700 / 0600),
+            // explícito en cada carpeta y archivo (sin tocar el umask del proceso).
             File::ensureDirectoryExists($workDir.'/tables', 0700);
+            chmod($workDir, 0700);
+            chmod($workDir.'/tables', 0700);
             $zipPath = $this->buildZip($tenant, $workDir);
             $name = sprintf('tenant-%d-%s-%s.zip.age', $tenant->id, now()->format('Ymd-His'), Str::lower(Str::random(6)));
             $encrypted = $workDir.'/'.$name;
@@ -78,7 +81,6 @@ final class TenantExporter
 
             return $location;
         } finally {
-            umask($previousUmask);
             File::deleteDirectory($workDir);
         }
     }
@@ -132,6 +134,8 @@ final class TenantExporter
         if ($zip->close() !== true) {
             throw new ExportFailed('No se ha podido cerrar el ZIP de la exportación.');
         }
+
+        chmod($zipPath, 0600);
 
         return $zipPath;
     }
@@ -201,7 +205,7 @@ final class TenantExporter
             $closed = fclose($handle);
         }
 
-        if (! $closed) {
+        if (! $closed || ! chmod($path, 0600)) {
             throw new ExportFailed("No se ha podido escribir {$table}.json.");
         }
 
@@ -287,7 +291,7 @@ final class TenantExporter
             }
 
             $local = "{$workDir}/files/{$file->id}";
-            File::ensureDirectoryExists(dirname($local));
+            File::ensureDirectoryExists(dirname($local), 0700);
             $in = $disk->readStream($path);
             $out = fopen($local, 'wb');
 
@@ -298,7 +302,7 @@ final class TenantExporter
             $copied = stream_copy_to_stream($in, $out);
             fclose($in);
 
-            if ($copied === false || ! fclose($out)) {
+            if ($copied === false || ! fclose($out) || ! chmod($local, 0600)) {
                 throw new ExportFailed("No se ha podido copiar el archivo {$path}.");
             }
             if (! $zip->addFile($local, 'files/'.$path)) {
@@ -326,7 +330,9 @@ final class TenantExporter
             File::ensureDirectoryExists($outputDirectory);
             $target = rtrim($outputDirectory, '/').'/'.$name;
 
-            if (! File::copy($encrypted, $target)) {
+            if (! @copy($encrypted, $target)) {
+                File::delete($target);
+
                 throw new ExportFailed("No se ha podido copiar la exportación a {$target}.");
             }
 
@@ -341,7 +347,11 @@ final class TenantExporter
         }
 
         try {
-            Storage::disk($disk)->writeStream(self::ARCHIVE_PREFIX.$name, $stream);
+            if (Storage::disk($disk)->writeStream(self::ARCHIVE_PREFIX.$name, $stream) === false) {
+                throw new ExportFailed("No se ha podido guardar la exportación en el disco {$disk}.");
+            }
+        } catch (UnableToWriteFile $e) {
+            throw new ExportFailed("No se ha podido guardar la exportación en el disco {$disk}: ".$e->getMessage(), previous: $e);
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
