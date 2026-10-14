@@ -18,3 +18,10 @@ storage/app/private/*
 storage/app/public/*
 storage/pail
 bootstrap/cache/*.php
+database/*.sqlite
+auth.json
+*age-identity*
+*.age
+public/hot
+*.log
+.superpowers
