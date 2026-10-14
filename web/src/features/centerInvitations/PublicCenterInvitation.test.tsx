@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
@@ -216,19 +216,39 @@ describe('PublicCenterInvitation', () => {
     post
       .mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'x', { captcha_token: [expired] }))
       .mockResolvedValueOnce({ data: { data: { nombre_centro: 'Residencia Los Olivos' } } })
+    fakeTurnstile.holdFrom = 2
     renderPage()
     await fillUntilLastStep()
     await userEvent.click(screen.getByLabelText('Consentimiento'))
 
     await userEvent.click(screen.getByRole('button', { name: t.submit }))
 
-    expect(await screen.findByText(expired)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(expired)
     expect(fakeTurnstile.mounts).toBe(2)
     expect(screen.getByRole('heading', { name: c.stepTitles[6] })).toBeInTheDocument()
+
+    // Un token nuevo borra el aviso del anterior.
+    act(() => fakeTurnstile.solve())
+    expect(screen.queryByText(expired)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: t.submit }))
     expect(post).toHaveBeenLastCalledWith(URL, expect.objectContaining({ captcha_token: 'captcha-ok-2' }))
     expect(await screen.findByText(t.doneBody('Residencia Los Olivos'))).toBeInTheDocument()
+  })
+
+  it('el aviso de la comprobación de seguridad desaparece al cambiar de paso', async () => {
+    const expired = 'La comprobación de seguridad ha caducado o no es válida. Vuelve a intentarlo.'
+    post.mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'x', { captcha_token: [expired] }))
+    fakeTurnstile.holdFrom = 2
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(expired)
+
+    await userEvent.click(screen.getByRole('button', { name: c.back }))
+
+    expect(screen.queryByText(expired)).not.toBeInTheDocument()
   })
 
   it('Cloudflare sin respuesta (503) avisa con el mensaje de la API y pide otro token', async () => {

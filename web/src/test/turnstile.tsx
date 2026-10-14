@@ -12,12 +12,19 @@ let callbacks: Callbacks = {}
  */
 export const fakeTurnstile = {
   autoSolve: true,
+  /** Desde este n.º de widget (1 = el primero) no se resuelve solo: `solve()` lo hace a mano. */
+  holdFrom: null as number | null,
   mounts: 0,
+  solve() {
+    const n = fakeTurnstile.mounts
+    callbacks.onSuccess?.(n === 1 ? 'captcha-ok' : `captcha-ok-${n}`)
+  },
   expire() {
     callbacks.onExpire?.('')
   },
   clear() {
     fakeTurnstile.autoSolve = true
+    fakeTurnstile.holdFrom = null
     fakeTurnstile.mounts = 0
     callbacks = {}
   },
@@ -31,7 +38,8 @@ export function Turnstile({ onSuccess, onExpire, onError }: TurnstileProps) {
   useEffect(() => {
     fakeTurnstile.mounts += 1
     const n = fakeTurnstile.mounts
-    if (fakeTurnstile.autoSolve) onSuccess?.(n === 1 ? 'captcha-ok' : `captcha-ok-${n}`)
+    if (fakeTurnstile.autoSolve && (fakeTurnstile.holdFrom === null || n < fakeTurnstile.holdFrom))
+      onSuccess?.(n === 1 ? 'captcha-ok' : `captcha-ok-${n}`)
     // Solo al montarse, como el widget real.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

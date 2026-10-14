@@ -40,10 +40,12 @@ export function SignupWizard() {
   const [formError, setFormError] = useState<string | null>(null)
   // Cambiarla monta un widget de Turnstile nuevo: el token es de un solo uso.
   const [captchaKey, setCaptchaKey] = useState(0)
-  const { control, register, handleSubmit, trigger, setError, setValue, formState } = useForm<SignupInput>({
-    resolver: zodResolver(signupSchema),
-    defaultValues: emptySignup,
-  })
+  const { control, register, handleSubmit, trigger, setError, setValue, clearErrors, formState } = useForm<SignupInput>(
+    {
+      resolver: zodResolver(signupSchema),
+      defaultValues: emptySignup,
+    }
+  )
   const err = (path: string) =>
     path
       .split('.')
@@ -169,8 +171,11 @@ export function SignupWizard() {
         {step === 2 && (
           <CaptchaField
             key={captchaKey}
-            // Sin validar al llegar el token: el error de la API («ha caducado…») sigue a la vista hasta reintentar.
-            onToken={token => setValue('captcha_token', token ?? '')}
+            // Sin validar al llegar el token. Un token nuevo (widget nuevo tras un error) borra el aviso anterior.
+            onToken={token => {
+              setValue('captcha_token', token ?? '')
+              if (token) clearErrors('captcha_token')
+            }}
             error={err('captcha_token')?.message}
           />
         )}

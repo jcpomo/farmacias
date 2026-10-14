@@ -33,7 +33,7 @@ export function CaptchaField({ onToken, error }: Props) {
         onError={() => onToken(null)}
       />
       {error && (
-        <FormHelperText id={errorId} error>
+        <FormHelperText id={errorId} role="alert" error>
           {error}
         </FormHelperText>
       )}

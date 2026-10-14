@@ -53,6 +53,7 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
   const goTo = (next: CenterStep) => {
     // Al salir del último paso el widget se desmonta y su token deja de servir.
     if (next !== LAST) setCaptchaToken(null)
+    setCaptchaError(null)
     setStep(next)
     focusStep()
   }
@@ -162,7 +163,14 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
             <Typography variant="body2" color="text.secondary">
               {t.consentText(invitation.tenant_name)}
             </Typography>
-            <CaptchaField key={captchaKey} onToken={setCaptchaToken} error={captchaError ?? undefined} />
+            <CaptchaField
+              key={captchaKey}
+              onToken={token => {
+                setCaptchaToken(token)
+                if (token) setCaptchaError(null)
+              }}
+              error={captchaError ?? undefined}
+            />
           </>
         )}
 

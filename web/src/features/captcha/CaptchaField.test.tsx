@@ -23,5 +23,6 @@ describe('CaptchaField', () => {
     render(<CaptchaField onToken={vi.fn()} error={es.captcha.required} />)
 
     expect(screen.getByRole('group', { name: es.captcha.label })).toHaveAccessibleDescription(es.captcha.required)
+    expect(screen.getByRole('alert')).toHaveTextContent(es.captcha.required)
   })
 })
