@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
+use App\Http\Middleware\EnsureTwoFactor;
 use App\Http\Middleware\ResolveTenant;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Routing\Middleware\SubstituteBindings;
@@ -16,6 +17,7 @@ const PUBLIC_API_ROUTES = [
     'up',
     'api/health',
     'api/auth/login',
+    'api/auth/two-factor',
     'api/auth/forgot-password',
     'api/auth/reset-password',
     'api/public/demo-requests',
@@ -233,4 +235,30 @@ it('las rutas de la propia cuenta exigen sesión, cuenta activa y su limitador',
     }
 
     expect(array_keys($found))->toEqualCanonicalizing(ACCOUNT_ROUTES);
+});
+it('toda ruta autenticada pasa por EnsureTwoFactor antes del route binding, salvo la sesión y la propia verificación', function () {
+    $exempt = ['api/auth/me', 'api/auth/logout', ...ACCOUNT_ROUTES];
+    $checked = 0;
+
+    foreach (apiRoutes() as $route) {
+        if (! in_array('auth:sanctum', $route->gatherMiddleware(), true)) {
+            continue;
+        }
+
+        $sorted = array_map(fn (string $m) => explode(':', $m, 2)[0], app('router')->gatherRouteMiddleware($route));
+        $position = array_search(EnsureTwoFactor::class, $sorted, true);
+
+        if (in_array($route->uri(), $exempt, true)) {
+            expect($position)->toBeFalse("La ruta {$route->uri()} no debería pasar por EnsureTwoFactor");
+
+            continue;
+        }
+
+        expect($position)->not->toBeFalse("La ruta {$route->uri()} no pasa por EnsureTwoFactor")
+            ->and($position)->toBeGreaterThan(array_search(Authenticate::class, $sorted, true))
+            ->and($position)->toBeLessThan(array_search(SubstituteBindings::class, $sorted, true));
+        $checked++;
+    }
+
+    expect($checked)->toBeGreaterThan(80);
 });

@@ -91,6 +91,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(10)->by('two-factor-manage|'.($user instanceof User ? 'user:'.$user->id : 'ip:'.$request->ip()));
         });
+        // Segundo paso del login (hito 7, §4.1): 5 por minuto por reto y por IP.
+        RateLimiter::for('two-factor', fn (Request $request) => [
+            Limit::perMinute(5)->by('two-factor-challenge|'.hash('sha256', self::stringInput($request, 'challenge'))),
+            Limit::perMinute(5)->by('two-factor-ip|'.$request->ip()),
+        ]);
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
@@ -127,6 +132,13 @@ class AppServiceProvider extends ServiceProvider
         $user = $request->user();
 
         return $user instanceof User && $user->tenant_id !== null ? 'tenant:'.$user->tenant_id : 'ip:'.$request->ip();
+    }
+
+    private static function stringInput(Request $request, string $key): string
+    {
+        $value = $request->input($key);
+
+        return is_string($value) ? $value : '';
     }
 
     private static function loginKey(mixed $email): string

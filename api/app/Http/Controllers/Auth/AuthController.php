@@ -10,7 +10,9 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Services\Audit\Audit;
 use App\Services\Auth\AccountAccess;
+use App\Services\Auth\SessionIssuer;
 use App\Services\Auth\SessionPayload;
+use App\Services\Auth\TwoFactorChallenges;
 use App\Support\Api\ErrorCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +26,8 @@ class AuthController extends Controller
     public function __construct(
         private readonly AccountAccess $access,
         private readonly SessionPayload $payload,
+        private readonly SessionIssuer $sessions,
+        private readonly TwoFactorChallenges $challenges,
     ) {}
 
     public function login(LoginRequest $request): JsonResponse
@@ -47,11 +51,14 @@ class AuthController extends Controller
             throw $e;
         }
 
-        $token = $user->createToken($this->deviceName($request))->plainTextToken;
-        $user->forceFill(['last_login_at' => now()])->save();
-        Audit::recordForUserTenant('auth.login', $user, $user);
+        $device = $this->deviceName($request);
 
-        return response()->json(['data' => ['token' => $token] + $this->payload->for($user)]);
+        // Con la verificación activada, la contraseña no basta (hito 7, §4.1): reto de un solo uso y POST /auth/two-factor.
+        if ($user->hasTwoFactorEnabled()) {
+            return response()->json(['data' => ['two_factor' => true, 'challenge' => $this->challenges->create($user, $device)]]);
+        }
+
+        return response()->json(['data' => $this->sessions->issue($user, $device)]);
     }
 
     /**

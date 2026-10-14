@@ -6,6 +6,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
@@ -61,6 +62,7 @@ Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]))
 
 Route::prefix('auth')->group(function (): void {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    Route::post('/two-factor', [TwoFactorChallengeController::class, 'store'])->middleware('throttle:two-factor');
     Route::post('/forgot-password', [PasswordController::class, 'forgot'])->middleware('throttle:password');
     Route::post('/reset-password', [PasswordController::class, 'reset'])->middleware('throttle:password');
 
