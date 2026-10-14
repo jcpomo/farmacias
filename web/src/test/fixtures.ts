@@ -1,5 +1,6 @@
 import type {
   AppNotification,
+  AuditLog,
   Center,
   CenterInvitationWithUrl,
   CenterListItem,
@@ -678,6 +679,21 @@ export function makeDashboard(overrides: Partial<Dashboard> = {}): Dashboard {
       ],
     },
     counts: { centers: 4, pharmacies: 2, users: 6 },
+    ...overrides,
+  }
+}
+
+/** Registro de auditoría: un albarán que pasa de pendiente a en ruta, hecho por Ana Ruiz. */
+export function makeAuditLog(overrides: Partial<AuditLog> = {}): AuditLog {
+  return {
+    id: 30,
+    event: 'shipment.departed',
+    event_label: 'Albarán en ruta',
+    actor: { id: 7, name: 'Ana Ruiz' },
+    subject: { type: 'shipment', id: 12, label: 'ALB-2026-0007' },
+    changes: [{ field: 'status', label: 'Estado', old: 'Pendiente', new: 'En ruta' }],
+    ip: '203.0.113.5',
+    created_at: '2026-10-13T08:15:00+00:00',
     ...overrides,
   }
 }

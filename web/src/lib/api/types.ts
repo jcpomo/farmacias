@@ -750,3 +750,35 @@ export type Dashboard = {
   incidents: DashboardIncidents | null
   counts: DashboardCounts
 }
+
+/** Tipos de ficha de la auditoría (spec 6C §3.1). `auth`: accesos (logins). */
+export type AuditSubjectType = 'pharmacy' | 'user' | 'role' | 'center' | 'shipment' | 'incident' | 'auth'
+
+export type AuditValue = string | number | boolean | null
+
+/**
+ * Cambio de un registro (spec 6C §3.4): valor anterior y nuevo; un campo sensible que cambió (`redacted`, sin valor); o
+ * una lista con lo añadido y lo quitado (nombres).
+ */
+export type AuditChange =
+  | { field: string; label: string; old: AuditValue; new: AuditValue }
+  | { field: string; label: string; redacted: true }
+  | { field: string; label: string; added: string[]; removed: string[] }
+
+/**
+ * Elemento de `GET /audit-logs` (plan 6C-1). `actor` siempre llega: sin usuario, `id: null` y `name` «Invitación
+ * pública» o «Desconocido». Los eventos `auth.*` llevan `subject.type = 'auth'` con el id y el nombre del usuario.
+ */
+export type AuditLog = {
+  id: number
+  event: string
+  event_label: string
+  actor: { id: number | null; name: string }
+  subject: { type: AuditSubjectType; id: number | null; label: string }
+  changes: AuditChange[]
+  ip: string | null
+  created_at: string
+}
+
+/** Elemento de `GET /audit-logs/actors`: autores del cliente, también los borrados. */
+export type AuditActor = { id: number; name: string; deleted: boolean }
