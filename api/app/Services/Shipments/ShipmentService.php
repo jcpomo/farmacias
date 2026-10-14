@@ -10,9 +10,12 @@ use App\Models\Center;
 use App\Models\File;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
+use App\Models\ShipmentItem;
 use App\Models\ShipmentStatusHistory;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Support\Api\ErrorCode;
+use App\Support\Audit\AuditDiff;
 use App\Support\Shipments\ShipmentCodes;
 use App\Support\Shipments\ShipmentStateMachine;
 use App\Support\Tenancy\TenantLock;
@@ -36,6 +39,16 @@ final class ShipmentService
     public const PHARMACY_GONE = 'La farmacia seleccionada no existe.';
 
     public const CENTER_GONE = 'El centro seleccionado no existe.';
+
+    /** Campos del albarán que se auditan con su valor (hito 6C, §3.2); farmacia y centro, por su nombre. */
+    public const AUDITED_FIELDS = [
+        'type', 'pharmacy', 'center', 'scheduled_at', 'num_packages', 'num_containers', 'container_serials',
+        'has_food_box', 'has_diapers', 'other_products', 'documentation_included',
+        'has_room_cooler', 'room_cooler_serial', 'has_cold_chain_cooler', 'cold_chain_cooler_serial',
+    ];
+
+    /** Texto libre y líneas: se marcan cambiados sin valor. El conductor va en shipment.driver_changed. */
+    public const REDACTED_FIELDS = ['notes', 'items'];
 
     public function __construct(
         private readonly TenantLock $lock,
@@ -68,6 +81,7 @@ final class ShipmentService
             ])->save();
             $this->syncItems($shipment, $items);
             ShipmentStatusHistory::record($shipment, null, Shipment::STATUS_DRAFT, $actor, null);
+            Audit::record('shipment.created', $shipment, [], $actor);
 
             return $publish ? $this->workflow->publish($shipment, $actor) : $shipment->refresh();
         });
@@ -95,8 +109,11 @@ final class ShipmentService
             $this->assertDriver($attributes, $locked, $actor);
             // Solo un pendiente avisa al cambiar de conductor; un borrador avisa al publicarse.
             $reassigned = $locked->status === Shipment::STATUS_PENDING && $locked->driver_id !== $attributes['driver_id'];
+            $before = $this->auditValues($locked);
+            $beforeDriver = $locked->driver_id;
             $locked->fill($attributes)->forceFill(['updated_by' => $actor->id])->save();
             $this->syncItems($locked, $items);
+            $this->recordUpdate($locked, $before, $beforeDriver, $actor);
 
             if ($publish && $locked->status === Shipment::STATUS_DRAFT) {
                 return $this->workflow->publish($locked, $actor);
@@ -125,6 +142,7 @@ final class ShipmentService
             }
 
             $locked->delete();
+            Audit::record('shipment.trashed', $locked);
         });
     }
 
@@ -147,6 +165,7 @@ final class ShipmentService
             }
 
             $locked->restore();
+            Audit::record('shipment.restored', $locked);
 
             return $locked;
         });
@@ -170,6 +189,7 @@ final class ShipmentService
             // Primero el albarán (con él, shipment_signatures, que apunta a files) y después las filas de files.
             $locked->forceDelete();
             File::query()->whereKey($files->modelKeys())->delete();
+            Audit::record('shipment.force_deleted', $locked);
 
             return $files->toBase();
         });
@@ -177,6 +197,60 @@ final class ShipmentService
         foreach ($files as $file) {
             Storage::disk($file->disk)->delete($file->path);
         }
+    }
+
+    /**
+     * shipment.updated con lo que cambió y shipment.driver_changed si cambió el conductor; nada si no cambió nada.
+     *
+     * @param  array<string, mixed>  $before  auditValues() antes de guardar
+     */
+    private function recordUpdate(Shipment $shipment, array $before, ?int $beforeDriver, User $actor): void
+    {
+        $changes = AuditDiff::between($before, $this->auditValues($shipment), self::AUDITED_FIELDS, self::REDACTED_FIELDS);
+
+        if ($changes !== []) {
+            Audit::record('shipment.updated', $shipment, $changes, $actor);
+        }
+
+        if ($beforeDriver !== $shipment->driver_id) {
+            Audit::record('shipment.driver_changed', $shipment, [
+                'driver' => ['old' => $this->driverName($beforeDriver), 'new' => $this->driverName($shipment->driver_id)],
+            ], $actor);
+        }
+    }
+
+    /**
+     * Valores auditables: tipo con su etiqueta, farmacia y centro por su nombre y las líneas (solo para saber si cambian;
+     * se guardan sin valor). Las líneas se comparan sin id: syncItems crea filas nuevas para las que llegan sin id.
+     *
+     * @return array<string, mixed>
+     */
+    private function auditValues(Shipment $shipment): array
+    {
+        return [
+            'type' => Shipment::TYPE_LABELS[$shipment->type] ?? $shipment->type,
+            'pharmacy' => Pharmacy::withTrashed()->whereKey($shipment->pharmacy_id)->value('name'),
+            'center' => $shipment->center_id === null ? null : Center::withTrashed()->whereKey($shipment->center_id)->value('nombre_centro'),
+            ...$shipment->only([
+                'scheduled_at', 'num_packages', 'num_containers', 'container_serials', 'has_food_box', 'has_diapers',
+                'other_products', 'documentation_included', 'has_room_cooler', 'room_cooler_serial',
+                'has_cold_chain_cooler', 'cold_chain_cooler_serial', 'notes',
+            ]),
+            'items' => $shipment->items()->orderBy('position')->get()
+                ->map(fn (ShipmentItem $item): array => $item->only(['name', 'national_code', 'quantity', 'batch', 'expiry_date', 'requires_cold_chain', 'notes']))
+                ->all(),
+        ];
+    }
+
+    private function driverName(?int $driverId): ?string
+    {
+        if ($driverId === null) {
+            return null;
+        }
+
+        $driver = User::withTrashed()->inCurrentTenant()->whereKey($driverId)->first();
+
+        return $driver instanceof User ? Audit::personName($driver) : null;
     }
 
     private function destinationAlive(Shipment $shipment): bool

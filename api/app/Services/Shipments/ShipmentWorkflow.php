@@ -9,6 +9,7 @@ use App\Models\Shipment;
 use App\Models\ShipmentItem;
 use App\Models\ShipmentStatusHistory;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Support\Shipments\OccurredAt;
 use App\Support\Shipments\ShipmentStateMachine;
 use App\Support\Tenancy\TenantLock;
@@ -23,6 +24,16 @@ use Throwable;
  */
 final class ShipmentWorkflow
 {
+    /** Evento de auditoría de cada acción (hito 6C, §3.3). */
+    public const EVENTS = [
+        'publish' => 'shipment.published',
+        'depart' => 'shipment.departed',
+        'deliver' => 'shipment.delivered',
+        'fail' => 'shipment.failed',
+        'return' => 'shipment.returned',
+        'cancel' => 'shipment.cancelled',
+    ];
+
     public function __construct(
         private readonly TenantLock $lock,
         private readonly DriverEligibility $drivers,
@@ -157,6 +168,10 @@ final class ShipmentWorkflow
 
             $locked->save();
             ShipmentStatusHistory::record($locked, $from, $to, $actor, $reason);
+            // El motivo no se audita (queda en el historial del albarán).
+            Audit::record(self::EVENTS[$action], $locked, [
+                'status' => ['old' => Shipment::STATUS_LABELS[$from], 'new' => Shipment::STATUS_LABELS[$to]],
+            ], $actor);
 
             if ($notice !== null) {
                 $this->notifier->notify($locked, $notice, $actor);
