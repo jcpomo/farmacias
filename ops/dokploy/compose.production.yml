@@ -1,7 +1,7 @@
 # Gesfar, producción (spec del hito 7, §3.1). Se despliega en Dokploy como «Docker Compose» desde el repositorio
 # (Compose Path: ./ops/dokploy/compose.production.yml). Las variables las pone Dokploy en el .env de este directorio;
 # plantilla en production.env.example. Runbooks: docs/superpowers/runbooks/despliegue.md e instalacion-produccion.md.
-name: gesfar-production
+# Sin `name:`: Dokploy siempre ejecuta con `-p <nombre de la aplicación>`; los comandos manuales deben pasar el mismo `-p`.
 
 x-api-image: &api-image ghcr.io/${GHCR_OWNER:?}/gesfar-api:${API_IMAGE_TAG:?}
 
@@ -128,6 +128,7 @@ services:
   scheduler:
     <<: *api-service
     command: ["php", "artisan", "schedule:work"]
+    stop_grace_period: 60s
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 256m }

@@ -2,7 +2,7 @@
 # emails a Mailtrap, bucket propio y datos ficticios (StagingDemoSeeder). Sin copias: el servicio backup solo arranca
 # con COMPOSE_PROFILES=copias para el ensayo de restauración de 7C (contra un bucket de copias de staging).
 # Compose Path en Dokploy: ./ops/dokploy/compose.staging.yml; plantilla de variables en staging.env.example.
-name: gesfar-staging
+# Sin `name:`: Dokploy siempre ejecuta con `-p <nombre de la aplicación>`; los comandos manuales deben pasar el mismo `-p`.
 
 x-api-image: &api-image ghcr.io/${GHCR_OWNER:?}/gesfar-api:${API_IMAGE_TAG:?}
 
@@ -130,9 +130,10 @@ services:
   scheduler:
     <<: *api-service
     command: ["php", "artisan", "schedule:work"]
+    stop_grace_period: 60s
     deploy:
       resources:
-        limits: { cpus: "0.25", memory: 128m }
+        limits: { cpus: "0.125", memory: 128m }
 
   mariadb:
     image: mariadb:11.4
