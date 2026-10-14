@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notifications\Channels\TenantDatabaseChannel;
 use App\Services\Billing\StripeBillingGateway;
 use App\Services\Geocoding\NominatimGeocoder;
+use App\Services\Purge\AuditPurger;
 use App\Services\Purge\CentersPurger;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\FilesPurger;
@@ -47,7 +48,8 @@ class AppServiceProvider extends ServiceProvider
         // Los purgadores de módulos van en ESTE mismo array, ANTES de CoreTenantPurger (tag() añade al final).
         // ShipmentsPurger, el primero: la firma de un albarán apunta a files y los albaranes, a centros y farmacias.
         // IncidentsPurger, antes de CentersPurger: las incidencias apuntan a centros y a usuarios.
-        $this->app->tag([ShipmentsPurger::class, IncidentsPurger::class, FilesPurger::class, CentersPurger::class, NotificationsPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
+        // AuditPurger, justo antes de CoreTenantPurger: audit_logs apunta a tenants y a users.
+        $this->app->tag([ShipmentsPurger::class, IncidentsPurger::class, FilesPurger::class, CentersPurger::class, NotificationsPurger::class, AuditPurger::class, CoreTenantPurger::class], 'gesfar.purgers');
         $this->app->when(TenantPurger::class)
             ->needs('$purgers')
             ->giveTagged('gesfar.purgers');

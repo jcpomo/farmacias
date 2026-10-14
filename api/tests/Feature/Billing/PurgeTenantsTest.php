@@ -16,7 +16,9 @@ use App\Models\Tenant;
 use App\Models\TenantConsent;
 use App\Models\TenantSequence;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Services\Files\FileStorage;
+use App\Services\Purge\AuditPurger;
 use App\Services\Purge\CentersPurger;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\IncidentsPurger;
@@ -86,6 +88,9 @@ function fullTenant(array $attributes = []): Tenant
         app(FileStorage::class)->store($comment, pdfUpload('foto.pdf'), File::CATEGORY_ATTACHMENT, $owner);
     });
 
+    // Auditoría (hito 6C): un registro del Titular.
+    inTenant($tenant, fn () => Audit::record('pharmacy.created', $pharmacy, [], $owner));
+
     return $tenant;
 }
 
@@ -126,6 +131,7 @@ it('borra todos los datos del cliente vencido y deja intactos los demás', funct
         ->and($survivor('incidents'))->toBe(1)
         ->and($survivor('incident_comments'))->toBe(1)
         ->and($survivor('incident_mentions'))->toBe(1)
+        ->and($survivor('audit_logs'))->toBe(1)
         ->and($survivor('tenant_sequences'))->toBe(2)
         ->and($survivor('centers'))->toBe(2)
         ->and(DB::table('center_pharmacy')->count())->toBe(2)
@@ -259,4 +265,12 @@ it('IncidentsPurger va antes de CentersPurger y de CoreTenantPurger', function (
         ->and($position(CoreTenantPurger::class))->not->toBeFalse()
         ->and($position(IncidentsPurger::class))->toBeLessThan($position(CentersPurger::class))
         ->and($position(IncidentsPurger::class))->toBeLessThan($position(CoreTenantPurger::class));
+});
+
+it('AuditPurger va justo antes de CoreTenantPurger', function () {
+    $order = array_map(fn (object $purger): string => $purger::class, iterator_to_array(app()->tagged('gesfar.purgers'), false));
+    $position = fn (string $class): int|false => array_search($class, $order, true);
+
+    expect($position(AuditPurger::class))->toBeInt()
+        ->and($position(AuditPurger::class))->toBe($position(CoreTenantPurger::class) - 1);
 });
