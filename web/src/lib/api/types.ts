@@ -754,7 +754,8 @@ export type Dashboard = {
 /** Tipos de ficha de la auditoría (spec 6C §3.1). `auth`: accesos (logins). */
 export type AuditSubjectType = 'pharmacy' | 'user' | 'role' | 'center' | 'shipment' | 'incident' | 'auth'
 
-export type AuditValue = string | number | boolean | null
+/** Valor de un cambio: texto, número, sí/no, lista de etiquetas (opciones múltiples) o fecha ISO en UTC. */
+export type AuditValue = string | number | boolean | string[] | null
 
 /**
  * Cambio de un registro (spec 6C §3.4): valor anterior y nuevo; un campo sensible que cambió (`redacted`, sin valor); o

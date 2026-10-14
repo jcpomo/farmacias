@@ -169,11 +169,11 @@ describe('DashboardView', () => {
 
     await userEvent.click(screen.getByRole('combobox', { name: startsWith(t.pharmacy) }))
     await userEvent.click(screen.getByRole('option', { name: 'Farmacia Centro' }))
-    expect(replace).toHaveBeenLastCalledWith('/?farmacia=10')
+    expect(replace).toHaveBeenLastCalledWith('/?farmacia=10', { scroll: false })
 
     await userEvent.click(screen.getByRole('combobox', { name: startsWith(t.pharmacy) }))
     await userEvent.click(screen.getByRole('option', { name: t.allPharmacies }))
-    expect(replace).toHaveBeenLastCalledWith('/')
+    expect(replace).toHaveBeenLastCalledWith('/', { scroll: false })
   })
 
   it('con una sola farmacia no hay selector', () => {

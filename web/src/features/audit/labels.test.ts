@@ -1,4 +1,5 @@
 import { es } from '@/i18n/es'
+import { formatDate, formatDateTime } from '@/lib/format'
 
 import { actorOptions, formatChange, SUBJECT_TYPE_OPTIONS, subjectHref } from './labels'
 
@@ -20,6 +21,31 @@ describe('etiquetas de la auditoría', () => {
     expect(formatChange({ field: 'phone', label: 'Nombre', old: null, new: 'Ana' })).toBe('Nombre: (vacío) → Ana')
     expect(formatChange({ field: 'x', label: 'Robot', old: true, new: false })).toBe('Robot: Sí → No')
     expect(formatChange({ field: 'beds', label: 'Plazas', old: 40, new: '' })).toBe('Plazas: 40 → (vacío)')
+  })
+
+  it('las listas se unen con comas y una vacía es «(vacío)»', () => {
+    expect(formatChange({ field: 'services', label: 'Servicios', old: ['SPD', 'Robot'], new: [] })).toBe(
+      'Servicios: SPD, Robot → (vacío)'
+    )
+    expect(formatChange({ field: 'services', label: 'Servicios', old: null, new: ['SPD'] })).toBe(
+      'Servicios: (vacío) → SPD'
+    )
+  })
+
+  it('las fechas con hora y las fechas solas de la API se formatean en Madrid', () => {
+    const old = '2026-10-12T08:30:00+00:00'
+    const next = '2026-10-13T16:05:00.000000Z'
+    expect(formatChange({ field: 'scheduled_at', label: 'Programado', old, new: next })).toBe(
+      `Programado: ${formatDateTime(old)} → ${formatDateTime(next)}`
+    )
+    expect(formatDateTime(old)).toContain('10:30')
+    expect(formatChange({ field: 'incident_date', label: 'Fecha', old: '2026-10-12', new: '2026-10-14' })).toBe(
+      `Fecha: ${formatDate('2026-10-12')} → ${formatDate('2026-10-14')}`
+    )
+    expect(formatDate('2026-10-12')).toBe('12/10/2026')
+    expect(formatChange({ field: 'title', label: 'Título', old: '2026', new: 'Nevera 2026-10-12 rota' })).toBe(
+      'Título: 2026 → Nevera 2026-10-12 rota'
+    )
   })
 
   it('enlace a la ficha solo si el tipo tiene página y hay id', () => {

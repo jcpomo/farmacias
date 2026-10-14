@@ -71,20 +71,24 @@ describe('AuditTable', () => {
     ])
     render(<AuditTable />)
 
-    const button = screen.getByRole('button', { name: t.showDetail })
+    const button = screen.getByRole('button', { name: t.detailAria('Albarán en ruta', 'ALB-2026-0007') })
+    expect(button).toHaveTextContent(t.showDetail)
     expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).not.toHaveAttribute('aria-controls')
     expect(screen.queryByText('Estado: Pendiente → En ruta')).not.toBeInTheDocument()
 
     await userEvent.click(button)
 
-    expect(screen.getByRole('button', { name: t.hideDetail })).toHaveAttribute('aria-expanded', 'true')
+    expect(button).toHaveTextContent(t.hideDetail)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
     const detail = screen.getByRole('list')
+    expect(button).toHaveAttribute('aria-controls', detail.id)
     expect(within(detail).getByText('Estado: Pendiente → En ruta')).toBeInTheDocument()
     expect(within(detail).getByText('Teléfono: cambiado')).toBeInTheDocument()
     expect(within(detail).getByText('Permisos: +Ver albaranes, −Ver centros')).toBeInTheDocument()
     expect(within(detail).getByText('IP: 203.0.113.5')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: t.hideDetail }))
+    await userEvent.click(button)
     expect(screen.queryByText('Estado: Pendiente → En ruta')).not.toBeInTheDocument()
   })
 
@@ -105,14 +109,14 @@ describe('AuditTable', () => {
     expect(screen.queryByRole('link', { name: 'Ana Ruiz' })).not.toBeInTheDocument()
     expect(screen.getByText('Ana Ruiz')).toBeInTheDocument()
     expect(screen.getByText('Desconocido')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: t.showDetail })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Detalle:/ })).not.toBeInTheDocument()
   })
 
   it('un login con IP y sin cambios despliega «Sin cambios registrados» y la IP', async () => {
     rows([makeAuditLog({ subject: { type: 'auth', id: 7, label: 'Ana Ruiz' }, changes: [] })])
     render(<AuditTable />)
 
-    await userEvent.click(screen.getByRole('button', { name: t.showDetail }))
+    await userEvent.click(screen.getByRole('button', { name: t.detailAria('Albarán en ruta', 'Ana Ruiz') }))
 
     expect(screen.getByText(t.noChanges)).toBeInTheDocument()
     expect(screen.getByText('IP: 203.0.113.5')).toBeInTheDocument()

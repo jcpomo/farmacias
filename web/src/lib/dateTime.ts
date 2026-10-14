@@ -32,6 +32,8 @@ export function fromDateTimeLocal(value: string): string | null {
   return date.toISOString()
 }
 
+// Europe/Madrid debe coincidir con GESFAR_DISPLAY_TIMEZONE (`display_timezone`) de la API: si no, «hoy» y «esta
+// semana» del panel no casarían con lo que cuenta el servidor.
 const madridDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Madrid',
   year: 'numeric',

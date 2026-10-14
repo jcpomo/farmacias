@@ -42,7 +42,7 @@ export function DashboardView({
             allLabel={t.allPharmacies}
             value={pharmacyId === null ? '' : String(pharmacyId)}
             options={pharmacies.map(pharmacy => ({ value: String(pharmacy.id), label: pharmacy.name }))}
-            onChange={value => router.replace(hrefWithQuery('/', { farmacia: value }))}
+            onChange={value => router.replace(hrefWithQuery('/', { farmacia: value }), { scroll: false })}
           />
         )}
       </Stack>

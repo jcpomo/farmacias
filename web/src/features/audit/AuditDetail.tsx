@@ -22,8 +22,9 @@ export function AuditDetail({ log, expanded, onToggle }: { log: AuditLog; expand
     <Box py={1}>
       <Button
         size="small"
+        aria-label={t.detailAria(log.event_label, log.subject.label)}
         aria-expanded={expanded}
-        aria-controls={panelId}
+        aria-controls={expanded ? panelId : undefined}
         onClick={event => {
           // El clic no llega a la fila (el DataGrid seleccionaría la celda y movería el foco).
           event.stopPropagation()
