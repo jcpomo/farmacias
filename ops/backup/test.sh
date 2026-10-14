@@ -122,6 +122,13 @@ docker run --rm --network "$NET" "${APP_ENV_ARGS[@]}" -e DB_USERNAME=gesfar_app 
     "$API_IMAGE" php artisan db:seed --class=StagingDemoSeeder --force >/dev/null
 [[ "$(db_root -e 'SELECT COUNT(*) FROM tenants')" == "2" ]] || fail "el seeder debería crear 2 clientes"
 ok "base migrada y sembrada con 2 clientes"
+# Un centro creado por una invitación ya usada y otra invitación pendiente (cliente 2), antes de la primera copia.
+db_root -e "INSERT INTO center_invitations (tenant_id, token_hash, pharmacy_ids, expires_at, used_at, created_at, updated_at) VALUES
+    (2, SHA2('usada', 256), '[]', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY), UTC_TIMESTAMP(), NOW(), NOW()),
+    (2, SHA2('pendiente', 256), '[]', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY), NULL, NOW(), NOW());
+    UPDATE centers SET center_invitation_id = (SELECT id FROM center_invitations WHERE token_hash = SHA2('usada', 256)) WHERE tenant_id = 2 ORDER BY id LIMIT 1;
+    UPDATE center_invitations SET center_id = (SELECT id FROM centers WHERE center_invitation_id IS NOT NULL AND tenant_id = 2 LIMIT 1) WHERE token_hash = SHA2('usada', 256)"
+[[ "$(db_root -e "SELECT COUNT(*) FROM centers WHERE tenant_id = 2 AND center_invitation_id IS NOT NULL")" == "1" ]] || fail "el cliente 2 debería tener un centro creado por invitación"
 
 AGE_KEY="$WORK/age-identity.txt"
 docker run --rm "$BACKUP_IMAGE" age-keygen 2>/dev/null >"$AGE_KEY"
@@ -329,6 +336,7 @@ db_root -e "SET FOREIGN_KEY_CHECKS = 0; UPDATE model_has_roles SET role_id = $ro
     DELETE FROM pharmacy_user WHERE pharmacy_id = $pharm_id AND user_id = $pharm_user;
     DELETE FROM pharmacy_user WHERE user_id = $user_b; DELETE FROM center_user WHERE user_id = $user_b;
     DELETE FROM model_has_roles WHERE team_id = 2 AND model_id = $user_b; DELETE FROM users WHERE id = $user_b"
+db_root -e "DELETE FROM center_invitations WHERE token_hash = SHA2('pendiente', 256)"
 roles_of() { db_root -e "SELECT IFNULL(GROUP_CONCAT(role_id ORDER BY role_id), '') FROM model_has_roles WHERE team_id = 2 AND model_id = $1"; }
 cat >"$WORK/target.env" <<ENV
 TARGET_DB_HOST=${DB}
@@ -345,6 +353,8 @@ ENV
 [[ "$(tenant_count pharmacies 1)" == "$tenant1_pharmacies" ]] || fail "se tocó el cliente 1"
 [[ "$(db_root -e "SELECT COUNT(*) FROM incidents WHERE tenant_id = 1")" == "$tenant1_before" ]] || fail "se tocó el cliente 1"
 ls "$WORK/tenant"/before-tenant-2-*.sql "$WORK/tenant"/report-tenant-2-*.tsv >/dev/null || fail "faltan el SQL previo o el informe"
+[[ "$(db_root -e "SELECT COUNT(*) FROM center_invitations WHERE token_hash = SHA2('pendiente', 256)")" == "0" ]] \
+    || fail "se restauró una invitación pendiente borrada después de la copia"
 # Permisos: no se devuelven a quien sigue existiendo, sí a quien se recrea.
 [[ "$(roles_of "$user_a")" == "$role_a2" ]] || fail "el usuario A debería conservar solo su rol actual ${role_a2} y tiene «$(roles_of "$user_a")»"
 [[ "$(db_root -e "SELECT COUNT(*) FROM users WHERE id = $user_b")" == "1" ]] || fail "el usuario borrado B no volvió"
@@ -423,6 +433,38 @@ apply_stdin "$sql" "$WORK/grants.err" "$(basename "$copy_counts")" --encrypt-to 
 [[ "$(roles_of "$user_a")" == "$role_a1,$role_a2" || "$(roles_of "$user_a")" == "$role_a2,$role_a1" ]] || fail "con --restore-all-grants el usuario A debería recuperar su rol antiguo («$(roles_of "$user_a")»)"
 [[ "$(db_root -e "SELECT COUNT(*) FROM pharmacy_user WHERE pharmacy_id = $pharm_id AND user_id = $pharm_user")" == "1" ]] || fail "con --restore-all-grants debería volver la farmacia quitada"
 ok "por defecto no se devuelven permisos a quien existe; con --restore-all-grants sí"
+
+step "Pérdida total del cliente 2: se recupera entero, con su centro de invitación"
+db_root -e "DELETE FROM center_invitations WHERE token_hash = SHA2('pendiente', 256)"
+counts_of() { # recuento por tabla del cliente 2 en la base de producción de la prueba
+    docker run --rm --network "$NET" -e TMPDIR=/tmp -e DB_DATABASE=gesfar -e SOURCE_DB_HOST="$DB" -e SOURCE_DB_USER=root \
+        -e SOURCE_DB_PASSWORD="$ROOT_PW" "$BACKUP_IMAGE" extract-tenant.sh --counts --tenant 2
+}
+# Que el estado previo sea el de la copia: A solo con su rol de entonces.
+db_root -e "DELETE FROM model_has_roles WHERE team_id = 2 AND model_id = $user_a AND role_id = $role_a2"
+counts_of >"$WORK/all-before.tsv"
+(
+    # shellcheck source=bin/lib.sh
+    source "$ROOT/ops/backup/bin/lib.sh"
+    printf 'SET FOREIGN_KEY_CHECKS = 0;\n'
+    for ((i = ${#TENANT_TABLES[@]} - 1; i >= 0; i--)); do
+        # shellcheck disable=SC2016 # las comillas invertidas son del SQL
+        printf 'DELETE FROM `%s` WHERE %s;\n' "${TENANT_TABLES[i]%%|*}" "$(tenant_where "${TENANT_TABLES[i]}" 2)"
+    done
+) >"$WORK/wipe.sql"
+db_root <"$WORK/wipe.sql"
+[[ "$(db_root -e "SELECT COUNT(*) FROM tenants WHERE id = 2")" == "0" ]] || fail "no se borró el cliente 2"
+"$ROOT/ops/backup/restore-tenant.sh" --tenant 2 --env-file "$WORK/restore.env" --identity "$AGE_KEY" --out "$WORK/tenant-full" \
+    --apply --target-env-file "$WORK/target.env" --network "$NET" --yes >/dev/null 2>"$WORK/full.err" \
+    || fail "la recuperación completa del cliente 2 falló ($(tail -n 4 "$WORK/full.err"))"
+counts_of >"$WORK/all-after.tsv"
+diff -u "$WORK/all-before.tsv" "$WORK/all-after.tsv" || fail "el cliente 2 no volvió con las mismas filas"
+[[ "$(db_root -e "SELECT COUNT(*) FROM centers c JOIN center_invitations i ON i.id = c.center_invitation_id WHERE c.tenant_id = 2")" == "1" ]] \
+    || fail "el centro creado por invitación perdió su invitación"
+[[ "$(db_root -e "SELECT COUNT(*) FROM center_invitations WHERE token_hash = SHA2('pendiente', 256)")" == "0" ]] \
+    || fail "volvió una invitación pendiente borrada"
+[[ "$(db_root -e "SELECT COUNT(*) FROM center_invitations WHERE tenant_id = 2 AND used_at IS NOT NULL")" == "1" ]] || fail "no volvió la invitación usada"
+ok "pérdida total recuperada (centro con invitación incluido) y la invitación pendiente borrada no vuelve"
 
 step "--check-schema detecta tablas de cliente nuevas"
 check_schema() {

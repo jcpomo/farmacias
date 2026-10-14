@@ -10,7 +10,8 @@
 # Permisos de acceso: por defecto NO se vuelven a añadir a entidades que siguen existiendo (usuarios, roles, centros,
 # farmacias): una fila de model_has_roles, model_has_permissions, role_has_permissions, pharmacy_user, center_user o
 # center_pharmacy solo se inserta si alguna de sus entidades se recrea en esta recuperación (no existía antes), y las
-# invitaciones de centros (center_invitations) solo si no existían. Así un permiso quitado después de la copia no
+# invitaciones de centros pendientes y aún utilizables (center_invitations) solo si ya existían; las usadas, revocadas o
+# caducadas y las que enlaza un centro recuperado se restauran siempre (sin ellas el centro quedaría huérfano). Así un permiso quitado después de la copia no
 # reaparece. --restore-all-grants las inserta todas (puede devolver accesos revocados a propósito).
 SCRIPT_NAME=apply-tenant
 # shellcheck source=lib.sh
@@ -123,18 +124,28 @@ post="$WORK_DIR/post.sql"
 {
     printf "SET SESSION sql_mode = 'STRICT_ALL_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';\n"
     if [[ "$all_grants" != "true" ]]; then
-        printf 'SET SESSION group_concat_max_len = 67108864;\n'
-        printf "SET @pre_users = (SELECT IFNULL(GROUP_CONCAT(id), '') FROM users WHERE tenant_id = %s);\n" "$tenant"
-        printf "SET @pre_roles = (SELECT IFNULL(GROUP_CONCAT(id), '') FROM roles WHERE team_id = %s);\n" "$tenant"
-        printf "SET @pre_centers = (SELECT IFNULL(GROUP_CONCAT(id), '') FROM centers WHERE tenant_id = %s);\n" "$tenant"
-        printf "SET @pre_pharmacies = (SELECT IFNULL(GROUP_CONCAT(id), '') FROM pharmacies WHERE tenant_id = %s);\n" "$tenant"
-        printf "SET @pre_invitations = (SELECT IFNULL(GROUP_CONCAT(id), '') FROM center_invitations WHERE tenant_id = %s);\n" "$tenant"
-        printf "SET @pre_mhr = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', role_id, model_id, model_type)), '') FROM model_has_roles WHERE team_id = %s);\n" "$tenant"
-        printf "SET @pre_mhp = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', permission_id, model_id, model_type)), '') FROM model_has_permissions WHERE team_id = %s);\n" "$tenant"
-        printf "SET @pre_rhp = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', permission_id, role_id)), '') FROM role_has_permissions WHERE role_id IN (SELECT id FROM roles WHERE team_id = %s));\n" "$tenant"
-        printf "SET @pre_pu = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', pharmacy_id, user_id)), '') FROM pharmacy_user WHERE pharmacy_id IN (SELECT id FROM pharmacies WHERE tenant_id = %s));\n" "$tenant"
-        printf "SET @pre_cu = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', center_id, user_id)), '') FROM center_user WHERE center_id IN (SELECT id FROM centers WHERE tenant_id = %s));\n" "$tenant"
-        printf "SET @pre_cp = (SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', center_id, pharmacy_id)), '') FROM center_pharmacy WHERE center_id IN (SELECT id FROM centers WHERE tenant_id = %s));\n" "$tenant"
+        # 16 MB = el max_allowed_packet por defecto: GROUP_CONCAT devuelve NULL por encima. Cada lista se verifica
+        # contra COUNT(*): si una lista se truncara (cliente con cientos de miles de filas de permisos), el SQL aborta
+        # en vez de seguir con una fotografía incompleta (entonces, subir max_allowed_packet o usar --restore-all-grants).
+        printf 'SET SESSION group_concat_max_len = 16777216;\n'
+        printf 'DELIMITER //\nBEGIN NOT ATOMIC\n'
+        snapshot() { # variable expresión-de-clave tabla where
+            printf "  SET @pre_%s = (SELECT IFNULL(GROUP_CONCAT(%s), '') FROM %s WHERE %s);\n" "$1" "$2" "$3" "$4"
+            printf "  IF (SELECT COUNT(*) FROM %s WHERE %s) <> IF(@pre_%s = '', 0, 1 + LENGTH(@pre_%s) - LENGTH(REPLACE(@pre_%s, ',', ''))) THEN\n" "$3" "$4" "$1" "$1" "$1"
+            printf "    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Gesfar: la lista previa de %s está incompleta (demasiadas filas)';\n  END IF;\n" "$3"
+        }
+        snapshot users id users "tenant_id = $tenant"
+        snapshot roles id roles "team_id = $tenant"
+        snapshot centers id centers "tenant_id = $tenant"
+        snapshot pharmacies id pharmacies "tenant_id = $tenant"
+        snapshot invitations id center_invitations "tenant_id = $tenant"
+        snapshot mhr "CONCAT_WS('|', role_id, model_id, model_type)" model_has_roles "team_id = $tenant"
+        snapshot mhp "CONCAT_WS('|', permission_id, model_id, model_type)" model_has_permissions "team_id = $tenant"
+        snapshot rhp "CONCAT_WS('|', permission_id, role_id)" role_has_permissions "role_id IN (SELECT id FROM roles WHERE team_id = $tenant)"
+        snapshot pu "CONCAT_WS('|', pharmacy_id, user_id)" pharmacy_user "pharmacy_id IN (SELECT id FROM pharmacies WHERE tenant_id = $tenant)"
+        snapshot cu "CONCAT_WS('|', center_id, user_id)" center_user "center_id IN (SELECT id FROM centers WHERE tenant_id = $tenant)"
+        snapshot cp "CONCAT_WS('|', center_id, pharmacy_id)" center_pharmacy "center_id IN (SELECT id FROM centers WHERE tenant_id = $tenant)"
+        printf 'END//\nDELIMITER ;\n'
     fi
 } >"$pre"
 {
@@ -146,7 +157,9 @@ post="$WORK_DIR/post.sql"
         printf "DELETE FROM pharmacy_user WHERE pharmacy_id IN (SELECT id FROM pharmacies WHERE tenant_id = %s) AND FIND_IN_SET(pharmacy_id, @pre_pharmacies) AND FIND_IN_SET(user_id, @pre_users) AND NOT FIND_IN_SET(CONCAT_WS('|', pharmacy_id, user_id), @pre_pu);\nSET @skipped_pharmacy_user = ROW_COUNT();\n" "$tenant"
         printf "DELETE FROM center_user WHERE center_id IN (SELECT id FROM centers WHERE tenant_id = %s) AND FIND_IN_SET(center_id, @pre_centers) AND FIND_IN_SET(user_id, @pre_users) AND NOT FIND_IN_SET(CONCAT_WS('|', center_id, user_id), @pre_cu);\nSET @skipped_center_user = ROW_COUNT();\n" "$tenant"
         printf "DELETE FROM center_pharmacy WHERE center_id IN (SELECT id FROM centers WHERE tenant_id = %s) AND FIND_IN_SET(center_id, @pre_centers) AND FIND_IN_SET(pharmacy_id, @pre_pharmacies) AND NOT FIND_IN_SET(CONCAT_WS('|', center_id, pharmacy_id), @pre_cp);\nSET @skipped_center_pharmacy = ROW_COUNT();\n" "$tenant"
-        printf "DELETE FROM center_invitations WHERE tenant_id = %s AND NOT FIND_IN_SET(id, @pre_invitations);\nSET @skipped_center_invitations = ROW_COUNT();\n" "$tenant"
+        # Solo las invitaciones pendientes y aún utilizables que no existían (son el riesgo de acceso): las usadas, revocadas
+        # o caducadas, y las que enlaza un centro recuperado (centers.center_invitation_id), se conservan.
+        printf "DELETE FROM center_invitations WHERE tenant_id = %s AND NOT FIND_IN_SET(id, @pre_invitations) AND used_at IS NULL AND revoked_at IS NULL AND center_id IS NULL AND expires_at > UTC_TIMESTAMP() AND id NOT IN (SELECT center_invitation_id FROM centers WHERE center_invitation_id IS NOT NULL);\nSET @skipped_center_invitations = ROW_COUNT();\n" "$tenant"
     fi
 } >"$post"
 
