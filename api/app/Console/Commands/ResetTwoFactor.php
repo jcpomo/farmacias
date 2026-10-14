@@ -32,6 +32,12 @@ class ResetTwoFactor extends Command
             return self::FAILURE;
         }
 
+        if (! $user->hasTwoFactorEnabled()) {
+            $this->warn("El usuario {$email} no tiene activada la verificación en dos pasos. No se ha cambiado nada.");
+
+            return self::SUCCESS;
+        }
+
         DB::transaction(function () use ($user, $twoFactor): void {
             // Orden de bloqueo (ver TwoFactorChallenges): primero el usuario, después sus retos.
             $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();

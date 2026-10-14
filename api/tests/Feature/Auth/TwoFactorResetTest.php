@@ -121,3 +121,13 @@ it('gesfar:reset-two-factor sirve para el Super-administrador y falla con un ema
 
     expect($admin->fresh()->hasTwoFactorEnabled())->toBeFalse();
 });
+
+it('gesfar:reset-two-factor avisa y no audita si el usuario no tiene verificación activa', function () {
+    $s = incidentScenario();
+
+    $this->artisan('gesfar:reset-two-factor', ['email' => $s['technician']->email])
+        ->expectsOutputToContain('no tiene activada')
+        ->assertSuccessful();
+
+    expect(auditEntries($s['tenant'], 'user.two_factor_reset'))->toBeEmpty();
+});

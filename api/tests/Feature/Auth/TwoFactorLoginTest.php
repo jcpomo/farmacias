@@ -296,3 +296,40 @@ it('enviar code y recovery_code a la vez responde 422', function () {
     expect($owner->fresh()->two_factor_recovery_codes)->toHaveCount(10)
         ->and($owner->tokens()->count())->toBe(0);
 });
+
+it('el bloqueo por usuario se audita como auth.two_factor_failed', function () {
+    $owner = tfOwner();
+    ['secret' => $secret] = enableTwoFactor($owner);
+
+    foreach ([1, 2] as $_) {
+        $challenge = tfLogin()->json('data.challenge');
+
+        for ($i = 0; $i < 5; $i++) {
+            tfChallenge(['challenge' => $challenge, 'code' => wrongTotp($secret)]);
+        }
+
+        $this->travel(61)->seconds();
+    }
+
+    tfChallenge(['challenge' => tfLogin()->json('data.challenge'), 'code' => totp($secret)])->assertStatus(429);
+
+    expect(auditEntries($owner->tenant, 'auth.two_factor_failed'))->toHaveCount(11);
+});
+
+it('crear un reto bloquea al usuario antes de tocar los retos', function () {
+    $owner = tfOwner();
+    enableTwoFactor($owner);
+    $queries = [];
+    DB::listen(function ($query) use (&$queries): void {
+        $queries[] = strtolower($query->sql);
+    });
+
+    tfLogin()->assertOk();
+
+    $userLock = collect($queries)->search(fn (string $sql): bool => str_contains($sql, 'from `users`') && str_contains($sql, 'for update'));
+    $delete = collect($queries)->search(fn (string $sql): bool => str_starts_with($sql, 'delete from `two_factor_challenges`'));
+
+    expect($userLock)->not->toBeFalse()
+        ->and($delete)->not->toBeFalse()
+        ->and($userLock)->toBeLessThan($delete);
+});

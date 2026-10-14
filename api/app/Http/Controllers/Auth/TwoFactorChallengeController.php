@@ -40,6 +40,13 @@ final class TwoFactorChallengeController extends Controller
             throw new ApiException(ErrorCode::TwoFactorChallengeExpired, 'La verificación ha caducado. Vuelve a iniciar sesión.', 401);
         }
 
+        if ($attempt->status === ChallengeAttempt::LOCKED) {
+            // Para que soporte vea por qué no entra (cuenta bloqueada por intentos fallidos, no un código mal escrito).
+            Audit::recordForUserTenant('auth.two_factor_failed', $user, null, Audit::UNKNOWN_ACTOR);
+
+            throw new ApiException(ErrorCode::TooManyRequests, 'Demasiados intentos fallidos. Inténtalo de nuevo en unos minutos.', 429);
+        }
+
         if ($attempt->status === ChallengeAttempt::INVALID) {
             // Como el login fallido: en su cliente, sin autor (quien tiene la contraseña puede no ser el usuario).
             Audit::recordForUserTenant('auth.two_factor_failed', $user, null, Audit::UNKNOWN_ACTOR);

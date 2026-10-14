@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Exceptions\ApiException;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
-use App\Support\Api\ErrorCode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -47,6 +45,10 @@ final class TwoFactorChallenges
         $plain = Str::random(64);
 
         DB::transaction(function () use ($user, $deviceName, $plain): void {
+            // Orden de bloqueo: primero el usuario (como attempt()); si no, borrar e insertar retos (la FK toma un bloqueo
+            // compartido sobre users) puede cruzarse con un canje en curso y provocar un interbloqueo.
+            User::query()->whereKey($user->id)->lockForUpdate()->first();
+
             TwoFactorChallenge::query()->where('user_id', $user->id)->delete();
 
             (new TwoFactorChallenge)->forceFill([
@@ -95,7 +97,8 @@ final class TwoFactorChallenges
             $limiterKey = 'two-factor-user|'.$user->id;
 
             if (RateLimiter::tooManyAttempts($limiterKey, self::USER_MAX_FAILURES)) {
-                throw new ApiException(ErrorCode::TooManyRequests, 'Demasiados intentos fallidos. Inténtalo de nuevo en unos minutos.', 429);
+                // No se lanza aquí: la transacción se desharía y con ella la auditoría que hace el controlador.
+                return ChallengeAttempt::locked($user);
             }
 
             $valid = $code !== null
@@ -103,6 +106,8 @@ final class TwoFactorChallenges
                 : $this->twoFactor->useRecoveryCode($user, (string) $recoveryCode);
 
             if (! $valid) {
+                // Con la caché en base de datos este hit va dentro de la transacción: es intencionado, el fallo y su
+                // contador se confirman o deshacen juntos (con otro almacén no hay diferencia).
                 RateLimiter::hit($limiterKey, self::USER_DECAY_SECONDS);
                 $challenge->forceFill(['attempts' => $challenge->attempts + 1])->save();
 

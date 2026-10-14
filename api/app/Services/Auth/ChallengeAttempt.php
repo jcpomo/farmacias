@@ -18,6 +18,8 @@ final readonly class ChallengeAttempt
 
     public const EXPIRED = 'expired';
 
+    public const LOCKED = 'locked';
+
     private function __construct(
         public string $status,
         public ?User $user = null,
@@ -32,6 +34,12 @@ final readonly class ChallengeAttempt
     public static function invalid(User $user): self
     {
         return new self(self::INVALID, $user);
+    }
+
+    /** El usuario superó el límite de códigos fallidos entre todos sus retos. */
+    public static function locked(User $user): self
+    {
+        return new self(self::LOCKED, $user);
     }
 
     public static function expired(): self
