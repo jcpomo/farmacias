@@ -45,6 +45,8 @@ class UserResource extends JsonResource
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'avatar_url' => $avatar === null ? null : app(FileStorage::class)->temporaryUrl($avatar)['url'],
             'has_password' => $this->hasPassword(),
+            // Hito 7, §4.1: la web muestra «Restablecer verificación en dos pasos» solo si está activada.
+            'two_factor_enabled' => $this->hasTwoFactorEnabled(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

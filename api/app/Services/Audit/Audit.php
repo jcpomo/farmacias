@@ -28,6 +28,9 @@ final class Audit
 
     public const UNKNOWN_ACTOR = 'Desconocido';
 
+    /** Acciones de soporte o automáticas sin usuario (comandos de consola: restablecer la verificación, exportar). */
+    public const SYSTEM_ACTOR = 'Sistema';
+
     /**
      * @param  array<string, mixed>  $changes  formato de AuditDiff; [] = sin cambios (null en la tabla)
      * @param  User|null  $actor  null: el usuario de la petición; si no hay, «Invitación pública»

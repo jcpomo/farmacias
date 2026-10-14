@@ -47,6 +47,7 @@ use App\Http\Controllers\Shipments\ShipmentController;
 use App\Http\Controllers\Shipments\ShipmentEvidenceController;
 use App\Http\Controllers\Shipments\ShipmentPdfController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\UserTwoFactorController;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
@@ -116,6 +117,7 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::post('/users/{user}/activate', [UserController::class, 'activate'])->can('update', 'user');
     Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate'])->can('update', 'user');
     Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])->can('update', 'user');
+    Route::delete('/users/{user}/two-factor', [UserTwoFactorController::class, 'destroy'])->can('resetTwoFactor', 'user');
     Route::get('/users/{user}/files', [UserFileController::class, 'index'])->can('viewFiles', 'user');
     Route::post('/users/{user}/files', [UserFileController::class, 'store'])->can('update', 'user');
     Route::get('/roles', [RoleController::class, 'index'])->can('viewAny', Role::class);

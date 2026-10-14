@@ -49,6 +49,27 @@ final class UserPolicy
     }
 
     /**
+     * Restablecer la verificación en dos pasos de otro usuario (hito 7, §4.1): solo un Titular, sobre alguien a quien ve
+     * y puede gestionar (techo de privilegios). La propia se desactiva o regenera desde /me/two-factor.
+     */
+    public function resetTwoFactor(User $actor, User $target): Response
+    {
+        if (! User::query()->visibleTo($actor)->whereKey($target->id)->exists()) {
+            return Response::denyAsNotFound();
+        }
+
+        if (! $actor->isOwner()) {
+            return Response::deny('Solo un Titular puede restablecer la verificación en dos pasos.', ErrorCode::Forbidden->value);
+        }
+
+        if ($actor->is($target)) {
+            return Response::deny('Tu propia verificación en dos pasos se gestiona desde tu perfil.', ErrorCode::Forbidden->value);
+        }
+
+        return $this->managesWithinCeiling($actor, $target);
+    }
+
+    /**
      * Un usuario no visible responde 404; visible pero sin permiso, 403.
      */
     private function authorizeOn(User $actor, User $target, string $permission): Response
