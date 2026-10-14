@@ -6,60 +6,75 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
 
 ## Antes de empezar
 
-- Decidir el momento `T` en hora de Madrid (`YYYY-MM-DD HH:MM:SS`), justo antes del daño. El registro de auditoría (`audit_logs`) y los logs del servicio `api` ayudan a fecharlo.
+- Decidir el momento `T` en hora de Madrid (`YYYY-MM-DD HH:MM:SS`), justo antes del daño. El registro de auditoría (`audit_logs`) y los logs del servicio `api` ayudan a fecharlo. En el cambio de hora de octubre, la franja 02:00-02:59 ocurre dos veces: evitarla como `T`.
 - Avisar a los clientes de que habrá una parada.
-- En el servidor, con una copia del repositorio y la imagen de copias (`restauracion-prueba.md`, «Qué hace falta»). Variables de ayuda:
+- **Dos sitios, y la clave privada solo en uno:**
+  - **Máquina de restauración** (portátil de operaciones o VM temporal con Docker y este repositorio): ahí van la clave privada de `age` y las credenciales de solo lectura `gesfar-backup-reader`; se prepara como en `restauracion-prueba.md` («Qué hace falta» y paso 1). La base se reconstruye en un MariaDB temporal de esta máquina.
+  - **Servidor de producción** (acceso por SSH, con el repositorio y la imagen de copias): nunca recibe la clave privada ni el `restore.env`; solo recibe el volcado ya descifrado de la base restaurada, por SSH.
+- Variables de ayuda en el servidor:
 
   ```bash
   export GESFAR_PROJECT=<App Name del compose de producción en Dokploy>
-  export GESFAR_BACKUP_IMAGE=ghcr.io/<org>/gesfar-backup:main
   gesfar_container() { docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=$1" | head -n 1; }
   DB=$(gesfar_container mariadb)
   ```
 
 ## Pasos
 
-1. **Parar la escritura.** Modo mantenimiento (afecta a todos los contenedores porque se guarda en la base) y parada de los procesos de fondo:
+1. **(Servidor) Parar la escritura y subir los últimos binlogs.** Modo mantenimiento (afecta a todos los contenedores porque se guarda en la base), parada de los procesos de fondo y una última subida para que los binlogs hasta ahora estén en S3:
 
    ```bash
    docker exec "$(gesfar_container api)" php artisan down --retry=60
-   docker stop "$(gesfar_container worker)" "$(gesfar_container scheduler)" "$(gesfar_container backup)"
+   docker stop "$(gesfar_container worker)" "$(gesfar_container scheduler)"
+   docker exec "$(gesfar_container backup)" backup-binlogs.sh
+   docker stop "$(gesfar_container backup)"
    ```
 
-2. **Guardar el estado actual** (prueba de lo que había y vía de vuelta), cifrado con la clave pública de las copias:
+2. **(Servidor) Guardar el estado actual** (prueba de lo que había y vía de vuelta), cifrado con la clave pública de las copias (no hace falta la privada):
 
    ```bash
    docker exec "$DB" sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines --triggers --events --hex-blob gesfar' \
-       | docker run --rm -i "$GESFAR_BACKUP_IMAGE" sh -c "zstd -q | age -r '<BACKUP_AGE_RECIPIENT>'" \
+       | docker run --rm -i --entrypoint sh "$GESFAR_BACKUP_IMAGE" -c "zstd -q | age -r '<BACKUP_AGE_RECIPIENT>'" \
        > ~/gesfar-antes-$(date +%F_%H%M).sql.zst.age
    ```
 
-3. **Restaurar en un MariaDB temporal** en la red interna del proyecto, conservándolo (`--keep`):
+3. **(Máquina de restauración) Restaurar en un MariaDB temporal**, conservándolo (`--keep`):
 
    ```bash
+   export GESFAR_BACKUP_IMAGE=ghcr.io/<org>/gesfar-backup:main
    ops/backup/restore-test.sh --env-file ~/gesfar-restauracion/restore.env \
        --identity ~/gesfar-restauracion/age-identity.txt \
-       --network "${GESFAR_PROJECT}_internal" --stop-datetime '<T>' --keep \
+       --stop-datetime '<T>' --keep \
        --record docs/superpowers/runbooks/registro-restauraciones.md
    ```
 
-   Anotar el nombre que imprime (`se conserva gesfar-restore-…`): es `TEMP`.
+   Anotar el nombre que imprime (`se conserva gesfar-restore-…`): es `TEMP`. Comprobar en la salida que `binlogs=` es mayor que 0 y que `last_binlog` cubre `T`; el script se detiene con `los binlogs subidos solo llegan hasta …` si no es así (en ese caso, volver al paso 1 y repetir la subida), con `falta el binlog …` o `hueco en los binlogs …` si falta alguno, y nunca carga sobre una base que ya tiene tablas.
 
-4. **Comprobar el resultado** en el temporal antes de tocar producción (que el dato dañado está bien y que lo de justo antes de `T` existe):
+4. **(Máquina de restauración) Comprobar el resultado** antes de tocar producción (que el dato dañado está bien y que lo de justo antes de `T` existe):
 
    ```bash
    docker exec -it "$TEMP" sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" gesfar'
    ```
 
-5. **Copiar la base restaurada a producción como `gesfar_restaurada`:**
+5. **Pasar la base restaurada al servidor como `gesfar_restaurada`** (el volcado viaja descifrado, pero por SSH):
 
    ```bash
-   docker exec "$DB" sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "CREATE DATABASE gesfar_restaurada CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
+   REMOTE_DB=<nombre del contenedor mariadb del servidor: docker ps --filter "id=$DB" --format '{{.Names}}'>
+   ssh <servidor> "docker exec $REMOTE_DB sh -c 'mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" -e \"CREATE DATABASE gesfar_restaurada CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci\"'"
    docker exec "$TEMP" sh -c 'mariadb-dump -uroot -p"$MARIADB_ROOT_PASSWORD" --single-transaction --routines --triggers --events --hex-blob gesfar' \
-       | docker exec -i "$DB" sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" gesfar_restaurada'
+       | ssh <servidor> "docker exec -i $REMOTE_DB sh -c 'mariadb -uroot -p\"\$MARIADB_ROOT_PASSWORD\" gesfar_restaurada'"
    ```
 
-6. **Intercambiar las tablas de golpe** (una sola sentencia `RENAME TABLE`, atómica; los permisos de `gesfar_app`, `gesfar_migrate` y `gesfar_backup` son sobre la base `gesfar` y siguen valiendo):
+6. **(Servidor) Intercambiar las tablas de golpe.** `RENAME TABLE` solo mueve tablas: no mueve vistas ni eventos, y falla si una tabla tiene disparadores (triggers) que cambiarían de base. Antes, comprobarlo; si devuelve filas, **parar y decidirlo con la persona responsable** (la restauración ya incluye esos objetos en `gesfar_restaurada`):
+
+   ```bash
+   docker exec -i "$DB" sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "
+     SELECT \"trigger\", trigger_name FROM information_schema.triggers WHERE trigger_schema IN (\"gesfar\",\"gesfar_restaurada\")
+     UNION ALL SELECT \"view\", table_name FROM information_schema.views WHERE table_schema IN (\"gesfar\",\"gesfar_restaurada\")
+     UNION ALL SELECT \"event\", event_name FROM information_schema.events WHERE event_schema IN (\"gesfar\",\"gesfar_restaurada\")"'
+   ```
+
+   Si no devuelve nada (una sola sentencia `RENAME TABLE`, atómica; los permisos de `gesfar_app`, `gesfar_migrate` y `gesfar_backup` son sobre la base `gesfar` y siguen valiendo):
 
    ```bash
    docker exec -i "$DB" sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' <<'SQL'
@@ -78,7 +93,7 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
    SQL
    ```
 
-7. **Volver a arrancar.** Volver a desplegar la misma etiqueta en Dokploy (ejecuta `migrate`, que no debería tener nada pendiente, y recrea `api`, `worker`, `scheduler` y `backup`); después:
+7. **(Servidor) Volver a arrancar.** Volver a desplegar la misma etiqueta en Dokploy (ejecuta `migrate`, que no debería tener nada pendiente, y recrea `api`, `worker`, `scheduler` y `backup`); después:
 
    ```bash
    docker exec "$(gesfar_container api)" php artisan up
@@ -86,7 +101,7 @@ Se restaura la última copia diaria anterior al momento elegido y, encima, los b
    curl -fsS https://api.<dominio>/up
    ```
 
-8. **Limpiar.** Borrar el temporal (`docker rm -f -v "$TEMP"`) y los secretos (`restauracion-prueba.md`, paso 6). Conservar `gesfar_rota` y `~/gesfar-antes-….sql.zst.age` 30 días como prueba; después, con la confirmación de la persona responsable, borrar `gesfar_rota` en producción (`DROP DATABASE gesfar_rota`, nunca otra base).
+8. **Limpiar.** En la máquina de restauración: borrar el temporal (`docker rm -f -v "$TEMP" && docker network rm "${TEMP}-net"`) y los secretos (`restauracion-prueba.md`, paso 6; si es una VM, destruirla). En el servidor, conservar `gesfar_rota` y `~/gesfar-antes-….sql.zst.age` 30 días como prueba; después, con la confirmación de la persona responsable, borrar `gesfar_rota` (`DROP DATABASE gesfar_rota`, nunca otra base).
 
 ## Qué no se recupera así
 

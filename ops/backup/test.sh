@@ -93,12 +93,15 @@ JSON
 cat >"$WORK/reader.json" <<'JSON'
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::gesfar-backups","arn:aws:s3:::gesfar-backups-nolock"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::gesfar-backups/*","arn:aws:s3:::gesfar-backups-nolock/*"]}]}
 JSON
+cat >"$WORK/getonly.json" <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::gesfar-backups/*"]}]}
+JSON
 docker run --rm --network "$NET" -v "$WORK:/w:ro" --entrypoint sh "$MINIO_IMAGE" -c "
     for i in \$(seq 1 30); do mc alias set t http://${S3}:9000 gesfar-root '${S3_ROOT_PW}' >/dev/null 2>&1 && break; sleep 1; done
     mc mb --with-lock t/gesfar-backups >/dev/null && mc mb t/gesfar-backups-nolock >/dev/null &&
-    mc admin user add t backup-writer '${WRITER_PW}' >/dev/null && mc admin user add t backup-reader '${READER_PW}' >/dev/null &&
-    mc admin policy create t backup-writer /w/writer.json >/dev/null && mc admin policy create t backup-reader /w/reader.json >/dev/null &&
-    mc admin policy attach t backup-writer --user backup-writer >/dev/null && mc admin policy attach t backup-reader --user backup-reader >/dev/null" \
+    mc admin user add t backup-writer '${WRITER_PW}' >/dev/null && mc admin user add t backup-reader '${READER_PW}' >/dev/null && mc admin user add t backup-getonly '${READER_PW}' >/dev/null &&
+    mc admin policy create t backup-writer /w/writer.json >/dev/null && mc admin policy create t backup-reader /w/reader.json >/dev/null && mc admin policy create t backup-getonly /w/getonly.json >/dev/null &&
+    mc admin policy attach t backup-writer --user backup-writer >/dev/null && mc admin policy attach t backup-reader --user backup-reader >/dev/null && mc admin policy attach t backup-getonly --user backup-getonly >/dev/null" \
     || fail "no se pudo preparar MinIO"
 ok "servicios desechables listos"
 
@@ -235,18 +238,64 @@ pitr=$(awk -F'\t' '$1 == "pharmacies" { print $2 }' "$WORK/pitr.tsv")
 [[ "$pitr" == "$((full - 1))" ]] || fail "a las ${STOP_AT} debería haber $((full - 1)) farmacias y hay ${pitr}"
 ok "restaurar hasta ${STOP_AT} incluye el cambio anterior y no el posterior"
 
+step "Un fallo de aws al listar aborta la restauración"
+sed 's/^AWS_ACCESS_KEY_ID=.*/AWS_ACCESS_KEY_ID=backup-getonly/' "$WORK/restore.env" >"$WORK/restore-getonly.env"
+daily_manifest=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups --prefix db/daily/ --query 'Contents[].Key' --output text | tr '\t' '\n' | grep 'manifest' | head -n 1)
+if "$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore-getonly.env" --identity "$AGE_KEY" --network "$NET" \
+    --manifest "$daily_manifest" >/dev/null 2>"$WORK/list.err"; then
+    fail "restore-test.sh debería fallar si no puede listar los binlogs"
+fi
+grep -q 'no se pudo listar' "$WORK/list.err" || fail "el error no dice que falló el listado ($(tail -n 3 "$WORK/list.err"))"
+ok "si aws no puede listar, la restauración falla en vez de dar por buena la copia sola"
+
+step "--stop-datetime posterior al último binlog subido"
+FUTURE=$(TZ=Europe/Madrid date -d '+1 day' '+%F %T' 2>/dev/null || TZ=Europe/Madrid date -v+1d '+%F %T')
+if "$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore.env" --identity "$AGE_KEY" --network "$NET" \
+    --stop-datetime "$FUTURE" >/dev/null 2>"$WORK/future.err"; then
+    fail "restore-test.sh debería fallar si los binlogs no llegan a la hora pedida"
+fi
+grep -q 'solo llegan hasta' "$WORK/future.err" || fail "el error no explica que faltan binlogs ($(tail -n 3 "$WORK/future.err"))"
+ok "una hora de parada que los binlogs no alcanzan se rechaza"
+
+step "Nunca se restaura sobre una base con tablas"
+before_rows=$(db_root -e 'SELECT COUNT(*) FROM tenants')
+if docker run --rm --network "$NET" --user "$(id -u):$(id -g)" --env-file "$WORK/restore.env" -e HOME=/tmp -e TMPDIR=/tmp \
+    -e ALERT_ON_FAILURE=false -v "${AGE_KEY}:/run/secrets/age-identity:ro" -e AGE_IDENTITY_FILE=/run/secrets/age-identity \
+    -e TARGET_DB_HOST="$DB" -e TARGET_DB_USER=root -e TARGET_DB_PASSWORD="$ROOT_PW" "$BACKUP_IMAGE" restore-db.sh >/dev/null 2>"$WORK/nonempty.err"; then
+    fail "restore-db.sh no debería cargar sobre una base con tablas"
+fi
+grep -q 'no está vacía' "$WORK/nonempty.err" || fail "el error no explica que la base no está vacía ($(tail -n 3 "$WORK/nonempty.err"))"
+[[ "$(db_root -e 'SELECT COUNT(*) FROM tenants')" == "$before_rows" ]] || fail "la base de destino cambió"
+ok "restore-db.sh rechaza una base de destino que ya tiene tablas"
+
 step "Hueco en los binlogs (bucket sin Object Lock)"
 backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-daily.sh
 db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Hueco 1', NOW(), NOW())"
 backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-binlogs.sh
 db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Hueco 2', NOW(), NOW())"
 backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-binlogs.sh
+db_root -e "INSERT INTO pharmacies (tenant_id, name, created_at, updated_at) VALUES (1, 'Farmacia Hueco 3', NOW(), NOW())"
+backup_run "${P}-state2" gesfar-backups-nolock OBJECT_LOCK=false backup-binlogs.sh
 manifest_key=$(s3_admin aws s3api list-objects-v2 --bucket gesfar-backups-nolock --prefix db/daily/ --query 'Contents[].Key' --output text | tr '\t' '\n' | grep 'manifest' | head -n 1)
 dump_binlog=$(s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups-nolock/${manifest_key}" - | docker run --rm -i "$BACKUP_IMAGE" jq -r '.binlog.epoch + "/" + .binlog.file')
-s3_admin aws s3api delete-object --bucket gesfar-backups-nolock --key "binlogs/${dump_binlog}.zst.age" >/dev/null
+middle_binlog="${dump_binlog%/*}/mysql-bin.$(printf '%06d' $((10#${dump_binlog##*.} + 1)))"
 sed 's/^BACKUP_BUCKET=.*/BACKUP_BUCKET=gesfar-backups-nolock/' "$WORK/restore.env" >"$WORK/restore-nolock.env"
-if "$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore-nolock.env" --identity "$AGE_KEY" --network "$NET" \
-    >/dev/null 2>"$WORK/gap.err"; then
+nolock_restore() { # fichero-de-error
+    "$ROOT/ops/backup/restore-test.sh" --env-file "$WORK/restore-nolock.env" --identity "$AGE_KEY" --network "$NET" >/dev/null 2>"$1"
+}
+
+# Hueco en medio: falta el binlog siguiente al de la copia.
+s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups-nolock/binlogs/${middle_binlog}.zst.age" "s3://gesfar-backups-nolock/saved-middle.age" >/dev/null
+s3_admin aws s3api delete-object --bucket gesfar-backups-nolock --key "binlogs/${middle_binlog}.zst.age" >/dev/null
+if nolock_restore "$WORK/gap-middle.err"; then
+    fail "restore-test.sh debería fallar si falta un binlog intermedio"
+fi
+grep -q 'hueco en los binlogs' "$WORK/gap-middle.err" || fail "el error no explica el hueco ($(tail -n 3 "$WORK/gap-middle.err"))"
+s3_admin aws s3 cp --only-show-errors "s3://gesfar-backups-nolock/saved-middle.age" "s3://gesfar-backups-nolock/binlogs/${middle_binlog}.zst.age" >/dev/null
+
+# Falta el primero: el que contiene la posición de la copia.
+s3_admin aws s3api delete-object --bucket gesfar-backups-nolock --key "binlogs/${dump_binlog}.zst.age" >/dev/null
+if nolock_restore "$WORK/gap.err"; then
     fail "restore-test.sh debería fallar si falta un binlog"
 fi
 grep -q 'falta el binlog' "$WORK/gap.err" || fail "el error no explica el binlog que falta"

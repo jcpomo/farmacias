@@ -6,7 +6,7 @@ Nunca toca la base de producción ni la de desarrollo: todo ocurre en un contene
 
 ## Qué hace falta
 
-- Un equipo con Docker y una copia del repositorio (vale el portátil de operaciones; también el servidor).
+- Un equipo con Docker y una copia del repositorio (el portátil de operaciones o una máquina virtual temporal de restauración; **nunca el servidor de producción**: la clave privada de `age` no puede estar en él).
 - La imagen de copias: `docker login ghcr.io` (token con `read:packages`) y `docker pull ghcr.io/<org>/gesfar-backup:main`.
 - Del gestor de contraseñas:
   - las credenciales del usuario IAM **gesfar-backup-reader** (solo lectura del bucket de copias);
@@ -49,7 +49,7 @@ Nunca toca la base de producción ni la de desarrollo: todo ocurre en un contene
    … prueba de restauración correcta: 45 tablas, 18342 filas
    ```
 
-3. Revisar el recuento (`recuento.tsv`): `tenants`, `users`, `pharmacies`, `centers`, `shipments` e `incidents` deben tener filas y parecerse a lo que se ve en el panel de plataforma. Una tabla de cliente a cero que en producción tiene datos es un fallo aunque el script diga «correcta».
+3. Revisar el resultado: `binlogs=` debe ser mayor que 0 y `last_binlog` ser de los últimos días (una copia diaria con 0 binlogs o con un último binlog antiguo indica que `backup-binlogs.sh` no está subiendo). Después revisar el recuento (`recuento.tsv`): `tenants`, `users`, `pharmacies`, `centers`, `shipments` e `incidents` deben tener filas y parecerse a lo que se ve en el panel de plataforma. Una tabla de cliente a cero que en producción tiene datos es un fallo aunque el script diga «correcta».
 
 4. Comprobar los archivos: la réplica de un archivo subido en los últimos días debe estar completada.
 
@@ -83,4 +83,4 @@ Un fallo también queda en el registro (resultado `FALLO`): no se borra la líne
 
 ## Restaurar a otro momento
 
-`--stop-datetime 'YYYY-MM-DD HH:MM:SS'` (hora de Madrid) restaura hasta ese instante; para usar el resultado como base nueva, ver `recuperar-momento.md`.
+`--stop-datetime 'YYYY-MM-DD HH:MM:SS'` (hora de Madrid) restaura hasta ese instante. En el cambio de hora de octubre (03:00 → 02:00) la hora 02:00-02:59 ocurre dos veces y es ambigua: pedir un instante fuera de esa franja o confirmar el resultado con los datos. El script falla si los binlogs subidos no llegan hasta esa hora; para usar el resultado como base nueva, ver `recuperar-momento.md`.

@@ -3,7 +3,7 @@
 # sus binlogs, los carga en un MariaDB temporal, comprueba tablas y recuentos, lo destruye y registra el resultado.
 #
 #   ops/backup/restore-test.sh --env-file restore.env --identity age-identity.txt \
-#       [--stop-datetime 'YYYY-MM-DD HH:MM:SS'] [--network red] [--report informe.tsv] [--record registro.md] [--keep]
+#       [--stop-datetime 'YYYY-MM-DD HH:MM:SS'] [--manifest clave] [--network red] [--report informe.tsv] [--record registro.md] [--keep]
 #
 # restore.env: BACKUP_BUCKET, DB_DATABASE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION (credenciales
 # de solo lectura del bucket de copias) y, solo en pruebas, AWS_ENDPOINT_URL. Imagen: GESFAR_BACKUP_IMAGE.
@@ -15,6 +15,7 @@ source "$HERE/host-lib.sh"
 env_file=""
 identity=""
 stop_datetime=""
+manifest=""
 network=""
 report=""
 record=""
@@ -24,6 +25,7 @@ while (($#)); do
         --env-file) env_file=$2; shift 2 ;;
         --identity) identity=$2; shift 2 ;;
         --stop-datetime) stop_datetime=$2; shift 2 ;;
+        --manifest) manifest=$2; shift 2 ;;
         --network) network=$2; shift 2 ;;
         --report) report=$2; shift 2 ;;
         --record) record=$2; shift 2 ;;
@@ -63,6 +65,9 @@ start_temp_db "$network" "$database"
 restore_args=()
 if [[ -n "$stop_datetime" ]]; then
     restore_args+=(--stop-datetime "$stop_datetime")
+fi
+if [[ -n "$manifest" ]]; then
+    restore_args+=(--manifest "$manifest")
 fi
 summary=$(run_job "$env_file" "$identity" "" restore-db.sh ${restore_args[@]+"${restore_args[@]}"})
 host_log "restauración: $(tr '\n' ' ' <<<"$summary")"
