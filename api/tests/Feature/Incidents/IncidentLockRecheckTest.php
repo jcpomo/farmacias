@@ -110,3 +110,21 @@ it('el alta responde 422 en center_id si el centro desaparece entre la validaciÃ
         ->and(DB::table('files')->count())->toBe(0)
         ->and(Storage::disk('files')->allFiles())->toBe([]);
 });
+
+it('el borrado bloquea antes el cliente que la incidencia', function () {
+    $s = incidentScenario();
+    $incident = makeIncident($s['tenant'], $s['center'], $s['pharmacist']);
+    $queries = [];
+    DB::listen(function ($query) use (&$queries): void {
+        $queries[] = strtolower($query->sql);
+    });
+
+    inTenant($s['tenant'], fn () => app(IncidentService::class)->delete($incident));
+
+    $tenantLock = collect($queries)->search(fn (string $sql): bool => str_contains($sql, 'from `tenants`') && str_contains($sql, 'for update'));
+    $rowLock = collect($queries)->search(fn (string $sql): bool => str_contains($sql, 'from `incidents`') && str_contains($sql, 'for update'));
+
+    expect($tenantLock)->not->toBeFalse()
+        ->and($rowLock)->not->toBeFalse()
+        ->and($tenantLock)->toBeLessThan($rowLock);
+});

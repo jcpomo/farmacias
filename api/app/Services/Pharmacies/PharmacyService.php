@@ -21,16 +21,16 @@ final class PharmacyService
 {
     /** Campos de la farmacia que se auditan con su valor (hito 6C, §3.2). */
     public const AUDITED_FIELDS = [
-        'name', 'nif', 'pharmacy_number', 'address', 'city', 'province', 'zip_code', 'country', 'website',
+        'name', 'pharmacy_number', 'address', 'city', 'province', 'zip_code', 'country', 'website',
         'owner_name', 'owner_last_name', 'professional_college', 'collegiate_number',
         'order_manager', 'order_manager_2', 'robot_manager', 'robot_manager_2', 'current_system',
         'has_robot', 'has_robot_space', 'robot_space_area', 'num_technicians', 'num_pharmacists',
         'has_spd_experience', 'num_spd_patients', 'pharmacy_systems', 'has_center_management_experience',
     ];
 
-    /** Sensibles: el IBAN y todos los teléfonos y emails; se marcan cambiados sin valor. */
+    /** Sensibles: el NIF (suele ser el del titular), el IBAN y todos los teléfonos y emails; se marcan cambiados sin valor. */
     public const REDACTED_FIELDS = [
-        'iban', 'phone', 'owner_phone', 'owner_email',
+        'nif', 'iban', 'phone', 'owner_phone', 'owner_email',
         'order_manager_phone', 'order_manager_email', 'order_manager_2_phone', 'order_manager_2_email',
         'robot_manager_phone', 'robot_manager_email', 'robot_manager_2_phone', 'robot_manager_2_email',
     ];

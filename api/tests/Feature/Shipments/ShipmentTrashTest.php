@@ -186,3 +186,23 @@ it('aísla la papelera entre clientes', function () {
         'list' => '/api/shipments?filter[trashed]=only',
     ]);
 });
+
+it('enviar a la papelera y borrar definitivamente bloquean antes el cliente que el albarán', function (bool $force) {
+    $s = shipmentTrashScenario();
+    $shipment = trashShipment($s, Shipment::STATUS_DRAFT, trashed: $force);
+    $queries = [];
+    DB::listen(function ($query) use (&$queries): void {
+        $queries[] = strtolower($query->sql);
+    });
+
+    inTenant($s['tenant'], fn () => $force
+        ? app(ShipmentService::class)->forceDelete($shipment)
+        : app(ShipmentService::class)->delete($shipment));
+
+    $tenantLock = collect($queries)->search(fn (string $sql): bool => str_contains($sql, 'from `tenants`') && str_contains($sql, 'for update'));
+    $rowLock = collect($queries)->search(fn (string $sql): bool => str_contains($sql, 'from `shipments`') && str_contains($sql, 'for update'));
+
+    expect($tenantLock)->not->toBeFalse()
+        ->and($rowLock)->not->toBeFalse()
+        ->and($tenantLock)->toBeLessThan($rowLock);
+})->with(['a la papelera' => false, 'definitivo' => true]);

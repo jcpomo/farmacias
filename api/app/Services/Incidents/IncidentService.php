@@ -120,6 +120,9 @@ final class IncidentService
     public function delete(Incident $incident): void
     {
         DB::transaction(function () use ($incident): void {
+            // Primero el cliente y después la fila (como el alta y la edición): el registro de auditoría también
+            // toca la fila del cliente y, en otro orden, dos peticiones podrían bloquearse entre sí.
+            $this->lock->acquire();
             $locked = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
             $commentIds = IncidentComment::query()->where('incident_id', $locked->id)->pluck('id');
 

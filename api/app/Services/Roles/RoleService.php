@@ -36,7 +36,7 @@ final class RoleService
                 'is_base' => false,
             ]);
             $role->syncPermissions($permissions);
-            $this->registrar->forgetCachedPermissions();
+            $this->forgetCachedPermissions();
             Audit::record('role.created', $role);
 
             return $role;
@@ -59,7 +59,7 @@ final class RoleService
 
             $role->update(['name' => $name]);
             $role->syncPermissions($permissions);
-            $this->registrar->forgetCachedPermissions();
+            $this->forgetCachedPermissions();
 
             $renamed = AuditDiff::between($before, ['name' => $role->name], ['name']);
 
@@ -92,9 +92,19 @@ final class RoleService
 
         DB::transaction(function () use ($role): void {
             $role->delete();
-            $this->registrar->forgetCachedPermissions();
+            $this->forgetCachedPermissions();
             Audit::record('role.deleted', $role);
         });
+    }
+
+    /**
+     * Vacía la caché de permisos ahora y otra vez tras el commit: entre medias, otra petición podría reconstruirla con
+     * las filas antiguas (aún sin confirmar los cambios) y los permisos quitados seguirían valiendo hasta 24 horas.
+     */
+    private function forgetCachedPermissions(): void
+    {
+        $this->registrar->forgetCachedPermissions();
+        DB::afterCommit(fn () => $this->registrar->forgetCachedPermissions());
     }
 
     public static function assertNotProtected(Role $role): void

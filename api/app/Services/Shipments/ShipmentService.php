@@ -135,6 +135,9 @@ final class ShipmentService
     public function delete(Shipment $shipment): void
     {
         DB::transaction(function () use ($shipment): void {
+            // Primero el cliente y después la fila (como el alta y la edición): el registro de auditoría también
+            // toca la fila del cliente y, en otro orden, dos peticiones podrían bloquearse entre sí.
+            $this->lock->acquire();
             $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
 
             if (in_array($locked->status, Shipment::DRIVING_STATUSES, true)) {
@@ -179,6 +182,9 @@ final class ShipmentService
     {
         /** @var Collection<int, File> $files */
         $files = DB::transaction(function () use ($shipment): Collection {
+            // Primero el cliente y después la fila (como el alta y la edición): el registro de auditoría también
+            // toca la fila del cliente y, en otro orden, dos peticiones podrían bloquearse entre sí.
+            $this->lock->acquire();
             $locked = Shipment::withTrashed()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
 
             if (! $locked->trashed()) {

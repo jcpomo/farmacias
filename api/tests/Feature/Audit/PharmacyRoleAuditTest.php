@@ -5,8 +5,14 @@ declare(strict_types=1);
 use App\Models\AuditLog;
 use App\Models\Pharmacy;
 use App\Services\Pharmacies\PharmacyService;
+use App\Services\Roles\RoleService;
 use App\Support\Permissions\BaseRole;
+use App\Support\Permissions\PermissionCatalog;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Cache\CacheManager;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * @param  list<AuditLog>  $logs
@@ -42,14 +48,15 @@ it('registra el alta, la edición y el borrado de una farmacia con su autor', fu
         ->and($logs[2]->changes)->toBeNull();
 });
 
-it('el IBAN, los teléfonos y los emails de una farmacia se marcan cambiados sin valor', function () {
+it('el NIF, el IBAN, los teléfonos y los emails de una farmacia se marcan cambiados sin valor', function () {
     $tenant = makeTenant();
     $owner = makeTenantUser($tenant, role: BaseRole::OWNER);
-    $pharmacy = inTenant($tenant, fn () => Pharmacy::factory()->create(['name' => 'Farmacia Norte', 'iban' => 'ES7620770024003102575766', 'owner_email' => 'viejo@norte.es']));
+    $pharmacy = inTenant($tenant, fn () => Pharmacy::factory()->create(['name' => 'Farmacia Norte', 'nif' => '12345678Z', 'iban' => 'ES7620770024003102575766', 'owner_email' => 'viejo@norte.es']));
     Sanctum::actingAs($owner);
 
     $this->putJson("/api/pharmacies/{$pharmacy->id}", [
         'name' => 'Farmacia Norte',
+        'nif' => '87654321X',
         'iban' => 'ES9121000418450200051332',
         'owner_email' => 'olga@norte.es',
         'order_manager_phone' => '611222333',
@@ -59,11 +66,13 @@ it('el IBAN, los teléfonos y los emails de una farmacia se marcan cambiados sin
     $stored = (string) json_encode($log->changes);
 
     expect($log->changes)->toBe([
+        'nif' => ['redacted' => true],
         'iban' => ['redacted' => true],
         'owner_email' => ['redacted' => true],
         'order_manager_phone' => ['redacted' => true],
     ])
-        ->and($stored)->not->toContain('ES91')->not->toContain('ES76')->not->toContain('olga@')->not->toContain('viejo@')->not->toContain('611222333');
+        ->and($stored)->not->toContain('ES91')->not->toContain('ES76')->not->toContain('olga@')->not->toContain('viejo@')->not->toContain('611222333')
+        ->not->toContain('12345678Z')->not->toContain('87654321X');
 });
 
 it('guardar una farmacia sin cambios no registra nada', function () {
@@ -113,4 +122,37 @@ it('registra el alta de un rol, su nombre, sus permisos con etiqueta y su borrad
         ->and($logs[3]->changes)->toBe(['permissions' => ['added' => [], 'removed' => ['Ver farmacias']]])
         ->and($logs[4]->subject_label)->toBe('Mozo de almacén')
         ->and($logs[4]->subject_id)->toBe($id);
+});
+
+it('vacía la caché de permisos también después del commit al crear, editar y borrar un rol', function () {
+    $tenant = makeTenant();
+    // Nivel de transacción de cada vaciado: uno dentro de la transacción no basta, porque otra petición podría
+    // reconstruir la caché con los permisos antiguos antes del commit.
+    $registrar = new class(app(CacheManager::class)) extends PermissionRegistrar
+    {
+        /** @var list<int> */
+        public array $levels = [];
+
+        public function forgetCachedPermissions(): bool
+        {
+            $this->levels[] = DB::transactionLevel();
+
+            return parent::forgetCachedPermissions();
+        }
+    };
+    $service = new RoleService(app(TenantContext::class), $registrar, app(PermissionCatalog::class));
+    $outside = DB::transactionLevel();
+
+    inTenant($tenant, function () use ($service, $registrar, $outside): void {
+        $role = $service->create('Mozo', ['pharmacies.view']);
+        expect(end($registrar->levels))->toBe($outside);
+
+        $registrar->levels = [];
+        $service->update($role, 'Mozo de almacén', ['users.view']);
+        expect(end($registrar->levels))->toBe($outside);
+
+        $registrar->levels = [];
+        $service->delete($role);
+        expect(end($registrar->levels))->toBe($outside);
+    });
 });
