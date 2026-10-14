@@ -30,6 +30,8 @@ type Props<R extends GridValidRowModel, F extends ListFilters> = {
   onRowClick?: (row: R) => void
   /** Columnas que se declaran (p. ej. para conservar la ordenación por defecto) pero no se pintan. */
   hiddenFields?: string[]
+  /** Filas con la altura de su contenido (detalle desplegable en la fila, como la auditoría). */
+  autoRowHeight?: boolean
 }
 
 export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
@@ -41,6 +43,7 @@ export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
   toolbar,
   onRowClick,
   hiddenFields,
+  autoRowHeight = false,
 }: Props<R, F>) {
   const { data, isFetching, error, refetch } = query
 
@@ -83,6 +86,7 @@ export function DataTable<R extends GridValidRowModel, F extends ListFilters>({
         disableColumnFilter
         columnVisibilityModel={hiddenFields && Object.fromEntries(hiddenFields.map(field => [field, false]))}
         disableRowSelectionOnClick
+        getRowHeight={autoRowHeight ? () => 'auto' : undefined}
         onRowClick={onRowClick ? ({ row }) => onRowClick(row) : undefined}
         sx={{ border: 0, '& .MuiDataGrid-row': { cursor: onRowClick ? 'pointer' : 'default' } }}
       />

@@ -1,5 +1,6 @@
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined'
 import CreditCardOutlined from '@mui/icons-material/CreditCardOutlined'
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
 import HomeWorkOutlined from '@mui/icons-material/HomeWorkOutlined'
 import LocalPharmacyOutlined from '@mui/icons-material/LocalPharmacyOutlined'
@@ -28,6 +29,8 @@ export const tenantNav: NavItem[] = [
   { label: es.nav.incidents, href: '/incidencias', icon: ReportProblemOutlined, permission: 'incidents.view' },
   { label: es.nav.users, href: '/usuarios', icon: PeopleOutlined, permission: 'users.view' },
   { label: es.nav.roles, href: '/roles', icon: AdminPanelSettingsOutlined, permission: 'roles.manage' },
+  { label: es.nav.audit, href: '/auditoria', icon: HistoryOutlined, permission: 'audit.view' },
+
   { label: es.nav.subscription, href: '/suscripcion', icon: CreditCardOutlined, permission: 'billing.manage' },
 ]
 

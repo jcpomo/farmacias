@@ -117,6 +117,7 @@ export const es = {
     incidents: 'Incidencias',
     users: 'Usuarios',
     roles: 'Roles',
+    audit: 'Auditoría',
     subscription: 'Mi suscripción',
     tenants: 'Clientes',
     demoRequests: 'Solicitudes de demo',

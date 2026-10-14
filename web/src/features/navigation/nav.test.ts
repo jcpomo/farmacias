@@ -24,9 +24,21 @@ describe('navegación', () => {
         'incidents.view',
         'users.view',
         'roles.manage',
+        'audit.view',
         'billing.manage',
       ]).map(i => i.href)
-    ).toEqual(['/', '/farmacias', '/centros', '/albaranes', '/incidencias', '/usuarios', '/roles', '/suscripcion'])
+    ).toEqual([
+      '/',
+      '/farmacias',
+      '/centros',
+      '/albaranes',
+      '/incidencias',
+      '/usuarios',
+      '/roles',
+      '/auditoria',
+      '/suscripcion',
+    ])
+    expect(filterNav(tenantNav, ['audit.view']).map(i => i.href)).toEqual(['/', '/auditoria'])
   })
 
   it('filtra por permisos', () => {
