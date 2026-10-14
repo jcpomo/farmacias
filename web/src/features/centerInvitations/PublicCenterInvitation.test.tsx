@@ -6,6 +6,7 @@ import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
 import type { PublicCenterInvitation as Invitation } from '@/lib/api/types'
 import { makeCenterOptions } from '@/test/fixtures'
+import { fakeTurnstile } from '@/test/turnstile'
 
 import { PublicCenterInvitation } from './PublicCenterInvitation'
 
@@ -177,6 +178,7 @@ describe('PublicCenterInvitation', () => {
     expect(post).toHaveBeenCalledWith(URL, {
       ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`campo_${i + 1}`, `valor ${i + 1}`])),
       consentimiento: true,
+      captcha_token: 'captcha-ok',
     })
     expect(await screen.findByText(t.doneBody('Residencia Los Olivos'))).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t.submit })).not.toBeInTheDocument()
@@ -195,6 +197,51 @@ describe('PublicCenterInvitation', () => {
     expect(await screen.findByText('Revisa este campo.')).toBeInTheDocument()
     expect(screen.getByLabelText('Campo 2 (public)')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Campo 2 (public)')).toHaveFocus())
+  })
+
+  it('sin la comprobación de seguridad resuelta no envía y lo dice junto al widget', async () => {
+    fakeTurnstile.autoSolve = false
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    expect(screen.getByRole('group', { name: es.captcha.label })).toHaveAccessibleDescription(es.captcha.required)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('un token rechazado se muestra junto al widget y el reintento lleva uno nuevo', async () => {
+    const expired = 'La comprobación de seguridad ha caducado o no es válida. Vuelve a intentarlo.'
+    post
+      .mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'x', { captcha_token: [expired] }))
+      .mockResolvedValueOnce({ data: { data: { nombre_centro: 'Residencia Los Olivos' } } })
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    expect(await screen.findByText(expired)).toBeInTheDocument()
+    expect(fakeTurnstile.mounts).toBe(2)
+    expect(screen.getByRole('heading', { name: c.stepTitles[6] })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+    expect(post).toHaveBeenLastCalledWith(URL, expect.objectContaining({ captcha_token: 'captcha-ok-2' }))
+    expect(await screen.findByText(t.doneBody('Residencia Los Olivos'))).toBeInTheDocument()
+  })
+
+  it('Cloudflare sin respuesta (503) avisa con el mensaje de la API y pide otro token', async () => {
+    const unavailable = 'No se ha podido comprobar que no eres un robot. Inténtalo de nuevo en unos minutos.'
+    post.mockRejectedValue(new ApiError(503, 'CAPTCHA_UNAVAILABLE', unavailable))
+    renderPage()
+    await fillUntilLastStep()
+    await userEvent.click(screen.getByLabelText('Consentimiento'))
+
+    await userEvent.click(screen.getByRole('button', { name: t.submit }))
+
+    expect(await screen.findByText(unavailable)).toBeInTheDocument()
+    expect(fakeTurnstile.mounts).toBe(2)
   })
 
   it('un 429 al enviar avisa de demasiadas peticiones y se puede reintentar', async () => {

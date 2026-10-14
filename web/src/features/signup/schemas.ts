@@ -19,13 +19,15 @@ export const signupSchema = z.object({
   accept_privacy: mustAccept,
   /** Campo trampa (spec §6.1): oculto a las personas; si llega relleno, la API responde 201 sin crear nada. */
   website: z.string().optional(),
+  /** Token de Cloudflare Turnstile (hito 7): lo rellena `CaptchaField`, no la persona. */
+  captcha_token: z.string().min(1, es.captcha.required),
 })
 export type SignupInput = z.infer<typeof signupSchema>
 
 export const STEP_FIELDS: readonly (readonly Path<SignupInput>[])[] = [
   ['plan.pharmacies', 'plan.centers', 'plan.users'],
   ['tenant.name', 'tenant.cif', 'pharmacy.name', 'pharmacy.province', 'pharmacy.phone'],
-  ['owner.name', 'owner.last_name', 'owner.email', 'accept_terms', 'accept_privacy'],
+  ['owner.name', 'owner.last_name', 'owner.email', 'accept_terms', 'accept_privacy', 'captcha_token'],
 ]
 export const SIGNUP_FIELDS = STEP_FIELDS.flat()
 
@@ -37,4 +39,5 @@ export const emptySignup: SignupInput = {
   accept_terms: false,
   accept_privacy: false,
   website: '',
+  captcha_token: '',
 }

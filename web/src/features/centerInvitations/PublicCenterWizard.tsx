@@ -4,6 +4,7 @@ import { Alert, Button, Stack, Step, StepLabel, Stepper, Typography } from '@mui
 import { useState } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 
+import { CaptchaField } from '@/features/captcha/CaptchaField'
 import { firstInvalidStep, showIssues, stepIssues, toCenterPayload, type StepContext } from '@/features/centers/schemas'
 import { applyCenterErrors } from '@/features/centers/schemas/errors'
 import { emptyCenterForm, type CenterForm, type CenterStep } from '@/features/centers/schemas/form'
@@ -41,11 +42,17 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
   const [step, setStep] = useState<CenterStep>(1)
   const [formError, setFormError] = useState<string | null>(null)
   const { fieldsRef, headingRef, focusFirstError, focusStep } = useStepFocus()
+  // Turnstile (hito 7) solo en el último paso: fuera del formulario de 4B, que comparte el asistente interno.
+  const [captchaKey, setCaptchaKey] = useState(0)
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const [captchaError, setCaptchaError] = useState<string | null>(null)
 
   // Al terminar (o si el enlace deja de servir) el asistente se desmonta y el aviso desaparece con él.
   useUnsavedChangesGuard(formState.isDirty, c.unsavedConfirm)
 
   const goTo = (next: CenterStep) => {
+    // Al salir del último paso el widget se desmonta y su token deja de servir.
+    if (next !== LAST) setCaptchaToken(null)
     setStep(next)
     focusStep()
   }
@@ -65,6 +72,7 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
 
   const send = async () => {
     setFormError(null)
+    setCaptchaError(null)
     const invalid = firstInvalidStep(getValues(), CTX)
 
     if (invalid !== null) {
@@ -74,14 +82,33 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
       return
     }
 
+    if (!captchaToken) {
+      setCaptchaError(es.captcha.required)
+
+      return
+    }
+
     try {
-      const result = await submit.mutateAsync(toCenterPayload(getValues(), 'public'))
+      const result = await submit.mutateAsync({
+        ...toCenterPayload(getValues(), 'public'),
+        captcha_token: captchaToken,
+      })
       onDone(result.nombre_centro)
     } catch (error) {
       const apiError = toApiError(error)
+      // El token ya se ha gastado (o caducado): cualquier reintento necesita otro (widget nuevo).
+      setCaptchaToken(null)
+      setCaptchaKey(key => key + 1)
 
       if (apiError.status === 404 || apiError.status === 410) {
         onGone(apiError)
+
+        return
+      }
+
+      const captchaMessage = apiError.fieldErrors.captcha_token?.[0]
+      if (captchaMessage) {
+        setCaptchaError(captchaMessage)
 
         return
       }
@@ -131,9 +158,12 @@ export function PublicCenterWizard({ token, invitation, onDone, onGone }: Props)
         </div>
 
         {step === LAST && (
-          <Typography variant="body2" color="text.secondary">
-            {t.consentText(invitation.tenant_name)}
-          </Typography>
+          <>
+            <Typography variant="body2" color="text.secondary">
+              {t.consentText(invitation.tenant_name)}
+            </Typography>
+            <CaptchaField key={captchaKey} onToken={setCaptchaToken} error={captchaError ?? undefined} />
+          </>
         )}
 
         <Stack direction="row" justifyContent="flex-end" spacing={1}>

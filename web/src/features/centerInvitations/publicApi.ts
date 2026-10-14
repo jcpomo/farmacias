@@ -28,10 +28,12 @@ export function usePublicCenterInvitation(token: string) {
   })
 }
 
+/** `toCenterPayload(values, 'public')` de 4B (sin `status` ni `pharmacy_ids`, con `consentimiento`) y el token de Turnstile. */
+export type PublicCenterPayload = CenterStepPayload & { captcha_token: string }
+
 export function useSubmitPublicCenter(token: string) {
   return useMutation({
-    /** `toCenterPayload(values, 'public')` de 4B: sin `status` ni `pharmacy_ids`, con `consentimiento`. */
-    mutationFn: async (payload: CenterStepPayload) =>
+    mutationFn: async (payload: PublicCenterPayload) =>
       (await publicApi.post<{ data: { nombre_centro: string } }>(`/public/center-invitations/${token}`, payload)).data
         .data,
   })

@@ -18,3 +18,11 @@ if (typeof Range !== 'undefined') {
 }
 
 if (typeof document !== 'undefined') document.elementFromPoint ??= () => null
+
+// El widget de Cloudflare Turnstile no funciona en jsdom: todas las pruebas usan el sustituto de `src/test/turnstile`.
+vi.mock('@marsidev/react-turnstile', () => import('./src/test/turnstile'))
+
+beforeEach(async () => {
+  const { fakeTurnstile } = await import('./src/test/turnstile')
+  fakeTurnstile.clear()
+})

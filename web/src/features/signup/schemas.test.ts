@@ -13,6 +13,7 @@ describe('signupSchema', () => {
         'owner.email',
         'accept_terms',
         'accept_privacy',
+        'captcha_token',
       ])
     )
   })
@@ -26,6 +27,7 @@ describe('signupSchema', () => {
         owner: { name: 'Ana', last_name: '', email: 'ana@sol.es' },
         accept_terms: true,
         accept_privacy: true,
+        captcha_token: 'captcha-ok',
       }).success
     ).toBe(true)
   })

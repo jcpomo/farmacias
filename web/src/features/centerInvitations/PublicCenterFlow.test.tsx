@@ -75,6 +75,7 @@ describe('flujo público con pasos y esquemas reales', () => {
     const body = post.mock.calls[0]?.[1] as Record<string, unknown>
     expect(post.mock.calls[0]?.[0]).toBe(`/public/center-invitations/${TOKEN}`)
     expect(body.consentimiento).toBe(true)
+    expect(body.captcha_token).toBe('captcha-ok')
     expect(body).not.toHaveProperty('status')
     expect(body).not.toHaveProperty('pharmacy_ids')
   })

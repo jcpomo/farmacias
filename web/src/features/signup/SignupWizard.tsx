@@ -23,6 +23,7 @@ import { Controller, useForm } from 'react-hook-form'
 
 import { PlanSelector } from '@/features/billing/PlanSelector'
 import { usePricing } from '@/features/billing/api'
+import { CaptchaField } from '@/features/captcha/CaptchaField'
 import { es } from '@/i18n/es'
 import { publicApi } from '@/lib/api/client'
 import { toApiError } from '@/lib/api/errors'
@@ -37,7 +38,9 @@ export function SignupWizard() {
   const [step, setStep] = useState(0)
   const [done, setDone] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
-  const { control, register, handleSubmit, trigger, setError, formState } = useForm<SignupInput>({
+  // Cambiarla monta un widget de Turnstile nuevo: el token es de un solo uso.
+  const [captchaKey, setCaptchaKey] = useState(0)
+  const { control, register, handleSubmit, trigger, setError, setValue, formState } = useForm<SignupInput>({
     resolver: zodResolver(signupSchema),
     defaultValues: emptySignup,
   })
@@ -74,6 +77,9 @@ export function SignupWizard() {
       setDone(response.data.data.message)
     } catch (error) {
       const apiError = toApiError(error)
+      // El token ya se ha gastado (o caducado): cualquier reintento necesita otro.
+      setValue('captcha_token', '')
+      setCaptchaKey(key => key + 1)
       if (applyFieldErrors(apiError, setError, SIGNUP_FIELDS)) {
         const target = STEP_FIELDS.findIndex(fields => fields.some(field => field in apiError.fieldErrors))
         if (target >= 0) setStep(target)
@@ -160,6 +166,14 @@ export function SignupWizard() {
             )}
           />
         ))}
+        {step === 2 && (
+          <CaptchaField
+            key={captchaKey}
+            // Sin validar al llegar el token: el error de la API («ha caducado…») sigue a la vista hasta reintentar.
+            onToken={token => setValue('captcha_token', token ?? '')}
+            error={err('captcha_token')?.message}
+          />
+        )}
       </Stack>
 
       <Stack direction="row" justifyContent="space-between">

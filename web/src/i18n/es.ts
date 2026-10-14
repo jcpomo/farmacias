@@ -50,6 +50,10 @@ export const es = {
     haveAccount: '¿Ya tienes cuenta? Entra',
     tooManyRequests: 'Demasiados intentos de alta desde tu conexión. Espera unos minutos e inténtalo de nuevo.',
   },
+  captcha: {
+    label: 'Comprobación de seguridad',
+    required: 'Completa la comprobación de seguridad.',
+  },
   legal: { termsTitle: 'Condiciones del servicio', privacyTitle: 'Política de privacidad', back: 'Volver' },
   validation: {
     required: 'Este campo es obligatorio.',

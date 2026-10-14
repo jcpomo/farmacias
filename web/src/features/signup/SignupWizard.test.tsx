@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 
 import { es } from '@/i18n/es'
 import { ApiError } from '@/lib/api/errors'
+import { fakeTurnstile } from '@/test/turnstile'
 
 import { SignupWizard } from './SignupWizard'
 
@@ -55,7 +56,12 @@ describe('SignupWizard', () => {
 
     expect(post).toHaveBeenCalledWith(
       '/public/signup',
-      expect.objectContaining({ plan: { pharmacies: 1, centers: 0, users: 1 }, accept_terms: true, website: '' })
+      expect.objectContaining({
+        plan: { pharmacies: 1, centers: 0, users: 1 },
+        accept_terms: true,
+        website: '',
+        captcha_token: 'captcha-ok',
+      })
     )
     expect(await screen.findByText('Cuenta creada. Revisa tu email…')).toBeInTheDocument()
     expect(screen.getByText(es.signup.doneTitle)).toBeVisible()
@@ -88,6 +94,46 @@ describe('SignupWizard', () => {
 
     expect(await screen.findByText('Nombre no válido')).toBeInTheDocument()
     expect(screen.getByLabelText(es.signup.tenantName)).toBeVisible()
+  })
+
+  it('sin la comprobación de seguridad resuelta no envía', async () => {
+    fakeTurnstile.autoSolve = false
+    renderWizard()
+    await screen.findByTestId('plan-total')
+
+    await fillAll()
+
+    expect(await screen.findByText(es.captcha.required)).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('un token rechazado se muestra junto al widget y el reintento lleva un token nuevo', async () => {
+    const expired = 'La comprobación de seguridad ha caducado o no es válida. Vuelve a intentarlo.'
+    post
+      .mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'x', { captcha_token: [expired] }))
+      .mockResolvedValueOnce({ data: { data: { message: 'ok' } } })
+    renderWizard()
+    await screen.findByTestId('plan-total')
+
+    await fillAll()
+
+    expect(await screen.findByText(expired)).toBeInTheDocument()
+    expect(fakeTurnstile.mounts).toBe(2)
+
+    await userEvent.click(screen.getByRole('button', { name: es.signup.submit }))
+    expect(post).toHaveBeenLastCalledWith('/public/signup', expect.objectContaining({ captcha_token: 'captcha-ok-2' }))
+  })
+
+  it('tras cualquier otro error también pide un token nuevo (503 de Cloudflare)', async () => {
+    const unavailable = 'No se ha podido comprobar que no eres un robot. Inténtalo de nuevo en unos minutos.'
+    post.mockRejectedValue(new ApiError(503, 'CAPTCHA_UNAVAILABLE', unavailable))
+    renderWizard()
+    await screen.findByTestId('plan-total')
+
+    await fillAll()
+
+    expect(await screen.findByText(unavailable)).toBeInTheDocument()
+    expect(fakeTurnstile.mounts).toBe(2)
   })
 
   it('muestra un aviso amable si el alta está limitada (429)', async () => {
