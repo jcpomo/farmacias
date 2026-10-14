@@ -123,8 +123,7 @@ export const es = {
   },
   home: {
     greeting: (name: string) => `Hola, ${name}`,
-    pharmacies: 'Tus farmacias',
-    noPharmacies: 'Todavía no tienes farmacias asignadas.',
+    noAccess: 'No tienes acceso al panel.',
   },
   dashboard: {
     pharmacy: 'Farmacia',
