@@ -83,6 +83,27 @@ return [
             'report' => false,
         ],
 
+        // Exportaciones cifradas de clientes (hito 7, §4.4). En producción, EXPORTS_DISK=s3 con el bucket de copias y su
+        // propia clave (solo PutObject); en local, storage/app/private/exports.
+        'exports' => env('EXPORTS_DISK', 'local') === 's3' ? [
+            'driver' => 's3',
+            'key' => env('EXPORTS_AWS_ACCESS_KEY_ID'),
+            'secret' => env('EXPORTS_AWS_SECRET_ACCESS_KEY'),
+            'region' => env('EXPORTS_AWS_DEFAULT_REGION', env('AWS_DEFAULT_REGION')),
+            'bucket' => env('EXPORTS_AWS_BUCKET'),
+            'endpoint' => env('EXPORTS_AWS_ENDPOINT'),
+            'use_path_style_endpoint' => (bool) env('EXPORTS_AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ] : [
+            'driver' => 'local',
+            'root' => storage_path('app/private/exports'),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

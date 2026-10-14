@@ -4,103 +4,22 @@ declare(strict_types=1);
 
 use App\Contracts\BillingGateway;
 use App\Exceptions\TenantHasLiveSubscription;
-use App\Models\CenterInvitation;
-use App\Models\File;
-use App\Models\IncidentMention;
-use App\Models\Pharmacy;
 use App\Models\PlatformEvent;
 use App\Models\Role;
-use App\Models\Shipment;
-use App\Models\ShipmentStatusHistory;
 use App\Models\Tenant;
-use App\Models\TenantConsent;
-use App\Models\TenantSequence;
 use App\Models\User;
-use App\Services\Audit\Audit;
-use App\Services\Files\FileStorage;
+use App\Services\Export\ExportFailed;
 use App\Services\Purge\AuditPurger;
 use App\Services\Purge\CentersPurger;
 use App\Services\Purge\CoreTenantPurger;
 use App\Services\Purge\IncidentsPurger;
 use App\Services\Purge\PurgeResult;
 use App\Services\Purge\TenantPurger;
-use App\Services\Shipments\ShipmentEvidence;
-use App\Support\Permissions\BaseRole;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\FakeBillingGateway;
-
-function fullTenant(array $attributes = []): Tenant
-{
-    $tenant = makeTenant($attributes);
-    $tenant->forceFill(['stripe_id' => 'cus_'.$tenant->id])->save();
-    $owner = makeTenantUser($tenant, role: BaseRole::OWNER);
-    $owner->createToken('web');
-    $pharmacy = inTenant($tenant, fn () => Pharmacy::factory()->create());
-    $owner->pharmacies()->attach($pharmacy->id);
-    TenantConsent::query()->create(['tenant_id' => $tenant->id, 'terms_accepted_at' => now(), 'privacy_accepted_at' => now()]);
-    DB::table('tenant_notices')->insert(['tenant_id' => $tenant->id, 'type' => 'blocked', 'reference' => 'x', 'sent_at' => now()]);
-    $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_'.$tenant->id, 'stripe_status' => 'canceled']);
-    $email = $owner->email;
-    DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
-    DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
-    Storage::disk('files')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
-    inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
-    $center = makeCenter($tenant, [$pharmacy]);
-    $center->technicians()->attach($owner->id);
-
-    inTenant($tenant, function () use ($pharmacy, $owner, $center): void {
-        $invitation = CenterInvitation::factory()->used()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id, 'center_id' => $center->id]);
-        $center->forceFill(['center_invitation_id' => $invitation->id])->save();
-    });
-    inTenant($tenant, fn () => app(FileStorage::class)->store($center, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
-    $trashed = makeCenter($tenant, [$pharmacy]);
-    inTenant($tenant, fn () => $trashed->delete());
-
-    // Albaranes (hito 5): uno entregado con todas sus tablas hijas, firma y foto, otro en la papelera y la secuencia.
-    $delivered = makeShipment($tenant, $pharmacy, $center, ['status' => Shipment::STATUS_DELIVERED, 'driver_id' => $owner->id, 'created_by' => $owner->id]);
-    inTenant($tenant, function () use ($delivered, $owner): void {
-        DB::transaction(fn (): int => TenantSequence::next('shipments.2026'));
-        $delivered->items()->create(['position' => 0, 'name' => 'Omeprazol', 'quantity' => 1]);
-        $delivered->temperatureLogs()->create(['cooler_type' => 'room', 'temp_celsius' => 20, 'recorded_at' => now(), 'is_out_of_range' => false, 'recorded_by' => $owner->id]);
-        $delivered->locations()->create(['lat' => 39.47, 'lng' => -0.37, 'recorded_at' => now()]);
-        ShipmentStatusHistory::record($delivered, null, Shipment::STATUS_DRAFT, $owner, null);
-        app(ShipmentEvidence::class)->storeSignature($delivered, base64_decode(SIGNATURE_PNG_BASE64), 'María', null, now(), $owner);
-        app(ShipmentEvidence::class)->storePhoto($delivered, UploadedFile::fake()->image('foto.jpg'), $owner);
-    });
-    $trashedShipment = makeShipment($tenant, $pharmacy, $center);
-    inTenant($tenant, fn () => $trashedShipment->delete());
-
-    // Avisos (hito 6A): uno de facturación y otro de albarán del Titular en la campana.
-    makeBellNotification($owner, 'Tu prueba termina pronto');
-    makeBellNotification($owner);
-
-    // Incidencias (hito 6B): una con adjunto, un comentario con adjunto, una mención y la secuencia del año.
-    $incident = makeIncident($tenant, $center, $owner);
-    $comment = makeIncidentComment($incident, $owner);
-    inTenant($tenant, function () use ($incident, $comment, $owner): void {
-        DB::transaction(fn (): int => TenantSequence::next('incidents.2026'));
-        IncidentMention::query()->create(['incident_id' => $incident->id, 'incident_comment_id' => $comment->id, 'user_id' => $owner->id]);
-        app(FileStorage::class)->store($incident, pdfUpload('parte.pdf'), File::CATEGORY_ATTACHMENT, $owner);
-        app(FileStorage::class)->store($comment, pdfUpload('foto.pdf'), File::CATEGORY_ATTACHMENT, $owner);
-    });
-
-    // Auditoría (hito 6C): un registro del Titular.
-    inTenant($tenant, fn () => Audit::record('pharmacy.created', $pharmacy, [], $owner));
-
-    return $tenant;
-}
-
-/**
- * @return list<string>
- */
-function tablesWith(string $column): array
-{
-    return collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), false))->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
-}
 
 it('borra todos los datos del cliente vencido y deja intactos los demás', function () {
     Storage::fake('files');
@@ -273,4 +192,57 @@ it('AuditPurger va justo antes de CoreTenantPurger', function () {
 
     expect($position(AuditPurger::class))->toBeInt()
         ->and($position(AuditPurger::class))->toBe($position(CoreTenantPurger::class) - 1);
+});
+
+it('con EXPORT_BEFORE_PURGE exporta el cliente cifrado antes de borrarlo', function () {
+    Storage::fake('files');
+    Storage::fake('exports');
+    fakeAgeEncryption();
+    config(['gesfar.export.before_purge' => true]);
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+
+    $this->artisan('gesfar:purge-tenants')->assertSuccessful();
+
+    $exports = Storage::disk('exports')->files('exports');
+    expect(Tenant::query()->find($tenant->id))->toBeNull()
+        ->and($exports)->toHaveCount(1)
+        ->and($exports[0])->toStartWith("exports/tenant-{$tenant->id}-");
+});
+
+it('si la exportación previa falla no borra nada', function () {
+    Storage::fake('files');
+    Storage::fake('exports');
+    Exceptions::fake();
+    config(['gesfar.export.before_purge' => true, 'gesfar.export.age_recipient' => 'age1'.str_repeat('q', 58)]);
+    Process::fake(['*' => Process::result(errorOutput: 'age: error', exitCode: 1)]);
+    $tenant = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+
+    $this->artisan('gesfar:purge-tenants')->assertSuccessful();
+
+    expect(Tenant::query()->find($tenant->id))->not->toBeNull()
+        ->and(User::query()->where('tenant_id', $tenant->id)->count())->toBe(1)
+        ->and(Storage::disk('exports')->allFiles())->toBe([])
+        ->and(billing()->preparedTenants)->toBe([]);
+    Exceptions::assertReported(ExportFailed::class);
+});
+
+it('no exporta un cliente que ya no toca borrar, ni ninguno sin EXPORT_BEFORE_PURGE', function () {
+    Storage::fake('files');
+    Storage::fake('exports');
+    fakeAgeEncryption();
+    config(['gesfar.export.before_purge' => true]);
+    $active = fullTenant(['billing_status' => 'active']);
+
+    expect(app(TenantPurger::class)->purge($active, force: true))->toBe(PurgeResult::StateChanged);
+    Process::assertNothingRan();
+
+    config(['gesfar.export.before_purge' => false]);
+    $expired = fullTenant(['billing_status' => 'expired', 'purge_scheduled_at' => now()->subMinute()]);
+
+    expect(app(TenantPurger::class)->purge($expired))->toBe(PurgeResult::Purged);
+    Process::assertNothingRan();
+});
+
+it('EXPORT_BEFORE_PURGE vale false salvo en producción', function () {
+    expect(config('gesfar.export.before_purge'))->toBeFalse();
 });

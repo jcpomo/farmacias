@@ -16,6 +16,7 @@ return [
         'shipment' => 'Albarán',
         'incident' => 'Incidencia',
         'auth' => 'Acceso',
+        'tenant' => 'Cliente',
     ],
 
     // Catálogo de eventos (§3.3). Audit::record rechaza un evento que no esté aquí.
@@ -68,6 +69,7 @@ return [
         'auth.login' => 'Inicio de sesión',
         'auth.login_failed' => 'Inicio de sesión fallido',
         'auth.two_factor_failed' => 'Código de verificación incorrecto',
+        'tenant.exported' => 'Datos del cliente exportados',
     ],
 
     // Etiquetas de los campos de `changes` por tipo de ficha (las listas de cada servicio deben tener la suya).

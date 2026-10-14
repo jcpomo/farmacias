@@ -10,6 +10,7 @@ use App\Enums\BillingStatus;
 use App\Exceptions\TenantHasLiveSubscription;
 use App\Models\PlatformEvent;
 use App\Models\Tenant;
+use App\Services\Export\TenantExporter;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -21,6 +22,7 @@ final class TenantPurger
     public function __construct(
         private readonly BillingGateway $gateway,
         private readonly TenantFilesPurger $files,
+        private readonly TenantExporter $exporter,
         private readonly iterable $purgers,
     ) {}
 
@@ -31,13 +33,22 @@ final class TenantPurger
     {
         $id = $tenant->id;
 
+        // Hito 7, §4.4: copia cifrada antes de borrar, solo si de verdad toca borrar. Si falla, lanza y no se borra nada.
+        if ((bool) config('gesfar.export.before_purge')) {
+            $current = Tenant::query()->find($id);
+
+            if ($current === null || ! self::isDue($current, $force)) {
+                return PurgeResult::StateChanged;
+            }
+
+            $this->exporter->export($current);
+        }
+
         try {
             $purged = DB::transaction(function () use ($id, $force): bool {
                 // Se revalida con bloqueo: el cliente pudo pagar/reactivarse tras cargarlo el comando.
                 $locked = Tenant::query()->lockForUpdate()->find($id);
-                if ($locked === null
-                    || $locked->billing_status !== BillingStatus::Expired
-                    || (! $force && $locked->purge_scheduled_at?->isPast() !== true)) {
+                if ($locked === null || ! self::isDue($locked, $force)) {
                     return false;
                 }
 
@@ -71,5 +82,14 @@ final class TenantPurger
         }
 
         return PurgeResult::Purged;
+    }
+
+    /**
+     * Toca borrarlo: bloqueado (Expired) y con la fecha de borrado vencida; `$force` omite solo la fecha.
+     */
+    private static function isDue(Tenant $tenant, bool $force): bool
+    {
+        return $tenant->billing_status === BillingStatus::Expired
+            && ($force || $tenant->purge_scheduled_at?->isPast() === true);
     }
 }

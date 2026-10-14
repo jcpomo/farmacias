@@ -7,14 +7,23 @@ use App\Contracts\CaptchaVerifier;
 use App\Contracts\Geocoder;
 use App\Models\AuditLog;
 use App\Models\Center;
+use App\Models\CenterInvitation;
+use App\Models\File;
 use App\Models\Incident;
 use App\Models\IncidentComment;
+use App\Models\IncidentMention;
 use App\Models\Notification as BellNotification;
 use App\Models\Pharmacy;
 use App\Models\Shipment;
+use App\Models\ShipmentStatusHistory;
 use App\Models\Tenant;
+use App\Models\TenantConsent;
+use App\Models\TenantSequence;
 use App\Models\User;
+use App\Services\Audit\Audit;
 use App\Services\Auth\TwoFactorAuthenticator;
+use App\Services\Files\FileStorage;
+use App\Services\Shipments\ShipmentEvidence;
 use App\Support\Notifications\BellData;
 use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\TenantRoleProvisioner;
@@ -24,8 +33,13 @@ use Database\Factories\CenterFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\FakeBillingGateway;
@@ -376,4 +390,93 @@ function wrongTotp(string $secret): string
     }
 
     throw new LogicException('No hay un código incorrecto disponible.');
+}
+
+function fullTenant(array $attributes = []): Tenant
+{
+    $tenant = makeTenant($attributes);
+    $tenant->forceFill(['stripe_id' => 'cus_'.$tenant->id])->save();
+    $owner = makeTenantUser($tenant, role: BaseRole::OWNER);
+    $owner->createToken('web');
+    $pharmacy = inTenant($tenant, fn () => Pharmacy::factory()->create());
+    $owner->pharmacies()->attach($pharmacy->id);
+    TenantConsent::query()->create(['tenant_id' => $tenant->id, 'terms_accepted_at' => now(), 'privacy_accepted_at' => now()]);
+    DB::table('tenant_notices')->insert(['tenant_id' => $tenant->id, 'type' => 'blocked', 'reference' => 'x', 'sent_at' => now()]);
+    $tenant->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_'.$tenant->id, 'stripe_status' => 'canceled']);
+    $email = $owner->email;
+    DB::table('password_reset_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
+    DB::table('password_set_tokens')->insert(['email' => $email, 'token' => 'x', 'created_at' => now()]);
+    Storage::disk('files')->put("tenants/{$tenant->id}/documentos/a.pdf", 'pdf');
+    inTenant($tenant, fn () => app(FileStorage::class)->store($pharmacy, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $center = makeCenter($tenant, [$pharmacy]);
+    $center->technicians()->attach($owner->id);
+
+    inTenant($tenant, function () use ($pharmacy, $owner, $center): void {
+        $invitation = CenterInvitation::factory()->used()->create(['pharmacy_ids' => [$pharmacy->id], 'created_by' => $owner->id, 'center_id' => $center->id]);
+        $center->forceFill(['center_invitation_id' => $invitation->id])->save();
+    });
+    inTenant($tenant, fn () => app(FileStorage::class)->store($center, pdfUpload(), File::CATEGORY_DOCUMENT, $owner));
+    $trashed = makeCenter($tenant, [$pharmacy]);
+    inTenant($tenant, fn () => $trashed->delete());
+
+    // Albaranes (hito 5): uno entregado con todas sus tablas hijas, firma y foto, otro en la papelera y la secuencia.
+    $delivered = makeShipment($tenant, $pharmacy, $center, ['status' => Shipment::STATUS_DELIVERED, 'driver_id' => $owner->id, 'created_by' => $owner->id]);
+    inTenant($tenant, function () use ($delivered, $owner): void {
+        DB::transaction(fn (): int => TenantSequence::next('shipments.2026'));
+        $delivered->items()->create(['position' => 0, 'name' => 'Omeprazol', 'quantity' => 1]);
+        $delivered->temperatureLogs()->create(['cooler_type' => 'room', 'temp_celsius' => 20, 'recorded_at' => now(), 'is_out_of_range' => false, 'recorded_by' => $owner->id]);
+        $delivered->locations()->create(['lat' => 39.47, 'lng' => -0.37, 'recorded_at' => now()]);
+        ShipmentStatusHistory::record($delivered, null, Shipment::STATUS_DRAFT, $owner, null);
+        app(ShipmentEvidence::class)->storeSignature($delivered, base64_decode(SIGNATURE_PNG_BASE64), 'María', null, now(), $owner);
+        app(ShipmentEvidence::class)->storePhoto($delivered, UploadedFile::fake()->image('foto.jpg'), $owner);
+    });
+    $trashedShipment = makeShipment($tenant, $pharmacy, $center);
+    inTenant($tenant, fn () => $trashedShipment->delete());
+
+    // Avisos (hito 6A): uno de facturación y otro de albarán del Titular en la campana.
+    makeBellNotification($owner, 'Tu prueba termina pronto');
+    makeBellNotification($owner);
+
+    // Incidencias (hito 6B): una con adjunto, un comentario con adjunto, una mención y la secuencia del año.
+    $incident = makeIncident($tenant, $center, $owner);
+    $comment = makeIncidentComment($incident, $owner);
+    inTenant($tenant, function () use ($incident, $comment, $owner): void {
+        DB::transaction(fn (): int => TenantSequence::next('incidents.2026'));
+        IncidentMention::query()->create(['incident_id' => $incident->id, 'incident_comment_id' => $comment->id, 'user_id' => $owner->id]);
+        app(FileStorage::class)->store($incident, pdfUpload('parte.pdf'), File::CATEGORY_ATTACHMENT, $owner);
+        app(FileStorage::class)->store($comment, pdfUpload('foto.pdf'), File::CATEGORY_ATTACHMENT, $owner);
+    });
+
+    // Auditoría (hito 6C): un registro del Titular.
+    inTenant($tenant, fn () => Audit::record('pharmacy.created', $pharmacy, [], $owner));
+
+    return $tenant;
+}
+
+/**
+ * @return list<string>
+ */
+function tablesWith(string $column): array
+{
+    return collect(Schema::getTableListing(Schema::getCurrentSchemaListing(), false))->filter(fn (string $t) => Schema::hasColumn($t, $column))->values()->all();
+}
+
+/**
+ * Cifrado con age simulado para las exportaciones: fija una clave pública de ejemplo y copia el ZIP tal cual en el
+ * archivo de salida (así las pruebas pueden abrirlo). TenantExporter llama a
+ * [age, --encrypt, -r, <clave>, -o, <salida>, <entrada>].
+ */
+function fakeAgeEncryption(): void
+{
+    config(['gesfar.export.age_recipient' => 'age1'.str_repeat('q', 58)]);
+
+    Process::fake([
+        '*age*' => function (PendingProcess $process) {
+            /** @var list<string> $command */
+            $command = $process->command;
+            copy($command[6], $command[5]);
+
+            return Process::result();
+        },
+    ]);
 }

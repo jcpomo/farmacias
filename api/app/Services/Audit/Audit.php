@@ -94,6 +94,7 @@ final class Audit
             $subject instanceof Center => $subject->nombre_centro,
             $subject instanceof Shipment => $subject->code,
             $subject instanceof Incident => $subject->code,
+            $subject instanceof Tenant => $subject->name,
             default => throw new LogicException('Ficha de auditoría no prevista: '.$subject::class),
         };
     }

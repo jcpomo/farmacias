@@ -55,6 +55,7 @@ it('el catálogo de eventos de la especificación tiene una etiqueta para cada e
         'shipment.restored', 'shipment.force_deleted',
         'incident.created', 'incident.updated', 'incident.started', 'incident.resolved', 'incident.reopened', 'incident.deleted',
         'auth.login', 'auth.login_failed', 'auth.two_factor_failed',
+        'tenant.exported',
     ];
     $events = (array) config('gesfar.audit.events');
 
@@ -70,6 +71,6 @@ it('el catálogo de eventos de la especificación tiene una etiqueta para cada e
 
 it('los tipos de ficha y la retención salen de la configuración', function () {
     expect(array_keys((array) config('gesfar.audit.subject_types')))->toBe(AuditLog::SUBJECT_TYPES)
-        ->and(AuditLog::SUBJECT_TYPES)->toBe(['pharmacy', 'user', 'role', 'center', 'shipment', 'incident', 'auth'])
+        ->and(AuditLog::SUBJECT_TYPES)->toBe(['pharmacy', 'user', 'role', 'center', 'shipment', 'incident', 'auth', 'tenant'])
         ->and(config('gesfar.audit.retention_days'))->toBe(730);
 });

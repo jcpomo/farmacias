@@ -32,7 +32,7 @@ class AuditLog extends Model
     public const UPDATED_AT = null;
 
     /** Tipos de ficha: el prefijo de cada evento (pharmacy.updated → pharmacy). */
-    public const SUBJECT_TYPES = ['pharmacy', 'user', 'role', 'center', 'shipment', 'incident', 'auth'];
+    public const SUBJECT_TYPES = ['pharmacy', 'user', 'role', 'center', 'shipment', 'incident', 'auth', 'tenant'];
 
     protected $fillable = ['actor_id', 'actor_name', 'event', 'subject_type', 'subject_id', 'subject_label', 'changes', 'ip'];
 
