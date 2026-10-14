@@ -6,6 +6,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\Billing\BillingController;
 use App\Http\Controllers\Billing\StripeWebhookController;
 use App\Http\Controllers\Centers\CenterAvatarController;
@@ -45,6 +46,7 @@ use App\Http\Controllers\Shipments\ShipmentController;
 use App\Http\Controllers\Shipments\ShipmentEvidenceController;
 use App\Http\Controllers\Shipments\ShipmentPdfController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\ResolveCenterInvitation;
 use App\Models\Center;
 use App\Models\CenterInvitation;
@@ -67,6 +69,18 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/logout', [AuthController::class, 'logout']);
     });
 });
+
+// Verificación en dos pasos de la propia cuenta (hito 7, §4.1): también con el token de configuración y para el
+// Super-administrador, por eso va fuera de los grupos tenant y platform. EnsureTenantActive = cuenta activa (AccountAccess).
+Route::middleware(['auth:sanctum', EnsureTenantActive::class, 'throttle:two-factor-manage'])
+    ->prefix('me/two-factor')
+    ->controller(TwoFactorController::class)
+    ->group(function (): void {
+        Route::post('/', 'store');
+        Route::post('/confirm', 'confirm');
+        Route::post('/recovery-codes', 'recoveryCodes');
+        Route::delete('/', 'destroy');
+    });
 
 Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
     Route::get('/account', AccountController::class);

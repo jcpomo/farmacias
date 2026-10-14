@@ -85,6 +85,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('center-invitation', fn (Request $request) => Limit::perMinute(30)->by('center-invitation|'.$request->ip()));
         // Comprobación de salud (hito 7, §3.4): el healthcheck de Docker y el monitor externo van muy por debajo.
         RateLimiter::for('health', fn (Request $request) => Limit::perMinute(60)->by('health|'.$request->ip()));
+        // Gestión de la propia verificación en dos pasos (hito 7, §4.1): frena la fuerza bruta del código al confirmar.
+        RateLimiter::for('two-factor-manage', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(10)->by('two-factor-manage|'.($user instanceof User ? 'user:'.$user->id : 'ip:'.$request->ip()));
+        });
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).

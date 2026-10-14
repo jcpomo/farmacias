@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Exceptions\ApiException;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -45,6 +46,10 @@ final class TwoFactorAuthenticator
      */
     public function startSetup(User $user): string
     {
+        if ($user->hasTwoFactorEnabled()) {
+            throw ApiException::invalidTransition('La verificación en dos pasos ya está activada.');
+        }
+
         $secret = $this->generateSecret();
 
         $user->forceFill([
@@ -59,12 +64,20 @@ final class TwoFactorAuthenticator
 
     /**
      * Confirma el secreto con un código de la app y devuelve los códigos de recuperación en claro (única vez que salen).
-     * null si el código no vale.
+     * null si el código no vale. 422 INVALID_TRANSITION si ya estaba activada o no hay secreto.
      *
      * @return list<string>|null
      */
-    public function confirm(User $user, string $code): ?array
+    public function confirm(User $user, #[\SensitiveParameter] string $code): ?array
     {
+        if ($user->hasTwoFactorEnabled()) {
+            throw ApiException::invalidTransition('La verificación en dos pasos ya está activada.');
+        }
+
+        if ($user->two_factor_secret === null) {
+            throw ApiException::invalidTransition('Primero genera el código QR de la verificación en dos pasos.');
+        }
+
         if (! $this->verifyCode($user, $code)) {
             return null;
         }
@@ -81,7 +94,7 @@ final class TwoFactorAuthenticator
     /**
      * Comprueba un código TOTP de 6 cifras y guarda su intervalo: el mismo código (o uno anterior) no vuelve a valer.
      */
-    public function verifyCode(User $user, string $code): bool
+    public function verifyCode(User $user, #[\SensitiveParameter] string $code): bool
     {
         $secret = $user->two_factor_secret;
         $code = (string) preg_replace('/\s+/', '', $code);
@@ -104,7 +117,7 @@ final class TwoFactorAuthenticator
     /**
      * Gasta un código de recuperación (sin distinguir mayúsculas, espacios ni guiones). false si no existe o ya se usó.
      */
-    public function useRecoveryCode(User $user, string $code): bool
+    public function useRecoveryCode(User $user, #[\SensitiveParameter] string $code): bool
     {
         $normalized = self::normalizeRecoveryCode($code);
 

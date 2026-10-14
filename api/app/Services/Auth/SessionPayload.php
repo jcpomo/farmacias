@@ -6,6 +6,7 @@ namespace App\Services\Auth;
 
 use App\Models\Pharmacy;
 use App\Models\User;
+use App\Support\Auth\TwoFactorPolicy;
 use App\Support\Billing\PlanUsage;
 use App\Support\Tenancy\TenantContext;
 
@@ -28,6 +29,11 @@ final class SessionPayload
                 'last_name' => $user->last_name,
                 'email' => $user->email,
                 'is_superadmin' => $user->is_superadmin,
+            ],
+            // Verificación en dos pasos (hito 7, §4.1): la web obliga a configurarla si required && !enabled.
+            'two_factor' => [
+                'enabled' => $user->hasTwoFactorEnabled(),
+                'required' => TwoFactorPolicy::required($user),
             ],
         ];
 

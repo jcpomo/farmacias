@@ -6,6 +6,7 @@ namespace App\Support\Auth;
 
 use App\Models\User;
 use App\Support\Tenancy\TenantContext;
+use Spatie\Permission\Exceptions\PermissionDoesNotExist;
 
 /**
  * Quién debe tener la verificación en dos pasos (hito 7, §4.1): el Super-administrador, el rol Titular y quien tiene
@@ -32,8 +33,20 @@ final class TwoFactorPolicy
         return app(TenantContext::class)->runAs($tenant, function () use ($user): bool {
             $user->unsetRelation('roles')->unsetRelation('permissions');
 
-            return $user->isOwner() || $user->checkPermissionTo('roles.manage');
+            return $user->isOwner() || self::canManageRoles($user);
         });
+    }
+
+    /**
+     * Sin `roles.manage` sincronizado (instalación nueva, antes de gesfar:sync-permissions) no lo tiene nadie: no se lanza.
+     */
+    private static function canManageRoles(User $user): bool
+    {
+        try {
+            return $user->hasPermissionTo('roles.manage');
+        } catch (PermissionDoesNotExist) {
+            return false;
+        }
     }
 
     /**

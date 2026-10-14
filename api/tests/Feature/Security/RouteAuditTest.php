@@ -38,6 +38,16 @@ const SUBSCRIPTION_EXEMPT_ROUTES = [
 ];
 
 /**
+ * Rutas de la propia cuenta fuera de los grupos tenant y platform (hito 7, §4.1): sirven con el token de configuración
+ * de la verificación en dos pasos y también al Super-administrador.
+ */
+const ACCOUNT_ROUTES = [
+    'api/me/two-factor',
+    'api/me/two-factor/confirm',
+    'api/me/two-factor/recovery-codes',
+];
+
+/**
  * @return list<RouteDefinition>
  */
 function apiRoutes(): array
@@ -60,7 +70,7 @@ it('todas las rutas de la API exigen autenticación salvo la lista pública', fu
 it('las rutas de plataforma usan platform y el resto de rutas privadas usan tenant', function () {
     foreach (apiRoutes() as $route) {
         $uri = $route->uri();
-        if (in_array($uri, PUBLIC_API_ROUTES, true) || str_starts_with($uri, 'api/auth/')) {
+        if (in_array($uri, PUBLIC_API_ROUTES, true) || str_starts_with($uri, 'api/auth/') || in_array($uri, ACCOUNT_ROUTES, true)) {
             continue;
         }
         $middleware = $route->gatherMiddleware();
@@ -206,4 +216,21 @@ it('la auditoría detecta una ruta tenant.billing sin can:', function () {
     $bare = Route::middleware(['auth:sanctum', 'tenant.billing'])->get('api/__audit-test/billing-sin-policy', fn () => 'x');
 
     expect(lacksAuthorization($bare))->toBeTrue();
+});
+
+it('las rutas de la propia cuenta exigen sesión, cuenta activa y su limitador', function () {
+    $found = [];
+    foreach (apiRoutes() as $route) {
+        if (! in_array($route->uri(), ACCOUNT_ROUTES, true)) {
+            continue;
+        }
+        $found[$route->uri()] = true;
+        $middleware = $route->gatherMiddleware();
+
+        expect($middleware)->toContain('auth:sanctum')
+            ->and($middleware)->toContain(EnsureTenantActive::class)
+            ->and($middleware)->toContain('throttle:two-factor-manage');
+    }
+
+    expect(array_keys($found))->toEqualCanonicalizing(ACCOUNT_ROUTES);
 });
