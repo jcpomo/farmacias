@@ -11,30 +11,66 @@ import { useForm } from 'react-hook-form'
 import { es } from '@/i18n/es'
 import { loginErrorMessage } from '@/lib/auth/loginErrors'
 import { safeCallbackUrl } from '@/lib/auth/safeCallbackUrl'
+import { challengeFromError } from '@/lib/auth/twoFactor'
 
 import { loginSchema, type LoginInput } from './schemas'
+import { TwoFactorChallengeForm } from './TwoFactorChallengeForm'
 
 export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter()
+  const [challenge, setChallenge] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const finish = () => {
+    // El layout de destino redirige a /platform si es super-administrador y a /configurar-verificacion si la
+    // verificación es obligatoria y aún no está activada.
+    router.replace(safeCallbackUrl(callbackUrl))
+    router.refresh()
+  }
+
+  if (challenge) {
+    return (
+      <TwoFactorChallengeForm
+        challenge={challenge}
+        onSuccess={finish}
+        onRestart={message => {
+          setChallenge(null)
+          setError(message)
+        }}
+      />
+    )
+  }
+
+  return <CredentialsForm error={error} onError={setError} onChallenge={setChallenge} onSuccess={finish} />
+}
+
+type CredentialsProps = {
+  error: string | null
+  onError: (message: string | null) => void
+  onChallenge: (challenge: string) => void
+  onSuccess: () => void
+}
+
+function CredentialsForm({ error, onError, onChallenge, onSuccess }: CredentialsProps) {
   const { register, handleSubmit, formState } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   })
 
   const onSubmit = handleSubmit(async values => {
-    setError(null)
+    onError(null)
     const result = await signIn('credentials', { ...values, redirect: false })
 
-    if (!result || result.error) {
-      setError(loginErrorMessage(result?.error))
+    if (result && !result.error) {
+      onSuccess()
 
       return
     }
 
-    // El layout de destino redirige a /platform si es super-administrador.
-    router.replace(safeCallbackUrl(callbackUrl))
-    router.refresh()
+    const challenge = challengeFromError(result?.error)
+
+    if (challenge) onChallenge(challenge)
+    else onError(loginErrorMessage(result?.error))
   })
 
   return (

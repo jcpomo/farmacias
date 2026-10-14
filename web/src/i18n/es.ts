@@ -85,6 +85,18 @@ export const es = {
       forgot: '¿Has olvidado tu contraseña?',
       noAccount: '¿No tienes cuenta? Prueba Gesfar 15 días gratis',
     },
+    twoFactor: {
+      appIntro: 'Escribe el código de 6 cifras que muestra tu app de autenticación.',
+      recoveryIntro: 'Escribe uno de tus códigos de recuperación. Cada uno sirve una sola vez.',
+      codeLabel: 'Código de verificación',
+      recoveryLabel: 'Código de recuperación',
+      submit: 'Verificar',
+      useRecovery: 'Usar un código de recuperación',
+      useApp: 'Usar el código de la app',
+      back: 'Volver al acceso',
+      codeFormat: 'Escribe los 6 números que muestra tu app.',
+      recoveryFormat: 'Los códigos de recuperación tienen 10 letras o números.',
+    },
     forgot: {
       title: 'Recupera tu contraseña',
       subtitle: 'Te enviaremos un enlace para crear una nueva.',
