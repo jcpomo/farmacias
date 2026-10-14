@@ -1,14 +1,16 @@
-import { formatBytes, formatDate, formatDateTime, formatMoney, fullName } from './format'
+import { formatBytes, formatDate, formatDateTime, formatMoney, formatTime, fullName } from './format'
 
 describe('format', () => {
   it('formatea en horario de Madrid', () => {
     expect(formatDateTime('2026-07-01T10:30:00Z')).toBe('01/07/2026, 12:30')
     expect(formatDate('2026-01-15T23:30:00Z')).toBe('16/01/2026')
+    expect(formatTime('2026-10-13T07:05:00Z')).toBe('09:05')
   })
 
   it('devuelve un guion si no hay fecha', () => {
     expect(formatDateTime(null)).toBe('—')
     expect(formatDate(undefined)).toBe('—')
+    expect(formatTime(null)).toBe('—')
   })
 })
 

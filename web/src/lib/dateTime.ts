@@ -43,3 +43,18 @@ const madridDate = new Intl.DateTimeFormat('en-CA', {
 export function todayDate(now: Date = new Date()): string {
   return madridDate.format(now)
 }
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10)
+
+/**
+ * Semana actual (lunes a domingo, `YYYY-MM-DD`) en Europe/Madrid, como «esta semana» del panel en la API (spec 6C §2).
+ */
+export function weekRange(now: Date = new Date()): { from: string; to: string } {
+  const [year, month, day] = todayDate(now).split('-').map(Number)
+  const today = new Date(Date.UTC(year, month - 1, day))
+  // getUTCDay: 0 = domingo; se cuenta desde el lunes.
+  const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000)
+  const sunday = new Date(monday.getTime() + 6 * 86_400_000)
+
+  return { from: isoDay(monday), to: isoDay(sunday) }
+}

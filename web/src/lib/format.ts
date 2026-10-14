@@ -18,6 +18,13 @@ const dateFormatter = new Intl.DateTimeFormat('es-ES', {
   year: 'numeric',
 })
 
+const timeFormatter = new Intl.DateTimeFormat('es-ES', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' })
+
+/** Solo la hora (`HH:mm`, Madrid): listas del día, como «Albaranes de hoy» del panel. */
+export function formatTime(iso: string | null | undefined): string {
+  return iso ? timeFormatter.format(new Date(iso)) : es.common.empty
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   return iso ? dateTimeFormatter.format(new Date(iso)) : es.common.empty
 }
