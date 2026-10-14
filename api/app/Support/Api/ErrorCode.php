@@ -25,6 +25,8 @@ enum ErrorCode: string
     case PlanBelowUsage = 'PLAN_BELOW_USAGE';
     case GeocoderUnavailable = 'GEOCODER_UNAVAILABLE';
     case InvitationExpired = 'INVITATION_EXPIRED';
+    case TwoFactorRequired = 'TWO_FACTOR_REQUIRED';
+    case TwoFactorChallengeExpired = 'TWO_FACTOR_CHALLENGE_EXPIRED';
     case HttpError = 'HTTP_ERROR';
     case ServerError = 'SERVER_ERROR';
 }

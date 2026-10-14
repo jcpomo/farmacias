@@ -33,6 +33,9 @@ return [
         'user.deleted' => 'Usuario eliminado',
         'user.invitation_resent' => 'Invitación reenviada',
         'user.password_changed' => 'Contraseña cambiada',
+        'user.two_factor_enabled' => 'Verificación en dos pasos activada',
+        'user.two_factor_disabled' => 'Verificación en dos pasos desactivada',
+        'user.two_factor_reset' => 'Verificación en dos pasos restablecida',
         'role.created' => 'Rol creado',
         'role.updated' => 'Rol renombrado',
         'role.permissions_changed' => 'Permisos del rol cambiados',
@@ -64,6 +67,7 @@ return [
         'incident.deleted' => 'Incidencia eliminada',
         'auth.login' => 'Inicio de sesión',
         'auth.login_failed' => 'Inicio de sesión fallido',
+        'auth.two_factor_failed' => 'Código de verificación incorrecto',
     ],
 
     // Etiquetas de los campos de `changes` por tipo de ficha (las listas de cada servicio deben tener la suya).

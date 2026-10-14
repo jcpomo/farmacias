@@ -13,6 +13,7 @@ use App\Models\Pharmacy;
 use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Auth\TwoFactorAuthenticator;
 use App\Support\Notifications\BellData;
 use App\Support\Permissions\BaseRole;
 use App\Support\Permissions\TenantRoleProvisioner;
@@ -23,7 +24,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use PragmaRX\Google2FA\Google2FA;
 use Tests\Support\FakeBillingGateway;
 use Tests\Support\FakeGeocoder;
 use Tests\TestCase;
@@ -326,4 +329,43 @@ function auditEntries(Tenant $tenant, ?string $event = null): array
         ->orderBy('id')
         ->get()
         ->all()));
+}
+
+/**
+ * Activa la verificación en dos pasos del usuario (secreto confirmado y 10 códigos de recuperación), sin pasar por la API.
+ *
+ * @return array{secret: string, recovery_codes: list<string>}
+ */
+function enableTwoFactor(User $user): array
+{
+    $auth = app(TwoFactorAuthenticator::class);
+    $secret = $auth->generateSecret();
+    $codes = $auth->generateRecoveryCodes();
+
+    $user->forceFill([
+        'two_factor_secret' => $secret,
+        'two_factor_recovery_codes' => array_map(fn (string $code): string => Hash::make($code), $codes),
+        'two_factor_confirmed_at' => now(),
+        'two_factor_last_timestep' => null,
+    ])->save();
+
+    return ['secret' => $secret, 'recovery_codes' => $codes];
+}
+
+/** Código TOTP actual del secreto (el que mostraría la app de autenticación). */
+function totp(string $secret): string
+{
+    return app(Google2FA::class)->getCurrentOtp($secret);
+}
+
+/** Código de 6 cifras que no vale ahora (ni en la ventana de ±1 intervalo). */
+function wrongTotp(string $secret): string
+{
+    foreach (['000000', '111111', '222222', '333333', '444444', '555555'] as $candidate) {
+        if (app(Google2FA::class)->verifyKey($secret, $candidate, 1) === false) {
+            return $candidate;
+        }
+    }
+
+    throw new LogicException('No hay un código incorrecto disponible.');
 }

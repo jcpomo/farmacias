@@ -46,6 +46,7 @@ it('el catálogo de eventos de la especificación tiene una etiqueta para cada e
         'pharmacy.created', 'pharmacy.updated', 'pharmacy.deleted',
         'user.created', 'user.updated', 'user.role_changed', 'user.pharmacies_changed', 'user.centers_changed',
         'user.activated', 'user.deactivated', 'user.deleted', 'user.invitation_resent', 'user.password_changed',
+        'user.two_factor_enabled', 'user.two_factor_disabled', 'user.two_factor_reset',
         'role.created', 'role.updated', 'role.permissions_changed', 'role.deleted',
         'center.created', 'center.updated', 'center.status_changed', 'center.technicians_changed', 'center.trashed',
         'center.restored', 'center.force_deleted',
@@ -53,7 +54,7 @@ it('el catálogo de eventos de la especificación tiene una etiqueta para cada e
         'shipment.failed', 'shipment.returned', 'shipment.cancelled', 'shipment.driver_changed', 'shipment.trashed',
         'shipment.restored', 'shipment.force_deleted',
         'incident.created', 'incident.updated', 'incident.started', 'incident.resolved', 'incident.reopened', 'incident.deleted',
-        'auth.login', 'auth.login_failed',
+        'auth.login', 'auth.login_failed', 'auth.two_factor_failed',
     ];
     $events = (array) config('gesfar.audit.events');
 

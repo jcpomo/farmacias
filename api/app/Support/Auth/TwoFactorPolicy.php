@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support\Auth;
+
+use App\Models\User;
+use App\Support\Tenancy\TenantContext;
+
+/**
+ * Quién debe tener la verificación en dos pasos (hito 7, §4.1): el Super-administrador, el rol Titular y quien tiene
+ * `roles.manage` (equivale a administrador). Al resto le es opcional. Sin ella, el login de quien la necesita emite un
+ * token con la sola habilidad SETUP_ABILITY, que EnsureTwoFactor bloquea fuera de /auth/me, /auth/logout y /me/two-factor*.
+ */
+final class TwoFactorPolicy
+{
+    public const SETUP_ABILITY = 'two-factor-setup';
+
+    public static function required(User $user): bool
+    {
+        if ($user->is_superadmin) {
+            return true;
+        }
+
+        $tenant = $user->tenant;
+
+        if ($tenant === null) {
+            return false;
+        }
+
+        // Los permisos son por equipo (team_id = cliente): se consultan en el cliente del usuario, sin relaciones de otro.
+        return app(TenantContext::class)->runAs($tenant, function () use ($user): bool {
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+
+            return $user->isOwner() || $user->checkPermissionTo('roles.manage');
+        });
+    }
+
+    /**
+     * ¿La petición viene con el token que solo sirve para configurar la verificación? Un token normal tiene `*`; sin
+     * token (pruebas con Sanctum::actingAs sin habilidades) tokenCan devuelve false y no cuenta como de configuración.
+     */
+    public static function hasSetupOnlyToken(User $user): bool
+    {
+        return $user->tokenCan(self::SETUP_ABILITY) && ! $user->tokenCan('*');
+    }
+}

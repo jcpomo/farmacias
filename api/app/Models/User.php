@@ -30,6 +30,10 @@ use Spatie\Permission\Traits\HasRoles;
  * @property Carbon|null $password_set_at
  * @property Carbon|null $last_login_at
  * @property array<string, bool>|null $notification_preferences
+ * @property string|null $two_factor_secret
+ * @property list<string>|null $two_factor_recovery_codes
+ * @property Carbon|null $two_factor_confirmed_at
+ * @property int|null $two_factor_last_timestep
  */
 class User extends Authenticatable
 {
@@ -46,11 +50,12 @@ class User extends Authenticatable
     protected string $guard_name = 'web';
 
     /**
-     * `active`, `tenant_id`, `password` y `password_set_at` se asignan con forceFill desde los servicios, nunca en bloque.
+     * `active`, `tenant_id`, `password`, `password_set_at` y las columnas `two_factor_*` se asignan con forceFill desde
+     * los servicios, nunca en bloque.
      */
     protected $fillable = ['name', 'last_name', 'email', 'dni', 'phone', 'address', 'city', 'province', 'zip_code'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_last_timestep'];
 
     protected function casts(): array
     {
@@ -62,6 +67,10 @@ class User extends Authenticatable
             'active' => 'boolean',
             'is_superadmin' => 'boolean',
             'notification_preferences' => 'array',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'array',
+            'two_factor_confirmed_at' => 'datetime',
+            'two_factor_last_timestep' => 'integer',
         ];
     }
 
@@ -133,6 +142,14 @@ class User extends Authenticatable
     public function hasPassword(): bool
     {
         return $this->password_set_at !== null;
+    }
+
+    /**
+     * Verificación en dos pasos confirmada (hito 7, §4.1): un secreto generado pero sin confirmar no cuenta.
+     */
+    public function hasTwoFactorEnabled(): bool
+    {
+        return $this->two_factor_confirmed_at !== null && $this->two_factor_secret !== null;
     }
 
     /**
