@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
@@ -10,15 +11,27 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
-        health: '/up',
+        // Comprobación de salud propia (hito 7, §3.4) en lugar de `health: '/up'` de Laravel: fuera de /api, sin el grupo
+        // web (ni sesión ni cookies) y con su limitador. La usan el healthcheck de Docker y el monitor externo.
+        then: function (): void {
+            Route::get('/up', HealthController::class)->middleware('throttle:health');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Detrás de Traefik (hito 7, §3.3): los proxies de confianza salen de config/trustedproxy.php (TRUSTED_PROXIES).
+        // Sin ellos, los limitadores verían la IP del proxy.
+        $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR
+            | Request::HEADER_X_FORWARDED_HOST
+            | Request::HEADER_X_FORWARDED_PORT
+            | Request::HEADER_X_FORWARDED_PROTO);
+        $middleware->preventRequestsDuringMaintenance(except: ['/up']);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias(['platform' => EnsurePlatformAdmin::class]);
         $middleware->group('tenant', [

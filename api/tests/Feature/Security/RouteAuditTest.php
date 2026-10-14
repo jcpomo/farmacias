@@ -12,6 +12,8 @@ use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
 
 const PUBLIC_API_ROUTES = [
+    // Comprobación de salud de producción (hito 7, §3.4): fuera de /api, pero se audita igual.
+    'up',
     'api/health',
     'api/auth/login',
     'api/auth/forgot-password',
@@ -40,7 +42,10 @@ const SUBSCRIPTION_EXEMPT_ROUTES = [
  */
 function apiRoutes(): array
 {
-    return array_values(array_filter(Route::getRoutes()->getRoutes(), fn (RouteDefinition $r) => str_starts_with($r->uri(), 'api/')));
+    return array_values(array_filter(
+        Route::getRoutes()->getRoutes(),
+        fn (RouteDefinition $r) => str_starts_with($r->uri(), 'api/') || $r->uri() === 'up',
+    ));
 }
 
 it('todas las rutas de la API exigen autenticación salvo la lista pública', function () {

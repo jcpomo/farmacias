@@ -83,6 +83,8 @@ class AppServiceProvider extends ServiceProvider
             ? Limit::perHour(20)->by('center-invitations-create|'.self::tenantKey($request))
             : Limit::none());
         RateLimiter::for('center-invitation', fn (Request $request) => Limit::perMinute(30)->by('center-invitation|'.$request->ip()));
+        // Comprobación de salud (hito 7, §3.4): el healthcheck de Docker y el monitor externo van muy por debajo.
+        RateLimiter::for('health', fn (Request $request) => Limit::perMinute(60)->by('health|'.$request->ip()));
 
         PlanUsage::registerCounter('pharmacies', fn (): int => Pharmacy::query()->count());
         // Plazas de «trabajadores»: solo usuarios activos, incluido el Titular (hito 3, §2).
