@@ -61,6 +61,8 @@ x-api-environment: &api-environment
   DEMO_NOTIFY_EMAIL: ${DEMO_NOTIFY_EMAIL:-}
   # Aviso por email de errores (hito 8, §3.2). APP_RELEASE la pone la imagen.
   ERROR_ALERT_EMAIL: ${ERROR_ALERT_EMAIL:-}
+  # GET /up avisa si el scheduler deja de marcar (hito 8, §3.5); no cambia el estado HTTP del healthcheck.
+  SCHEDULER_HEARTBEAT_CHECK: ${SCHEDULER_HEARTBEAT_CHECK:-true}
   STRIPE_KEY: ${STRIPE_KEY:?}
   STRIPE_SECRET: ${STRIPE_SECRET:?}
   STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?}

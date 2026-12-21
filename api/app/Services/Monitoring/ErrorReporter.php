@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use PDOException;
 use Throwable;
 
 /**
@@ -34,7 +35,8 @@ use Throwable;
  *   local), con un único email «Demasiados errores» al superarlo.
  * - Si la base no responde, el aviso sale igual, sin agrupar y con el límite por huella de la caché de archivos.
  * - **Nunca lanza** y no se llama a sí mismo: un fallo propio solo va al registro (stderr en producción).
- * - Solo un error de conexión cuenta como «base caída». Ante un interbloqueo o una espera de bloqueo (1213/1205) la
+ * - Solo un error de conexión cuenta como «base caída» (los de `DetectsLostConnections` y los códigos de MariaDB
+ *   DATABASE_UNAVAILABLE_CODES: demasiadas conexiones, sin conexión o conexión perdida). Ante un interbloqueo o una espera de bloqueo (1213/1205) la
  *   transacción se reintenta una vez (solo fuera de otra transacción); si sigue fallando, no se registra ni se avisa.
  *
  * Límites conocidos (documentados en CLAUDE.md):
@@ -54,6 +56,13 @@ final class ErrorReporter
     public const EXCEPTION_CLASS_CLIENT = 'Error';
 
     public const EXCEPTION_CLASS_MESSAGE = 'Message';
+
+    /**
+     * Códigos de MariaDB/MySQL que significan «la base no responde» aunque el mensaje no lo diga con las palabras que
+     * busca `DetectsLostConnections`: 1040 demasiadas conexiones, 2002/2003 no se puede conectar, 2006 servidor
+     * desaparecido, 2013 conexión perdida durante la consulta.
+     */
+    private const DATABASE_UNAVAILABLE_CODES = [1040, 2002, 2003, 2006, 2013];
 
     /** Líneas de la pila que van en el email. */
     private const MAIL_TRACE_LINES = 15;
@@ -134,7 +143,7 @@ final class ErrorReporter
         try {
             $outcome = $this->store($entry, $alertEmail !== null, $slot);
         } catch (Throwable $failure) {
-            if (! $this->causedByLostConnection($failure)) {
+            if (! $this->databaseUnavailable($failure)) {
                 // Interbloqueo persistente u otro error de la consulta: la base responde, así que no se envía el aviso
                 // «sin registrar» (sería falso); solo queda en el registro.
                 $this->logFailure('guardar el error en la base (no se avisa)', $failure);
@@ -522,6 +531,37 @@ final class ErrorReporter
             'reopened' => $outcome['reopened'] ?? false,
             'trace' => $trace,
         ];
+    }
+
+    /** Base caída: error de conexión (mensaje de Laravel o código del driver en la excepción o en sus anteriores). */
+    private function databaseUnavailable(Throwable $failure): bool
+    {
+        if ($this->causedByLostConnection($failure)) {
+            return true;
+        }
+
+        for ($current = $failure; $current !== null; $current = $current->getPrevious()) {
+            $codes = [];
+            if ($current instanceof QueryException || $current instanceof PDOException) {
+                $codes[] = $current->errorInfo[1] ?? null;
+            }
+            if ($current instanceof PDOException) {
+                // Al conectar, PDO pone el código del driver (2002, 1040…) como código de la excepción.
+                $codes[] = $current->getCode();
+            }
+            // «SQLSTATE[HY000] [1040] …» al conectar, «SQLSTATE[HY000]: General error: 2006 …» en una consulta.
+            if (preg_match('/SQLSTATE\[\w{5}\](?:\s*\[(\d+)\]|:[^:]*:\s*(\d+)\b)/', $current->getMessage(), $match, PREG_UNMATCHED_AS_NULL) === 1) {
+                $codes[] = $match[1] ?? $match[2];
+            }
+
+            foreach ($codes as $code) {
+                if (is_numeric($code) && in_array((int) $code, self::DATABASE_UNAVAILABLE_CODES, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function connection(): Connection

@@ -364,3 +364,43 @@ it('captureMessage usa una huella fija por clave', function () {
         ->and($report->occurrences)->toBe(2)
         ->and($report->exception_class)->toBe('Message');
 });
+
+/** Lanza una QueryException con el código del driver en errorInfo antes del primer INSERT del registro. */
+function failMonitoringInsertWithCode(string $message, ?int $driverCode): void
+{
+    DB::connection('mysql')->beforeExecuting(function (string $query) use ($message, $driverCode): void {
+        if (str_starts_with($query, 'insert into `error_reports`')) {
+            $pdo = new PDOException($message);
+            $pdo->errorInfo = $driverCode === null ? null : ['HY000', $driverCode, $message];
+
+            throw new QueryException('mysql', $query, [], $pdo);
+        }
+    });
+}
+
+it('cuenta como base caída «demasiadas conexiones» y los errores de conexión del driver', function (string $message, ?int $driverCode) {
+    failMonitoringInsertWithCode($message, $driverCode);
+
+    reporter()->capture(monitoringException());
+
+    expect(ErrorReport::query()->count())->toBe(0);
+    Mail::assertSentCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['report_id'] === null);
+})->with([
+    'too many connections (conexión)' => ['SQLSTATE[HY000] [1040] Too many connections', null],
+    'too many connections (consulta)' => ['SQLSTATE[08004]: Server rejected the connection: 1040 Too many connections', null],
+    'no se puede conectar (2003)' => ["SQLSTATE[HY000] [2003] Can't connect to MySQL server on 'gesfar-mariadb' (111)", null],
+    'errorInfo 1040' => ['SQLSTATE[HY000]: General error', 1040],
+    'errorInfo 2002' => ['SQLSTATE[HY000]: General error', 2002],
+    'errorInfo 2003' => ['SQLSTATE[HY000]: General error', 2003],
+    'errorInfo 2006' => ['SQLSTATE[HY000]: General error', 2006],
+    'errorInfo 2013' => ['SQLSTATE[HY000]: General error', 2013],
+]);
+
+it('otro error de la base con código del driver no cuenta como base caída', function () {
+    failMonitoringInsertWithCode('SQLSTATE[HY000]: General error', 1205);
+
+    reporter()->capture(monitoringException());
+
+    Mail::assertNothingSent();
+});

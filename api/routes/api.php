@@ -17,6 +17,7 @@ use App\Http\Controllers\Centers\CenterLocationController;
 use App\Http\Controllers\Centers\CenterOptionsController;
 use App\Http\Controllers\Centers\CenterReportController;
 use App\Http\Controllers\Centers\CenterTechnicianController;
+use App\Http\Controllers\ClientErrorController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Files\CenterFileController;
 use App\Http\Controllers\Files\FileController;
@@ -33,6 +34,7 @@ use App\Http\Controllers\Notifications\NotificationPreferencesController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PharmacyController;
 use App\Http\Controllers\Platform\DemoRequestController as PlatformDemoRequestController;
+use App\Http\Controllers\Platform\ErrorReportController as PlatformErrorReportController;
 use App\Http\Controllers\Platform\TenantBillingController;
 use App\Http\Controllers\Platform\TenantController as PlatformTenantController;
 use App\Http\Controllers\ProfileController;
@@ -60,6 +62,9 @@ use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => response()->json(['data' => ['status' => 'ok']]));
+
+// Errores de la web (hito 8, §3.3): pública; con un token de Sanctum válido toma el usuario y el cliente.
+Route::post('/client-errors', ClientErrorController::class)->middleware('throttle:client-errors');
 
 Route::prefix('auth')->group(function (): void {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -222,6 +227,10 @@ Route::middleware(['auth:sanctum', 'platform'])->prefix('platform')->group(funct
     Route::get('/demo-requests', [PlatformDemoRequestController::class, 'index']);
     Route::get('/demo-requests/{demoRequest}', [PlatformDemoRequestController::class, 'show']);
     Route::patch('/demo-requests/{demoRequest}', [PlatformDemoRequestController::class, 'update']);
+
+    Route::get('/error-reports', [PlatformErrorReportController::class, 'index']);
+    Route::get('/error-reports/{errorReport}', [PlatformErrorReportController::class, 'show']);
+    Route::patch('/error-reports/{errorReport}', [PlatformErrorReportController::class, 'update']);
 
     Route::get('/tenants', [PlatformTenantController::class, 'index']);
     Route::post('/tenants', [PlatformTenantController::class, 'store']);

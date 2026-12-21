@@ -16,6 +16,8 @@ const PUBLIC_API_ROUTES = [
     // Comprobación de salud de producción (hito 7, §3.4): fuera de /api, pero se audita igual.
     'up',
     'api/health',
+    // Errores de la web (hito 8, §3.3): con su limitador; el token, si llega, es opcional.
+    'api/client-errors',
     'api/auth/login',
     'api/auth/two-factor',
     'api/auth/forgot-password',
