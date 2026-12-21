@@ -1,0 +1,28 @@
+# Gesfar, web de staging (spec del hito 8, §4.3): la misma imagen que producción, apuntando a la API de staging y con
+# el widget de Turnstile de staging. Aplicación «gestor» de Dokploy en el proyecto de staging; Compose Path:
+# ./ops/dokploy/gestor/compose.staging.yml; plantilla de variables en staging.env.example.
+# Sin `name:`: Dokploy siempre ejecuta con `-p <nombre de la aplicación>`; los comandos manuales deben pasar el mismo `-p`.
+# ops/dokploy/check-env.sh comprueba que `web` recibe exactamente estas variables y ninguna credencial de la API.
+
+services:
+  web:
+    image: ghcr.io/${GHCR_OWNER:?}/gesfar-web:${WEB_IMAGE_TAG:?}
+    # Se leen al arrancar (también las que recibe el navegador). La imagen no arranca sin una API_URL https válida ni
+    # con la clave de pruebas de Turnstile. APP_RELEASE la pone la imagen (SHA del commit).
+    environment:
+      API_URL: ${API_URL:?}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:?}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?}
+      # Origen del bucket de archivos de staging para img-src de la CSP; vacío = sin imágenes del bucket.
+      FILES_ORIGIN: ${FILES_ORIGIN:-}
+    # Dokploy (pestaña Domains): host staging-gestor.<dominio>, puerto 3000, HTTPS Let's Encrypt.
+    networks: [dokploy-network]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+
+networks:
+  dokploy-network:
+    external: true

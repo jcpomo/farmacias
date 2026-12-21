@@ -8,7 +8,10 @@
 #     (su contraseña de migración va como DB_PASSWORD, que es legítima), y backup no recibe ninguna identidad (clave privada) de age, solo el destinatario;
 #   - producción tiene el servicio backup y staging solo con el perfil `copias`;
 #   - todos los servicios llegan a MariaDB por su alias único `gesfar-mariadb` en la red interna (en dokploy-network,
-#     compartida con otros proyectos, puede haber otro servicio `mariadb`), y backup recibe BINLOG_HEARTBEAT_URL.
+#     compartida con otros proyectos, puede haber otro servicio `mariadb`), y backup recibe BINLOG_HEARTBEAT_URL;
+#   - los compose de la web (gestor/, hito 8, §4.3) tienen solo `web`, en dokploy-network y sin puertos, que recibe
+#     exactamente WEB_VARS (y falla sin API_URL), ninguna credencial de la API ni APP_RELEASE (la pone la imagen);
+#   - ningún compose lleva `name:`.
 # Uso: ops/dokploy/check-env.sh
 set -euo pipefail
 
@@ -131,8 +134,76 @@ leaks_migrate=$(jq '.services.migrate.environment.DB_ROOT_PASSWORD = "x"' "$WORK
 [[ "$(db_hosts <<<"$(jq '.services.worker.environment.DB_HOST = "mariadb"' "$WORK/production.json")")" == "worker=mariadb" ]] \
     || fail "prueba negativa: no se detecta DB_HOST=mariadb en worker"
 
+# Web («gestor», hito 8, §4.3): un solo servicio `web` que recibe exactamente WEB_VARS (APP_RELEASE la pone la imagen)
+# y ninguna credencial de la API.
+WEB_VARS=(API_URL NEXTAUTH_URL NEXTAUTH_SECRET TURNSTILE_SITE_KEY FILES_ORIGIN)
+
+leaks_web() { # variables de la API (o con aspecto de credencial) que recibe algún servicio de gestor
+    jq -r '[.services | to_entries[] | .key as $s | .value.environment // {} | keys[]
+        | select(test("^(DB_|AWS_|STRIPE_|MAIL_|EXPORTS?_|BACKUP_|MARIADB_|GESFAR_)") or test("PASSWORD|IDENTITY|PRIVATE")
+            or . == "APP_KEY" or . == "APP_PREVIOUS_KEYS" or . == "TURNSTILE_SECRET_KEY")
+        | $s + ":" + .] | join(" ")'
+}
+
+check_gestor() { # salida compose plantilla
+    local output=$1 compose=$2 example=$3
+    local json
+    if ! json=$(docker compose --env-file "$HERE/gestor/$example" -f "$HERE/gestor/$compose" config --format json); then
+        fail "gestor/${compose}: docker compose config no es válido"
+        echo '{"services": {}}' >"$output"
+        return
+    fi
+
+    [[ "$(jq -r '.services | keys | join(",")' <<<"$json")" == "web" ]] \
+        || fail "gestor/${compose}: debe tener un solo servicio, web"
+    local key
+    for key in "${WEB_VARS[@]}"; do
+        jq -e --arg k "$key" '.services.web.environment // {} | has($k)' <<<"$json" >/dev/null \
+            || fail "gestor/${compose}: web no recibe ${key}"
+    done
+    local extra
+    extra=$(jq -r --argjson allowed "$(printf '%s\n' "${WEB_VARS[@]}" | jq -R . | jq -s .)" \
+        '[.services.web.environment // {} | keys[] | select(. as $k | $allowed | index($k) | not)] | join(" ")' <<<"$json")
+    [[ -z "$extra" ]] || fail "gestor/${compose}: web recibe variables que no le corresponden: ${extra}"
+    local leaked
+    leaked=$(leaks_web <<<"$json")
+    [[ -z "$leaked" ]] || fail "gestor/${compose}: reciben credenciales de la API: ${leaked}"
+    for key in "${IMAGE_PROVIDED[@]}"; do
+        jq -e --arg k "$key" '[.services[] | .environment // {} | has($k)] | any' <<<"$json" >/dev/null \
+            && fail "gestor/${compose}: ${key} la pone la imagen; el compose no debe declararla"
+    done
+    jq -e '.services.web.networks // {} | has("dokploy-network")' <<<"$json" >/dev/null \
+        || fail "gestor/${compose}: web debe estar en dokploy-network"
+    [[ "$(jq -r '[.services[] | select(.ports != null)] | length' <<<"$json")" == "0" ]] \
+        || fail "gestor/${compose}: ningún servicio debe publicar puertos"
+    [[ "$(jq -r '.services.web.image' <<<"$json")" == */gesfar-web:* ]] \
+        || fail "gestor/${compose}: web debe usar la imagen gesfar-web"
+    # Sin API_URL (o con ella vacía), `${API_URL:?}` hace fallar la configuración: el contenedor nunca arranca sin ella.
+    if grep -v '^API_URL=' "$HERE/gestor/$example" >"$WORK/gestor-sin-api-url.env" \
+        && docker compose --env-file "$WORK/gestor-sin-api-url.env" -f "$HERE/gestor/$compose" config >/dev/null 2>&1; then
+        fail "gestor/${compose}: docker compose config no falla sin API_URL"
+    fi
+    printf '%s\n' "$json" >"$output"
+}
+
+check_gestor "$WORK/gestor-production.json" compose.production.yml production.env.example
+check_gestor "$WORK/gestor-staging.json" compose.staging.yml staging.env.example
+
+# Prueba negativa: se detectan credenciales de la API en la web.
+[[ "$(leaks_web <<<"$(jq '.services.web.environment.DB_PASSWORD = "x" | .services.web.environment.STRIPE_SECRET = "x"' \
+    "$WORK/gestor-production.json")")" == "web:DB_PASSWORD web:STRIPE_SECRET" ]] \
+    || fail "prueba negativa: no se detectan DB_PASSWORD ni STRIPE_SECRET en web"
+[[ -n "$(leaks_web <<<"$(jq '.services.web.environment.TURNSTILE_SECRET_KEY = "x"' "$WORK/gestor-production.json")")" ]] \
+    || fail "prueba negativa: no se detecta TURNSTILE_SECRET_KEY en web"
+[[ -z "$(leaks_web <<<"$(cat "$WORK/gestor-production.json")")" ]] || fail "prueba negativa: falso positivo en gestor"
+
+# Sin `name:` en ningún compose: Dokploy pone el nombre del proyecto con `-p`.
+for compose in "$HERE"/compose.*.yml "$HERE"/gestor/compose.*.yml; do
+    ! grep -qE '^name:' "$compose" || fail "${compose#"$ROOT"/}: no debe llevar name:"
+done
+
 if ((failures > 0)); then
     printf '%d comprobaciones fallidas\n' "$failures" >&2
     exit 1
 fi
-echo "OK: compose de producción y staging"
+echo "OK: compose de producción y staging (API y gestor)"

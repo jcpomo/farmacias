@@ -3,9 +3,9 @@ name: Docker
 on:
   push:
     branches: [main, develop]
-    paths: ['api/**', 'ops/**', '.github/workflows/docker.yml']
+    paths: ['api/**', 'web/**', 'ops/**', '.github/workflows/docker.yml']
   pull_request:
-    paths: ['api/**', 'ops/**', '.github/workflows/docker.yml']
+    paths: ['api/**', 'web/**', 'ops/**', '.github/workflows/docker.yml']
 
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
     env:
       API_IMAGE: gesfar-api:ci
       BACKUP_IMAGE: gesfar-backup:ci
+      WEB_IMAGE: gesfar-web:ci
     services:
       mariadb:
         image: mariadb:11.4
@@ -69,6 +70,22 @@ jobs:
           cache-from: type=gha,scope=gesfar-backup
           cache-to: type=gha,mode=max,scope=gesfar-backup
 
+      - name: Construir gesfar-web
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: web
+          load: true
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: ${{ env.WEB_IMAGE }}
+          cache-from: type=gha,scope=gesfar-web
+          cache-to: type=gha,mode=max,scope=gesfar-web
+
+      - name: Versión (APP_RELEASE) de las imágenes de la API y de la web
+        run: |
+          for image in "$API_IMAGE" "$WEB_IMAGE"; do
+            docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" | grep -qx "APP_RELEASE=${GITHUB_SHA}"
+          done
+
       - name: Tipos de archivo detectados por libmagic (DOCX, XLSX, ODT, ODS) y binario age
         run: |
           docker run --rm --entrypoint php "$API_IMAGE" docker/check-mimes.php
@@ -103,7 +120,8 @@ jobs:
         if: failure()
         run: docker logs gesfar-api-smoke || true
 
-      - name: Compose de producción en local (orden de arranque)
+      # También arranca la web (gestor) con WEB_IMAGE: /login, CSP y __GESFAR_ENV__ con API_URL, sharp y sin API_URL.
+      - name: Compose de producción en local (orden de arranque y web)
         run: ops/dokploy/smoke.sh
 
       - name: Copias y restauración (MariaDB, MinIO y Mailpit desechables)
@@ -121,7 +139,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          for name in gesfar-api gesfar-backup; do
+          for name in gesfar-api gesfar-backup gesfar-web; do
             docker tag "${name}:ci" "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
             docker push "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
           done
@@ -146,6 +164,6 @@ jobs:
       - name: Etiquetar con la rama
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          for name in gesfar-api gesfar-backup; do
+          for name in gesfar-api gesfar-backup gesfar-web; do
             docker buildx imagetools create -t "ghcr.io/${owner}/${name}:${GITHUB_REF_NAME}" "ghcr.io/${owner}/${name}:${GITHUB_SHA}"
           done

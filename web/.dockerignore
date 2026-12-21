@@ -1,0 +1,20 @@
+# Contexto de web/Dockerfile: nada de secretos, dependencias de la máquina ni ficheros generados. `.env.local` (y
+# cualquier `.env*`) se queda fuera: la configuración llega en ejecución (API_URL, TURNSTILE_SITE_KEY…).
+.git
+.env
+.env.*
+!.env.example
+node_modules
+.next
+out
+build
+coverage
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+*.pem
+*.log
+.DS_Store
+.superpowers
+Dockerfile
+.dockerignore

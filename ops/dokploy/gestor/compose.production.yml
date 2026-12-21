@@ -1,0 +1,29 @@
+# Gesfar, web de producción (spec del hito 8, §4.3). Se despliega en Dokploy como «Docker Compose» en una aplicación
+# aparte, «gestor», del mismo proyecto que la API (Compose Path: ./ops/dokploy/gestor/compose.production.yml). Las
+# variables las pone Dokploy en el .env de este directorio; plantilla en production.env.example. Runbooks:
+# docs/superpowers/runbooks/despliegue.md e instalacion-produccion.md.
+# Sin `name:`: Dokploy siempre ejecuta con `-p <nombre de la aplicación>`; los comandos manuales deben pasar el mismo `-p`.
+# ops/dokploy/check-env.sh comprueba que `web` recibe exactamente estas variables y ninguna credencial de la API.
+
+services:
+  web:
+    image: ghcr.io/${GHCR_OWNER:?}/gesfar-web:${WEB_IMAGE_TAG:?}
+    # Se leen al arrancar (también las que recibe el navegador). La imagen no arranca sin una API_URL https válida ni
+    # con la clave de pruebas de Turnstile. APP_RELEASE la pone la imagen (SHA del commit).
+    environment:
+      API_URL: ${API_URL:?}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:?}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?}
+      # Origen del bucket de archivos para img-src de la CSP; vacío = sin imágenes del bucket.
+      FILES_ORIGIN: ${FILES_ORIGIN:-}
+    # Dokploy (pestaña Domains) añade las etiquetas de Traefik: host gestor.<dominio>, puerto 3000, HTTPS Let's Encrypt.
+    networks: [dokploy-network]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m }
+
+networks:
+  dokploy-network:
+    external: true
