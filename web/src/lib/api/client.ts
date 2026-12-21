@@ -1,16 +1,16 @@
 import axios, { type AxiosInstance } from 'axios'
 
 import { toApiError } from './errors'
-import { API_URL } from './url'
-
-export { API_URL }
+import { apiUrl } from './url'
 
 type ClientOptions = { token?: string; onUnauthorized?: () => void; onSubscriptionRequired?: () => void }
 
 export function createApiClient({ token, onUnauthorized, onSubscriptionRequired }: ClientOptions = {}): AxiosInstance {
-  const instance = axios.create({ baseURL: API_URL, headers: { Accept: 'application/json' }, timeout: 20_000 })
+  const instance = axios.create({ headers: { Accept: 'application/json' }, timeout: 20_000 })
 
   instance.interceptors.request.use(config => {
+    // En cada petición: `publicApi` se crea al cargar el módulo, antes de que importe de dónde sale la URL.
+    config.baseURL = apiUrl()
     if (token) config.headers.Authorization = `Bearer ${token}`
 
     return config

@@ -1,14 +1,12 @@
 import type { NextConfig } from 'next'
-import { PHASE_PRODUCTION_BUILD } from 'next/constants'
 
-import { requireApiUrl, SECURITY_HEADERS } from './src/lib/security/headers'
+import { SECURITY_HEADERS } from './src/lib/security/headers'
 
-export default function nextConfig(phase: string): NextConfig {
-  // La URL de la API se incrusta al compilar: sin ella la web apuntaría a localhost en producción. `next typegen`
-  // (`pnpm typecheck`) carga la configuración con la misma fase y no compila nada: ahí no se exige.
-  if (phase === PHASE_PRODUCTION_BUILD && !process.argv.includes('typegen')) requireApiUrl(process.env)
-
+export default function nextConfig(): NextConfig {
+  // La configuración (URL de la API, clave de Turnstile) se lee al arrancar, no al compilar (spec §4.2): la misma imagen
+  // sirve staging y producción. `instrumentation.ts` impide arrancar en producción sin `API_URL`.
   return {
+    output: 'standalone',
     poweredByHeader: false,
     async headers() {
       return [

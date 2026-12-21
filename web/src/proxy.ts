@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { API_URL } from '@/lib/api/url'
+import { apiUrl } from '@/lib/api/url'
 import { buildCsp } from '@/lib/security/headers'
 
 /**
@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
   const csp = buildCsp({
     nonce,
-    apiUrl: API_URL,
+    apiUrl: apiUrl(),
     filesOrigin: process.env.FILES_ORIGIN,
     isDev: process.env.NODE_ENV === 'development',
   })

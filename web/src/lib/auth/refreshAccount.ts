@@ -1,4 +1,4 @@
-import { API_URL } from '@/lib/api/client'
+import { apiUrl } from '@/lib/api/url'
 import type { SessionData } from '@/lib/api/types'
 
 export const REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -23,7 +23,7 @@ async function errorCode(response: Response): Promise<string | null> {
 
 export async function refreshAccount(accessToken: string): Promise<RefreshResult> {
   try {
-    const response = await fetch(`${API_URL}/auth/me`, {
+    const response = await fetch(`${apiUrl()}/auth/me`, {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
       cache: 'no-store',
       signal: AbortSignal.timeout(TIMEOUT_MS),

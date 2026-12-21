@@ -22,7 +22,7 @@ const STRIPE_FRAME_ORIGINS = ['https://js.stripe.com', 'https://checkout.stripe.
 
 export type CspOptions = {
   nonce: string
-  /** `NEXT_PUBLIC_API_URL`: las peticiones a la API y las URL firmadas del disco local de archivos. */
+  /** `apiUrl()`: las peticiones a la API y las URL firmadas del disco local de archivos. */
   apiUrl: string
   /** Origen del bucket de archivos (URL firmadas de S3: fotos, avatares). Vacío en local. */
   filesOrigin?: string
@@ -85,28 +85,4 @@ export function buildCsp({ nonce, apiUrl, filesOrigin, isDev }: CspOptions): str
   if (api.startsWith('https://')) policy.push('upgrade-insecure-requests')
 
   return policy.join('; ')
-}
-
-/** El build de producción falla sin `NEXT_PUBLIC_API_URL` (spec §4.6): Next la incrusta en el código al compilar. */
-export function requireApiUrl(env: Record<string, string | undefined>): string {
-  const value = env.NEXT_PUBLIC_API_URL?.trim()
-
-  if (!value) {
-    throw new Error(
-      'Falta NEXT_PUBLIC_API_URL: la web no se construye sin la URL de la API (p. ej. https://api.<dominio>/api).'
-    )
-  }
-
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error(`NEXT_PUBLIC_API_URL no es una URL válida: «${value}».`)
-  }
-
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new Error(`NEXT_PUBLIC_API_URL debe empezar por https:// (o http:// en local): «${value}».`)
-  }
-
-  return value
 }

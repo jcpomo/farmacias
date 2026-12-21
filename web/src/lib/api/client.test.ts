@@ -4,6 +4,21 @@ import { createApiClient } from './client'
 import { handleUnauthorized, resetUnauthorized } from './unauthorized'
 
 describe('createApiClient', () => {
+  it('resuelve la URL de la API en cada petición (configuración en ejecución)', async () => {
+    const client = createApiClient()
+    const mock = new MockAdapter(client)
+    mock.onGet('/ping').reply(config => [200, { baseURL: config.baseURL }])
+
+    await expect(client.get('/ping')).resolves.toMatchObject({ data: { baseURL: 'http://localhost:8001/api' } })
+
+    window.__GESFAR_ENV__ = { apiUrl: 'https://api.gesfar.test/api', turnstileSiteKey: 'k', release: null }
+    try {
+      await expect(client.get('/ping')).resolves.toMatchObject({ data: { baseURL: 'https://api.gesfar.test/api' } })
+    } finally {
+      delete window.__GESFAR_ENV__
+    }
+  })
+
   it('llama a onSubscriptionRequired con un 402 SUBSCRIPTION_REQUIRED y token', async () => {
     const onSubscriptionRequired = vi.fn()
     const client = createApiClient({ token: 't', onSubscriptionRequired })

@@ -1,5 +1,9 @@
+import { publicEnv } from '@/lib/runtimeEnv'
+
 /**
- * URL de la API. En el build de producción es obligatoria (`next.config.ts` falla sin ella); el valor por defecto solo
- * sirve en local y en las pruebas.
+ * URL de la API, leída en cada llamada (spec §4.2): `API_URL` en el servidor y `window.__GESFAR_ENV__` en el
+ * navegador. Fuera de producción, sin la variable, la de local.
  */
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8001/api'
+export function apiUrl(): string {
+  return publicEnv().apiUrl
+}

@@ -2,7 +2,7 @@ import type { NextAuthOptions, User } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 
 import type { SessionData } from '@/lib/api/types'
-import { API_URL } from '@/lib/api/url'
+import { apiUrl } from '@/lib/api/url'
 
 import { authCookies, secureCookies } from './cookies'
 import { needsRefresh, REFRESH_INTERVAL_MS, refreshAccount, RETRY_AFTER_ERROR_MS } from './refreshAccount'
@@ -23,7 +23,7 @@ async function postJson(path: string, payload: Record<string, unknown>): Promise
   let response: Response
 
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(`${apiUrl()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
@@ -182,7 +182,7 @@ export const authOptions: NextAuthOptions = {
     async signOut({ token }) {
       if (!token.accessToken) return
 
-      await fetch(`${API_URL}/auth/logout`, {
+      await fetch(`${apiUrl()}/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token.accessToken}`, Accept: 'application/json' },
       }).catch(() => undefined)

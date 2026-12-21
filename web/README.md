@@ -8,7 +8,7 @@ Arranque rápido:
 
 ```bash
 pnpm install
-cp .env.example .env.local   # NEXT_PUBLIC_API_URL, NEXTAUTH_URL, NEXTAUTH_SECRET
+cp .env.example .env.local   # API_URL, NEXTAUTH_URL, NEXTAUTH_SECRET
 pnpm dev
 ```
 

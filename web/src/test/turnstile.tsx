@@ -30,7 +30,7 @@ export const fakeTurnstile = {
   },
 }
 
-export function Turnstile({ onSuccess, onExpire, onError }: TurnstileProps) {
+export function Turnstile({ siteKey, onSuccess, onExpire, onError }: TurnstileProps) {
   useEffect(() => {
     callbacks = { onSuccess, onExpire, onError }
   }, [onSuccess, onExpire, onError])
@@ -44,5 +44,5 @@ export function Turnstile({ onSuccess, onExpire, onError }: TurnstileProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return <div data-testid="turnstile" />
+  return <div data-testid="turnstile" data-sitekey={siteKey} />
 }

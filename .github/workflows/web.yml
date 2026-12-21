@@ -38,6 +38,5 @@ jobs:
       - run: pnpm test
       - run: pnpm build
         env:
-          NEXT_PUBLIC_API_URL: https://api.example.test/api
           NEXTAUTH_URL: http://localhost:3000
           NEXTAUTH_SECRET: ci-secret-not-used-in-production

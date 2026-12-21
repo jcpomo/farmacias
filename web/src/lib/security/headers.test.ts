@@ -1,4 +1,4 @@
-import { buildCsp, requireApiUrl, SECURITY_HEADERS } from './headers'
+import { buildCsp, SECURITY_HEADERS } from './headers'
 
 function directives(csp: string): Map<string, string[]> {
   return new Map(
@@ -102,19 +102,6 @@ describe('buildCsp con FILES_ORIGIN inválido', () => {
     expect(directives(buildCsp({ ...base, filesOrigin: 'http://localhost:9000/bucket' })).get('img-src')).toContain(
       'http://localhost:9000'
     )
-  })
-})
-
-describe('requireApiUrl', () => {
-  it('devuelve la URL si es http(s)', () => {
-    expect(requireApiUrl({ NEXT_PUBLIC_API_URL: 'https://api.gesfar.test/api' })).toBe('https://api.gesfar.test/api')
-  })
-
-  it('falla sin ella, vacía, mal formada o con otro protocolo', () => {
-    expect(() => requireApiUrl({})).toThrow(/Falta NEXT_PUBLIC_API_URL/)
-    expect(() => requireApiUrl({ NEXT_PUBLIC_API_URL: '  ' })).toThrow(/Falta NEXT_PUBLIC_API_URL/)
-    expect(() => requireApiUrl({ NEXT_PUBLIC_API_URL: 'api.gesfar.test' })).toThrow(/no es una URL válida/)
-    expect(() => requireApiUrl({ NEXT_PUBLIC_API_URL: 'ftp://api.gesfar.test' })).toThrow(/https:\/\//)
   })
 })
 
