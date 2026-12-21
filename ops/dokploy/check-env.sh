@@ -12,6 +12,7 @@
 #   - los compose de la web (gestor/, hito 8, §4.3) tienen solo `web`, en dokploy-network y sin puertos, que recibe
 #     exactamente WEB_VARS (y falla sin API_URL ni INTERNAL_PROXY_SECRET), ninguna credencial de la API ni APP_RELEASE
 #     (la pone la imagen); INTERNAL_PROXY_SECRET es el único secreto que comparten la API y la web;
+#   - las URL de las cuatro plantillas (APP_URL, FRONT_URL, API_URL, NEXTAUTH_URL) salen de GESFAR_DOMAIN;
 #   - ningún compose lleva `name:`.
 # Uso: ops/dokploy/check-env.sh
 set -euo pipefail
@@ -209,6 +210,30 @@ check_gestor "$WORK/gestor-staging.json" compose.staging.yml staging.env.example
 [[ -n "$(leaks_web <<<"$(jq '.services.web.environment.TURNSTILE_SECRET_KEY = "x"' "$WORK/gestor-production.json")")" ]] \
     || fail "prueba negativa: no se detecta TURNSTILE_SECRET_KEY en web"
 [[ -z "$(leaks_web <<<"$(cat "$WORK/gestor-production.json")")" ]] || fail "prueba negativa: falso positivo en gestor"
+
+# Las URL de las cuatro plantillas salen de GESFAR_DOMAIN: cambiar de dominio es cambiar esa línea.
+domain_urls() { # compose plantilla servicio variable=valor-esperado...
+    local compose=$1 example=$2 service=$3
+    shift 3
+    sed 's/^GESFAR_DOMAIN=.*/GESFAR_DOMAIN=ejemplo.test/' "$HERE/$example" >"$WORK/dominio.env"
+    local json pair
+    json=$(env -u GESFAR_DOMAIN docker compose --env-file "$WORK/dominio.env" -f "$HERE/$compose" config --format json) || {
+        fail "${compose}: docker compose config no es válido con GESFAR_DOMAIN"
+        return
+    }
+    for pair in "$@"; do
+        [[ "$(jq -r --arg s "$service" --arg k "${pair%%=*}" '.services[$s].environment[$k]' <<<"$json")" == "${pair#*=}" ]] \
+            || fail "${compose}: ${pair%%=*} no sale de GESFAR_DOMAIN (se esperaba ${pair#*=})"
+    done
+}
+domain_urls compose.production.yml production.env.example api APP_URL=https://api.ejemplo.test \
+    FRONT_URL=https://gestor.ejemplo.test CORS_ALLOWED_ORIGINS=https://gestor.ejemplo.test
+domain_urls compose.staging.yml staging.env.example api APP_URL=https://staging-api.ejemplo.test \
+    FRONT_URL=https://staging-gestor.ejemplo.test
+domain_urls gestor/compose.production.yml gestor/production.env.example web API_URL=https://api.ejemplo.test/api \
+    NEXTAUTH_URL=https://gestor.ejemplo.test
+domain_urls gestor/compose.staging.yml gestor/staging.env.example web API_URL=https://staging-api.ejemplo.test/api \
+    NEXTAUTH_URL=https://staging-gestor.ejemplo.test
 
 # Sin `name:` en ningún compose: Dokploy pone el nombre del proyecto con `-p`.
 for compose in "$HERE"/compose.*.yml "$HERE"/gestor/compose.*.yml; do
