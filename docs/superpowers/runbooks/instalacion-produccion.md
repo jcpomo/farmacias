@@ -238,14 +238,16 @@ El compose exige (`:?`) variables que solo existen cuando se han hecho otros pas
 | `AWS_*`, `AWS_BUCKET`, `EXPORTS_AWS_*`, `BACKUP_BUCKET`, `BACKUP_AWS_*` | paso 2 | producción: todas; staging: solo `AWS_*` y `AWS_BUCKET` |
 | `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | producción: paso 2.5 (SES); staging: Mailtrap | ambos |
 | `TURNSTILE_SECRET_KEY` | paso 4.4 (crear el widget en Cloudflare: no necesita que la web exista) | ambos |
+| `INTERNAL_PROXY_SECRET` | `openssl rand -hex 32`, uno por entorno, en el gestor de contraseñas. El **mismo valor** va en el compose de la API y en el de su aplicación gestor (paso 4): con él, la web reenvía la IP del navegador en el login y el segundo paso; sin él, la API contaría todos los logins como una sola IP (la del contenedor `web`) y cualquiera podría bloquear el login de toda la plataforma. Los dos compose y la imagen de la web no arrancan sin él | ambos |
 | `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso y paso 1 (`FRONT_URL` = `https://gestor.<dominio>`, staging `https://staging-gestor.<dominio>`; también es el origen de CORS y el del enlace al panel en los avisos de errores) | ambos |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_*`, `STRIPE_TAX_RATE_ID`, `STRIPE_WEBHOOK_SECRET` | staging: «Configuración inicial» de `stripe-modo-test.md` en modo test y un endpoint de webhook de prueba hacia `https://staging-api.<dominio>/api/stripe/webhook` (Stripe lo crea sin que la API exista aún; copiar su `whsec_…`). Producción: paso 7.1 (modo live) | staging: antes de su Deploy; **producción: no antes del paso 7** |
 | `STAGING_DEMO_PASSWORD` | solo staging, 12+ caracteres | staging |
 | `ERROR_ALERT_EMAIL` | `support@automatixsolutions.com` en las plantillas: el buzón que recibe los avisos de errores (salen por el SMTP de la aplicación, sin servicios externos; con SES en el sandbox, verificarlo antes: paso 2.5; staging: opcional, vacío = solo se registran en el panel «Errores»). `APP_RELEASE` no se define: la pone la imagen (SHA del commit) | producción |
 | `SCHEDULER_HEARTBEAT_CHECK` | opcional, `true` por defecto en los dos compose (`/up` vigila la marca del `scheduler`; `false` solo para depurar) | — |
-| `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` (y la opcional `BACKUP_BINLOG_HEARTBEAT_URL`) | solo producción: paso 7.2 (el monitor genera las URL de los heartbeats) | **producción: no antes del paso 7** |
+| `OPS_ALERT_EMAIL` | solo producción: el buzón de operaciones que recibe las alertas por email de las copias | producción |
+| `BACKUP_HEARTBEAT_URL`, `BACKUP_BINLOG_HEARTBEAT_URL` | opcionales y **vacías** hasta que exista la aplicación de monitorización propia (paso 7.2); no se usa ningún servicio externo | — |
 
-Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **producción** solo se crea el servicio y se rellenan las variables; su primer Deploy es el del paso 7, cuando existan Stripe live y el heartbeat.
+Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **producción** solo se crea el servicio y se rellenan las variables; su primer Deploy es el del paso 7, cuando exista Stripe live.
 
 1. **Acceso a GHCR** en el servidor (las imágenes son privadas): token de GitHub (classic) solo con `read:packages`, sin dejarlo en el historial:
 
@@ -268,7 +270,7 @@ Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **pro
    docker network inspect dokploy-network --format '{{(index .IPAM.Config 0).Subnet}}'
    ```
 
-   Variables imprescindibles de la API (el compose falla al desplegar si falta una; origen de cada una en la tabla de arriba): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, `ERROR_ALERT_EMAIL` (solo producción), las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG`, `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` y, opcional, `BACKUP_BINLOG_HEARTBEAT_URL`). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`. `SCHEDULER_HEARTBEAT_CHECK` es opcional (por defecto `true` en los dos compose): `GET /up` vigila la marca que deja el servicio `scheduler` cada minuto y, si tiene más de 10 minutos, avisa a `ERROR_ALERT_EMAIL` (como un error más, visible en el panel «Errores») y añade `"scheduler": "stale"` a su respuesta, sin cambiar el estado HTTP; `false` solo para depurar.
+   Variables imprescindibles de la API (el compose falla al desplegar si falta una; origen de cada una en la tabla de arriba): `GHCR_OWNER`, `API_IMAGE_TAG` (etiqueta de commit), `APP_KEY`, `APP_URL`, `FRONT_URL`, `TRUSTED_PROXIES`, `INTERNAL_PROXY_SECRET`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD`, `DB_MIGRATE_PASSWORD`, `DB_BACKUP_PASSWORD`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_BUCKET`, `MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM_ADDRESS`, `ERROR_ALERT_EMAIL` (solo producción), las de Stripe (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER`, `STRIPE_TAX_RATE_ID`), `TURNSTILE_SECRET_KEY` (fuera de local y pruebas, sin ella la API rechaza los formularios públicos: falla cerrada), `EXPORT_AGE_RECIPIENT` y, en producción, `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` y las del servicio `backup` (`BACKUP_BUCKET`, `BACKUP_AGE_RECIPIENT`, `BACKUP_AWS_*`, `BACKUP_IMAGE_TAG` y `OPS_ALERT_EMAIL`; `BACKUP_HEARTBEAT_URL` y `BACKUP_BINLOG_HEARTBEAT_URL` son opcionales y se dejan vacías). `MAIL_TIMEOUT` la fija el compose (10 s). Producción fija `EXPORT_BEFORE_PURGE=true` (gesfar:purge-tenants exporta cada cliente a `exports/` cifrado antes de borrarlo) y `EXPORTS_DISK=s3` sobre el bucket de copias; staging usa `EXPORTS_DISK=local`. `SCHEDULER_HEARTBEAT_CHECK` es opcional (por defecto `true` en los dos compose): `GET /up` vigila la marca que deja el servicio `scheduler` cada minuto y, si tiene más de 10 minutos, avisa a `ERROR_ALERT_EMAIL` (como un error más, visible en el panel «Errores») y añade `"scheduler": "stale"` a su respuesta, sin cambiar el estado HTTP; `false` solo para depurar.
 
 4. **Dominio** (pestaña Domains de Dokploy; el compose no lleva etiquetas de Traefik): host `api.<dominio>` (staging: `staging-api.<dominio>`), servicio `api`, puerto `8080`, ruta `/`, HTTPS con Let's Encrypt.
 
@@ -316,6 +318,7 @@ La web es una imagen (`ghcr.io/<org>/gesfar-web:<sha>`, Next.js `standalone`) qu
    | `API_URL` | `https://api.<dominio>/api` (staging: `https://staging-api.<dominio>/api`). Obligatoria y `https`: sin ella, o con `http://` (salvo `localhost`), el contenedor no arranca |
    | `NEXTAUTH_URL` | `https://gestor.<dominio>` (staging: `https://staging-gestor.<dominio>`) |
    | `NEXTAUTH_SECRET` | `openssl rand -base64 32` (distinto por entorno; se guarda en el gestor) |
+   | `INTERNAL_PROXY_SECRET` | el **mismo** valor que `INTERNAL_PROXY_SECRET` del compose de la API del entorno (paso 3). Obligatoria: sin ella el contenedor no arranca. Si no coincide con el de la API, la web arranca pero la API ignora la IP que reenvía y todos los logins cuentan como una sola IP: comprobarlo con el punto 7 de este paso |
    | `TURNSTILE_SITE_KEY` | clave del sitio (pública) del widget de Turnstile del entorno (punto 4). Obligatoria: vacía o de pruebas de Cloudflare (empieza por `1x`, `2x` o `3x`), el contenedor no arranca |
    | `FILES_ORIGIN` | origen del bucket de archivos para la CSP `img-src`, solo `http(s)`, p. ej. `https://gesfar-files-production.s3.eu-south-2.amazonaws.com` (sin él, no se ven las fotos y la firma de los albaranes) |
 
@@ -324,7 +327,8 @@ La web es una imagen (`ghcr.io/<org>/gesfar-web:<sha>`, Next.js `standalone`) qu
 3. **Dominio** (pestaña Domains): host `gestor.<dominio>` (staging: `staging-gestor.<dominio>`), servicio `web`, puerto `3000`, ruta `/`, HTTPS con Let's Encrypt.
 4. **Turnstile** (crear los widgets **antes** del Deploy del paso 3, para tener `TURNSTILE_SECRET_KEY`): en Cloudflare, dos widgets (hostnames `gestor.<dominio>` y `staging-gestor.<dominio>`); la clave del sitio va a `TURNSTILE_SITE_KEY` de la aplicación gestor y la secreta a `TURNSTILE_SECRET_KEY` del compose de la API del mismo entorno.
 5. **Web comercial** (proyecto aparte, en `<dominio>`): el formulario de solicitud de demostración (`POST /api/public/demo-requests`) debe enviar `captcha_token` (el token de Turnstile del widget del sitio comercial, que debe incluir su hostname); sin él, la API responde 422. Sus «Registrarse» y «Entrar» llevan a `gestor.<dominio>`.
-6. **Deploy de staging**, después del de la API (paso 3); el de producción, en el paso 7. Si el contenedor se para nada más arrancar, sus logs dicen por qué: «Falta API_URL…», «API_URL debe empezar por https://…», «Falta TURNSTILE_SITE_KEY…» o «TURNSTILE_SITE_KEY es una clave de pruebas de Cloudflare…».
+6. **Deploy de staging**, después del de la API (paso 3); el de producción, en el paso 7. Si el contenedor se para nada más arrancar, sus logs dicen por qué: «Falta API_URL…», «API_URL debe empezar por https://…», «Falta TURNSTILE_SITE_KEY…», «TURNSTILE_SITE_KEY es una clave de pruebas de Cloudflare…» o «Falta INTERNAL_PROXY_SECRET…».
+7. **IP del navegador en el login:** iniciar sesión en `staging-gestor` con una contraseña incorrecta y, como Titular de demo, abrir «Auditoría»: el «Inicio de sesión fallido» lleva la IP pública del equipo desde el que se probó, no una IP interna de Docker (`10.x`, `172.x`). Si sale la interna, `INTERNAL_PROXY_SECRET` no coincide entre la API y la aplicación gestor.
 
 Comprobaciones **[sin credenciales]** (con `gestor.<dominio>` en el paso 7):
 
@@ -357,7 +361,7 @@ Con el compose de staging y su aplicación gestor desplegados (`API_IMAGE_TAG` y
    **Exportación a S3 (la misma subida que producción):** crear `gesfar-exports-writer-staging` (igual que `gesfar-exports-writer`, sobre `gesfar-backups-staging/exports/*`, con `s3:PutObjectAcl`) y, en el compose de staging, `EXPORTS_DISK=s3`, `EXPORTS_AWS_BUCKET=gesfar-backups-staging` y sus `EXPORTS_AWS_ACCESS_KEY_ID`/`EXPORTS_AWS_SECRET_ACCESS_KEY` → Deploy. Entonces `gesfar api php artisan gesfar:export-tenant 1` imprime la clave `exports/tenant-1-…zip.age`; desde la máquina de restauración, `aws s3 cp` con `gesfar-backup-reader-staging` la descarga y `age -d` con la clave privada de exportaciones de staging la abre (un ZIP con los JSON del cliente). Un fallo aquí (`AccessControlListNotSupported`, `AccessDenied`) también rompería la exportación previa a cada purga en producción.
 
    Al terminar, quitar `COMPOSE_PROFILES` y volver a `EXPORTS_DISK=local` → Deploy.
-9. `/up` responde 503 si se para el worker más de 15 minutos con trabajos en cola, y vuelve a 200 al arrancarlo.
+9. **Cola atascada:** `docker stop "$(gesfar_container worker)"` y encolar algo (p. ej. «Olvidé mi contraseña» desde la web); a los 15 minutos, `/up` responde 503 con `"queue":"stuck"` y llega a `ERROR_ALERT_EMAIL` el aviso «La cola tiene trabajos sin empezar…» (como mucho uno cada 15 minutos; visible en el panel «Errores»). Al arrancarlo (Deploy o `docker start`), `/up` vuelve a 200; marcar el error como resuelto. Mientras tanto, el contenedor `api` puede pasar a `unhealthy`: comprobar si Traefik deja de enrutar a la API (`curl -sI https://staging-api.<dominio>/api/health`) y anotarlo en el registro de staging.
 10. **Aviso de errores:** provocar uno en la API:
 
     ```bash
@@ -374,16 +378,29 @@ Con el compose de staging y su aplicación gestor desplegados (`API_IMAGE_TAG` y
 
 ## 7. Producción
 
-Aquí se hace el **primer Deploy de producción** (el servicio y sus variables se prepararon en el paso 3). Antes del Deploy hacen falta los puntos 1 y 2: sin las variables de Stripe live y `BACKUP_HEARTBEAT_URL` el compose no arranca.
+Aquí se hace el **primer Deploy de producción** (el servicio y sus variables se prepararon en el paso 3). Antes del Deploy hace falta el punto 1: sin las variables de Stripe live el compose no arranca.
 
 1. **Stripe real:** apartado «Requisitos de producción» de `stripe-modo-test.md` (precios, Tax Rate, portal sin cambio de plan, reintentos que cancelan, webhook live y su `STRIPE_WEBHOOK_SECRET`).
-2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; un segundo heartbeat para los binlogs con periodo de 15 min y margen de 45 min (avisa si pasa ~1 h sin una subida correcta, p. ej. con el contenedor `backup` parado o caído, cuando ningún script puede mandar la alerta por email) → su URL en `BACKUP_BINLOG_HEARTBEAT_URL` (opcional: vacía no envía nada, pero sin ella un `backup` caído solo se nota a las 26 h); y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Todos avisan a `OPS_ALERT_EMAIL`.
+2. **Vigilancia (sin servicios externos):** no se contrata ningún monitor externo. `BACKUP_HEARTBEAT_URL` y `BACKUP_BINLOG_HEARTBEAT_URL` se dejan **vacías** (no envían nada) hasta que exista la aplicación de monitorización propia, que consultará `https://api.<dominio>/up` y recibirá esos heartbeats. Mientras tanto avisan por email, desde la propia aplicación:
+   - los errores de la API, del worker, del scheduler y de la web → `ERROR_ALERT_EMAIL` (panel «Errores»);
+   - las tareas programadas paradas (`"scheduler":"stale"`) y la cola atascada más de 15 minutos (`"queue":"stuck"`, 503) → `ERROR_ALERT_EMAIL`, en cuanto `/up` lo detecta (el healthcheck de Docker lo llama cada 30 s);
+   - los fallos de las copias diarias y de los binlogs (incluidas las variables que faltan y los fallos de S3) → `OPS_ALERT_EMAIL`.
+
+   **Hueco que queda hasta que exista esa aplicación:** nadie avisa si el contenedor `backup` está parado (sus scripts solo avisan si se ejecutan), si el contenedor `api` está caído (nadie llama a `/up`) o si el servidor entero cae. Paliativo: comprobación semanal a mano, en el checklist de operaciones:
+
+   ```bash
+   # Desde la máquina de restauración (usuario gesfar-backup-reader): la copia de hoy o de ayer.
+   aws s3 ls s3://gesfar-backups/db/daily/ | tail -2
+   # En el servidor (funciones de despliegue.md): backup «running» y /up al día.
+   docker inspect -f '{{.State.Status}}' "$(gesfar_container backup)"
+   curl -fsS https://api.<dominio>/up        # {"status":"up","scheduler":"ok"}
+   ```
 3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy) y, cuando `/up` responda, el de la aplicación gestor-production (paso 4, `WEB_IMAGE_TAG` = el mismo SHA); crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** de los pasos 3 y 4 contra `api.<dominio>` y `gestor.<dominio>`. Antes de abrir el servicio, provocar un error como en el paso 5.10 y comprobar que el email llega a `ERROR_ALERT_EMAIL` (con SES en el sandbox, solo si se verificó en el paso 2.5); después, marcarlo como resuelto.
 4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
 5. **Super-administrador con verificación en dos pasos** (opcional pero recomendada) y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
 6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
 7. **Abrir el alta:** enlazar `/registro` desde la web comercial cuando el paso 6 esté cerrado.
 
-8. **Recordatorio mensual de la prueba de restauración:** crear un evento recurrente el primer lunes de cada mes en el calendario compartido de operaciones (con aviso por email a `OPS_ALERT_EMAIL` y a la persona responsable) que enlace `restauracion-prueba.md`; opcionalmente, un heartbeat mensual en el mismo monitor (periodo 31 días) que se marca al terminar cada prueba (`curl -fsS <url>` en el paso de registro), para que se avise si un mes se salta. Comprobación: el evento existe y lo ve alguien más que quien lo creó.
+8. **Recordatorio mensual de la prueba de restauración:** crear un evento recurrente el primer lunes de cada mes en el calendario compartido de operaciones (con aviso por email a `OPS_ALERT_EMAIL` y a la persona responsable) que enlace `restauracion-prueba.md`. Comprobación: el evento existe y lo ve alguien más que quien lo creó.
 
 Después: prueba de restauración mensual (`restauracion-prueba.md`), despliegues por etiqueta (`despliegue.md`), purga de la réplica tras cada purga de cliente (paso 2.6) y rotación anual de claves (`rotar-claves.md`).

@@ -58,7 +58,7 @@ Nunca toca la base de producción ni la de desarrollo: todo ocurre en un contene
        --query ReplicationStatus --output text   # COMPLETED
    ```
 
-5. Comprobar que el monitor de heartbeat (Better Stack o UptimeRobot) ha recibido la señal de la última copia diaria (y, si se configuró `BACKUP_BINLOG_HEARTBEAT_URL`, la de los binlogs de la última hora).
+5. Si ya existe la aplicación de monitorización propia y se configuraron `BACKUP_HEARTBEAT_URL`/`BACKUP_BINLOG_HEARTBEAT_URL`, comprobar que ha recibido la señal de la última copia diaria y la de los binlogs de la última hora; si no (vacías), comprobar que la copia de hoy o de ayer está en `db/daily/` y que no ha llegado ninguna alerta de copias a `OPS_ALERT_EMAIL` desde la última prueba.
 
 6. Confirmar el registro en el repositorio y borrar los secretos. `main` y `develop` solo aceptan PR: el registro va en una rama propia desde `develop` y un PR hacia `develop` (llega a `main` con la siguiente publicación):
 

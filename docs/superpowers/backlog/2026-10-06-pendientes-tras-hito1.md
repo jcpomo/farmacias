@@ -42,7 +42,7 @@ Resuelto en el plan 4A (`docs/superpowers/plans/2026-10-09-hito4a-centros-api.md
 - **Revisión legal obligatoria** de `web/src/content/legal.ts` (condiciones y privacidad) y datos del responsable antes de abrir el registro público.
 - Verifactu / facturación española: decidir con el gestor si las facturas de Stripe bastan o se integra un programa homologado.
 - Configurar en producción: precios y Tax Rate de Stripe, Customer Portal (sin cambio de plan), endpoint de webhook y `STRIPE_WEBHOOK_SECRET`, `schedule:work`/cron para los comandos de cobro.
-- CSP completa en la web, y que `NEXT_PUBLIC_API_URL` sea obligatoria en el build de producción.
+- CSP completa en la web, y que `API_URL` sea obligatoria en producción (hecho en el hito 8: se lee al arrancar y la imagen no arranca sin ella).
 - Configurar `sharp` (optimización de imágenes).
 - Pruebas de extremo a extremo con Playwright: login, y la sesión que se cierra tras un 401.
 - Seguridad de las cabeceras: decidir HSTS `preload` cuando el dominio sea definitivo.

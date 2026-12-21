@@ -30,6 +30,8 @@ El **App Name** está en Dokploy (servicio → pestaña General) o, en el servid
 
 **Orden: primero la API, después la web.** La API nueva tiene que aceptar lo que envía la web anterior durante el despliegue (y la web nueva no debe llegar antes que los endpoints que usa). Si un cambio solo toca `web/`, basta desplegar gestor.
 
+**Variable nueva compartida:** `INTERNAL_PROXY_SECRET` debe estar en el Environment de la API **y** en el de su aplicación gestor, con el mismo valor (`instalacion-produccion.md`, pasos 3 y 4), antes de desplegar: los dos compose fallan sin ella y la imagen de la web no arranca. Si no coinciden, todo funciona pero la API cuenta todos los logins como una sola IP; se comprueba con el paso 4.7 de `instalacion-produccion.md`.
+
 **Qué `<sha>` usar (pasos 2 y 4):** el del **último commit con imagen publicada** en esa rama, que no siempre es el último commit. `docker.yml` solo se ejecuta si el push toca `api/**`, `web/**`, `ops/**` o el propio workflow (y entonces publica las tres imágenes con ese SHA): una fusión que solo cambia, p. ej., `docs/` no publica imagen, y su SHA no existe en GHCR (el Deploy fallaría al descargarla). Se obtiene del último `docker.yml` correcto de la rama y se comprueba que existe antes de desplegar:
 
 ```bash
