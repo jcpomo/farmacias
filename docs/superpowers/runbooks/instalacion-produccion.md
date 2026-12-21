@@ -329,6 +329,17 @@ La web es una imagen (`ghcr.io/<org>/gesfar-web:<sha>`, Next.js `standalone`) qu
 5. **Web comercial** (proyecto aparte, en `<dominio>`): el formulario de solicitud de demostración (`POST /api/public/demo-requests`) debe enviar `captcha_token` (el token de Turnstile del widget del sitio comercial, que debe incluir su hostname); sin él, la API responde 422. Sus «Registrarse» y «Entrar» llevan a `gestor.<dominio>`.
 6. **Deploy de staging**, después del de la API (paso 3); el de producción, en el paso 7. Si el contenedor se para nada más arrancar, sus logs dicen por qué: «Falta API_URL…», «API_URL debe empezar por https://…», «Falta TURNSTILE_SITE_KEY…», «TURNSTILE_SITE_KEY es una clave de pruebas de Cloudflare…» o «Falta INTERNAL_PROXY_SECRET…».
 7. **IP del navegador en el login:** iniciar sesión en `staging-gestor` con una contraseña incorrecta y, como Titular de demo, abrir «Auditoría»: el «Inicio de sesión fallido» lleva la IP pública del equipo desde el que se probó, no una IP interna de Docker (`10.x`, `172.x`). Si sale la interna, `INTERNAL_PROXY_SECRET` no coincide entre la API y la aplicación gestor.
+   Después, que la IP **no se puede falsificar**: la web toma la IP de `X-Real-Ip`, que Traefik sobrescribe con la del cliente en su configuración por defecto de Dokploy (sin `forwardedHeaders.insecure`, sin `trustedIPs` y sin CDN delante; si algún día se pone un CDN o proxy delante, hay que revisar esto). Desde el portátil:
+
+   ```bash
+   G=https://staging-gestor.<dominio>; J=$(mktemp)
+   CSRF=$(curl -s -c "$J" "$G/api/auth/csrf" | sed 's/.*"csrfToken":"\([^"]*\)".*/\1/')
+   curl -s -b "$J" -o /dev/null -w '%{http_code}\n' -H 'X-Real-Ip: 203.0.113.9' -H 'X-Forwarded-For: 203.0.113.9' \
+     --data-urlencode "csrfToken=$CSRF" --data-urlencode 'email=nadie@ejemplo.invalid' --data-urlencode 'password=incorrecta' \
+     "$G/api/auth/callback/credentials"; rm -f "$J"
+   ```
+
+   En «Auditoría» (como Titular de demo), si el email no existe no queda registro; repetirlo con el email del Titular de demo y una contraseña incorrecta: el «Inicio de sesión fallido» debe llevar la IP pública del portátil, **nunca** `203.0.113.9`. Si sale `203.0.113.9`, Traefik está aceptando cabeceras del cliente: no abrir producción hasta corregirlo.
 
 Comprobaciones **[sin credenciales]** (con `gestor.<dominio>` en el paso 7):
 

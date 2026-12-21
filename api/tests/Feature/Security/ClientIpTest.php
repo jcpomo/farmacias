@@ -124,3 +124,17 @@ it('la auditoría del login guarda la IP del navegador que reenvía la web', fun
 
     expect($entries)->toHaveCount(1)->and($entries[0]->ip)->toBe('83.45.10.2');
 });
+
+it('el secreto de la configuración ignora espacios y saltos de línea al final, como la web', function () {
+    $previous = getenv('INTERNAL_PROXY_SECRET');
+
+    try {
+        putenv('INTERNAL_PROXY_SECRET=  '.PROXY_SECRET."\n");
+        expect((require config_path('gesfar/app.php'))['internal_proxy_secret'])->toBe(PROXY_SECRET);
+
+        putenv("INTERNAL_PROXY_SECRET= \n");
+        expect((require config_path('gesfar/app.php'))['internal_proxy_secret'])->toBeNull();
+    } finally {
+        putenv($previous === false ? 'INTERNAL_PROXY_SECRET' : "INTERNAL_PROXY_SECRET={$previous}");
+    }
+});

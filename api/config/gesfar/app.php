@@ -9,7 +9,8 @@ return [
     'demo_notify_email' => env('DEMO_NOTIFY_EMAIL'),
     // Secreto compartido con el servidor de la web (hito 8): con él, la API acepta la IP del navegador que reenvía
     // la web en X-Gesfar-Client-Ip (App\Support\Http\ClientIp). Vacío = se ignora la cabecera.
-    'internal_proxy_secret' => env('INTERNAL_PROXY_SECRET') ?: null,
+    // Sin espacios ni saltos de línea al final (como la web): un valor pegado con ellos no debe romper hash_equals.
+    'internal_proxy_secret' => trim((string) env('INTERNAL_PROXY_SECRET', '')) ?: null,
     // Contraseña común de los usuarios de StagingDemoSeeder (solo staging).
     'staging_demo_password' => env('STAGING_DEMO_PASSWORD'),
     // Verificación en dos pasos obligatoria (TwoFactorPolicy): desactivada por decisión del 2026-10-14; es opcional
