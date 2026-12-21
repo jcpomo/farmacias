@@ -36,8 +36,9 @@ use Throwable;
  * - Si la base no responde, el aviso sale igual, sin agrupar y con el límite por huella de la caché de archivos.
  * - **Nunca lanza** y no se llama a sí mismo: un fallo propio solo va al registro (stderr en producción).
  * - Solo un error de conexión cuenta como «base caída» (los de `DetectsLostConnections` y los códigos de MariaDB
- *   DATABASE_UNAVAILABLE_CODES: demasiadas conexiones, sin conexión o conexión perdida). Ante un interbloqueo o una espera de bloqueo (1213/1205) la
- *   transacción se reintenta una vez (solo fuera de otra transacción); si sigue fallando, no se registra ni se avisa.
+ *   DATABASE_UNAVAILABLE_CODES: demasiadas conexiones, sin conexión o conexión perdida). Ante un interbloqueo o una
+ *   espera de bloqueo (1213/1205) la transacción se reintenta una vez (solo fuera de otra transacción); si sigue
+ *   fallando, no se registra ni se avisa.
  *
  * Límites conocidos (documentados en CLAUDE.md):
  * - Un `report()` dentro de una transacción abierta de la aplicación registra en ella: si se deshace, la fila se

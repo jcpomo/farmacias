@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\ErrorReport;
+use App\Models\User;
+use App\Support\Auth\TwoFactorPolicy;
 use App\Support\Permissions\BaseRole;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Cache;
@@ -63,6 +65,26 @@ it('con un token de Sanctum válido añade el usuario y el cliente', function ()
     $tenant = makeTenant();
     $user = makeTenantUser($tenant, role: BaseRole::OWNER);
     $token = $user->createToken('web')->plainTextToken;
+
+    $this->postJson('/api/client-errors', clientErrorPayload(), ['Authorization' => 'Bearer '.$token])->assertNoContent();
+
+    expect(ErrorReport::query()->sole()->last_context)->toMatchArray(['tenant_id' => $tenant->id, 'user_id' => $user->id]);
+});
+
+it('con el token de un Super-administrador añade su usuario y ningún cliente', function () {
+    $admin = User::factory()->superadmin()->create();
+    $token = $admin->createToken('web')->plainTextToken;
+
+    $this->postJson('/api/client-errors', clientErrorPayload(), ['Authorization' => 'Bearer '.$token])->assertNoContent();
+
+    expect(ErrorReport::query()->sole()->last_context)->toMatchArray(['tenant_id' => null, 'user_id' => $admin->id]);
+});
+
+it('acepta el token de solo configuración de la verificación en dos pasos, con su propio cliente', function () {
+    makeTenantUser(makeTenant(), role: BaseRole::OWNER);
+    $tenant = makeTenant();
+    $user = makeTenantUser($tenant, role: BaseRole::OWNER);
+    $token = $user->createToken('web', [TwoFactorPolicy::SETUP_ABILITY])->plainTextToken;
 
     $this->postJson('/api/client-errors', clientErrorPayload(), ['Authorization' => 'Bearer '.$token])->assertNoContent();
 

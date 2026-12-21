@@ -9,6 +9,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -131,10 +132,32 @@ it('el estado HTTP sigue dependiendo solo de la base y la cola', function () {
     ]);
 
     $this->getJson('/up')->assertStatus(503)->assertExactJson(['status' => 'down', 'scheduler' => 'stale']);
+
+    // El aviso diferido sale también con el 503.
+    expect(schedulerStaleReports())->toBe(1);
+    Mail::assertSentCount(1);
 });
 
 it('si falla la caché, /up responde igual sin el campo scheduler', function () {
     config(['cache.stores.database.table' => 'tabla_que_no_existe']);
 
     $this->getJson('/up')->assertOk()->assertExactJson(['status' => 'up']);
+});
+
+it('el aviso del scheduler parado sale después de la respuesta, no dentro de ella', function () {
+    heartbeatAt(now()->subMinutes(11));
+
+    expect(SchedulerHeartbeat::check())->toBe(SchedulerHeartbeat::STALE)
+        ->and(schedulerStaleReports())->toBe(0);
+    Mail::assertNothingSent();
+
+    // Lo que hace InvokeDeferredCallbacks al terminar la petición.
+    app(DeferredCallbackCollection::class)->invoke();
+
+    expect(schedulerStaleReports())->toBe(1);
+    Mail::assertSentCount(1);
+});
+
+it('el SMTP tiene un tope de espera', function () {
+    expect(config('mail.mailers.smtp.timeout'))->toBe(10);
 });
