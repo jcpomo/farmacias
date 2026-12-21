@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
@@ -240,6 +241,66 @@ it('quita datos personales del mensaje y los valores de las consultas', function
         ->not->toContain('ana@example.com')
         ->not->toContain('luis@example.com')
         ->not->toContain('192.168.1.20');
+});
+
+it('quita las IPv6 sin tocar horas ni llamadas estáticas', function () {
+    reporter()->capture(new RuntimeException('Desde 2001:db8::1, fe80::1ff:fe23:4567:890a, ::1 y 2001:0db8:85a3:0000:0000:8a2e:0370:7334 a las 10:30:45 en Foo::bar()'));
+
+    expect(ErrorReport::query()->sole()->message)
+        ->toBe('Desde [ip], [ip], [ip] y [ip] a las 10:30:45 en Foo::bar()')
+        ->and(ErrorSanitizer::text("at f (http://[2001:db8::7]:3000/app.js:10:5)\nat g (app.js:1:2)"))
+        ->toBe("at f (http://[[ip]]:3000/app.js:10:5)\nat g (app.js:1:2)");
+});
+
+/** Lanza `$exception` antes de la consulta de la conexión que empiece por `$sqlPrefix`, `$times` veces. */
+function failMonitoringQuery(string $connection, string $sqlPrefix, string $message, int $times = PHP_INT_MAX): void
+{
+    $remaining = $times;
+    DB::connection($connection)->beforeExecuting(function (string $query) use ($connection, $sqlPrefix, $message, &$remaining): void {
+        if (str_starts_with($query, $sqlPrefix) && $remaining-- > 0) {
+            throw new QueryException($connection, $query, [], new PDOException($message));
+        }
+    });
+}
+
+it('un interbloqueo que persiste no registra ni envía el aviso «sin registrar»', function () {
+    failMonitoringQuery('mysql', 'insert into `error_reports`', 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+
+    reporter()->capture(monitoringException());
+
+    expect(ErrorReport::query()->count())->toBe(0);
+    Mail::assertNothingSent();
+});
+
+it('reintenta una vez ante un interbloqueo fuera de una transacción', function () {
+    config([
+        'database.connections.monitoring_retry' => config('database.connections.mysql'),
+        'gesfar.monitoring.connection' => 'monitoring_retry',
+    ]);
+    failMonitoringQuery('monitoring_retry', 'insert into `error_reports`', 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction', 1);
+
+    try {
+        reporter()->capture(monitoringException());
+
+        $report = DB::connection('monitoring_retry')->table('error_reports')->sole();
+        expect((int) $report->occurrences)->toBe(1);
+        Mail::assertSentCount(1);
+        Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['report_id'] === (int) $report->id);
+    } finally {
+        // Esta conexión no está dentro de la transacción de RefreshDatabase: sus filas quedan confirmadas.
+        DB::connection('monitoring_retry')->table('error_reports')->delete();
+    }
+});
+
+it('si la conexión se pierde a media transacción, el aviso sin agrupar usa el mismo turno global', function () {
+    failMonitoringQuery('mysql', 'update `error_reports`', 'SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+
+    reporter()->capture(monitoringException());
+
+    expect(ErrorReport::query()->count())->toBe(0)
+        ->and(Cache::store(config('gesfar.monitoring.cache_store'))->get('error-alert:global:'.now()->format('YmdH')))->toBe(1);
+    Mail::assertSentCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['report_id'] === null);
 });
 
 it('limpia el token de las rutas de invitación y la cadena de consulta', function (string $path, string $expected) {

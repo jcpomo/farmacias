@@ -12,6 +12,7 @@ use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Database\Connection;
+use Illuminate\Database\DetectsLostConnections;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -33,6 +34,14 @@ use Throwable;
  *   local), con un único email «Demasiados errores» al superarlo.
  * - Si la base no responde, el aviso sale igual, sin agrupar y con el límite por huella de la caché de archivos.
  * - **Nunca lanza** y no se llama a sí mismo: un fallo propio solo va al registro (stderr en producción).
+ * - Solo un error de conexión cuenta como «base caída». Ante un interbloqueo o una espera de bloqueo (1213/1205) la
+ *   transacción se reintenta una vez (solo fuera de otra transacción); si sigue fallando, no se registra ni se avisa.
+ *
+ * Límites conocidos (documentados en CLAUDE.md):
+ * - Un `report()` dentro de una transacción abierta de la aplicación registra en ella: si se deshace, la fila se
+ *   pierde (el email ya ha salido) y el bloqueo de la fila de la huella dura hasta su commit.
+ * - El límite global vive en la caché de archivos de cada contenedor (api, worker, scheduler): es por contenedor y se
+ *   reinicia en cada despliegue.
  *
  * @phpstan-type Context array<string, scalar|null>
  * @phpstan-type Entry array{fingerprint: string, source: string, exception_class: string, message: string, file: string|null, line: int|null, trace: string|null, context: Context}
@@ -40,6 +49,8 @@ use Throwable;
  */
 final class ErrorReporter
 {
+    use DetectsLostConnections;
+
     public const EXCEPTION_CLASS_CLIENT = 'Error';
 
     public const EXCEPTION_CLASS_MESSAGE = 'Message';
@@ -117,14 +128,24 @@ final class ErrorReporter
     private function record(array $entry): void
     {
         $alertEmail = $this->alertEmail();
+        // Turno del límite global: como mucho uno por captura, aunque la transacción se reintente o caiga la conexión.
+        $slot = null;
 
         try {
-            $outcome = $this->store($entry, $alertEmail !== null);
+            $outcome = $this->store($entry, $alertEmail !== null, $slot);
         } catch (Throwable $failure) {
+            if (! $this->causedByLostConnection($failure)) {
+                // Interbloqueo persistente u otro error de la consulta: la base responde, así que no se envía el aviso
+                // «sin registrar» (sería falso); solo queda en el registro.
+                $this->logFailure('guardar el error en la base (no se avisa)', $failure);
+
+                return;
+            }
+
             $this->logFailure('guardar el error en la base', $failure);
 
             if ($alertEmail !== null) {
-                $this->alertWithoutDatabase($entry, $alertEmail);
+                $this->alertWithoutDatabase($entry, $alertEmail, $slot);
             }
 
             return;
@@ -134,52 +155,69 @@ final class ErrorReporter
             return;
         }
 
+        if ($outcome['alert'] === 'send') {
+            $this->rememberFingerprintAlert($entry['fingerprint']);
+        }
+
         $this->send($alertEmail, $outcome['alert'] === 'flood'
             ? ErrorAlertMail::flood($this->environment())
             : ErrorAlertMail::forReport($this->mailDetails($entry, $outcome)));
     }
 
     /**
-     * Suma la ocurrencia bajo bloqueo de fila y decide el aviso.
+     * Suma la ocurrencia y decide el aviso bajo el bloqueo de la fila.
+     *
+     * `INSERT … ON DUPLICATE KEY UPDATE` toma directamente el bloqueo exclusivo de la fila (nueva o existente) y el
+     * `SELECT … FOR UPDATE` posterior ya es nuestro. No usar `INSERT IGNORE` + `FOR UPDATE`: con la huella ya existente,
+     * INSERT IGNORE toma un bloqueo compartido y dos procesos con el mismo error se interbloquean (1213). Tampoco
+     * «`FOR UPDATE` y después insertar si falta»: se interbloquea con huellas nuevas por los bloqueos de hueco.
+     * Fuera de otra transacción, Laravel reintenta una vez ante un interbloqueo (segundo argumento de transaction()).
      *
      * @param  Entry  $entry
+     * @param  'send'|'flood'|'silent'|null  $slot  turno global ya tomado en esta captura (se rellena al tomarlo)
      * @return array{id: int, alert: 'send'|'flood'|'silent', occurrences: int, since_alert: int, first: bool, reopened: bool}
      */
-    private function store(array $entry, bool $alerts): array
+    private function store(array $entry, bool $alerts, ?string &$slot): array
     {
         $connection = $this->connection();
         $now = Carbon::now();
 
-        return $connection->transaction(function () use ($connection, $entry, $alerts, $now): array {
-            $table = $connection->table('error_reports');
-
-            // La fila existe antes de bloquearla: dos procesos con la misma huella nueva no chocan.
-            $connection->table('error_reports')->insertOrIgnore([
+        return $connection->transaction(function () use ($connection, $entry, $alerts, $now, &$slot): array {
+            $connection->table('error_reports')->upsert([[
                 'fingerprint' => $entry['fingerprint'],
                 'source' => $entry['source'],
                 'exception_class' => $entry['exception_class'],
                 'message' => $entry['message'],
-                'occurrences' => 0,
-                'occurrences_since_alert' => 0,
+                'occurrences' => 1,
+                'occurrences_since_alert' => 1,
                 'first_seen_at' => $now,
                 'last_seen_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
+            ]], ['fingerprint'], [
+                'occurrences' => $connection->raw('occurrences + 1'),
+                'occurrences_since_alert' => $connection->raw('occurrences_since_alert + 1'),
+                'last_seen_at' => $now,
             ]);
 
             /** @var object{id: int|string, occurrences: int|string, occurrences_since_alert: int|string, resolved_at: string|null, last_alerted_at: string|null} $row */
-            $row = $table->where('fingerprint', $entry['fingerprint'])->lockForUpdate()->firstOrFail();
+            $row = $connection->table('error_reports')->where('fingerprint', $entry['fingerprint'])->lockForUpdate()->firstOrFail();
 
-            $first = (int) $row->occurrences === 0;
+            $occurrences = (int) $row->occurrences;
+            $first = $occurrences === 1;
             $reopened = $row->resolved_at !== null;
-            $sinceAlert = (int) $row->occurrences_since_alert + 1;
+            $sinceAlert = (int) $row->occurrences_since_alert;
             $due = $first || $reopened || $row->last_alerted_at === null
                 || Carbon::parse($row->last_alerted_at)->lte($now->copy()->subMinutes($this->perFingerprintMinutes()));
 
-            $alert = $alerts && $due ? $this->globalSlot() : 'silent';
+            $alert = 'silent';
+            if ($alerts && $due) {
+                $slot ??= $this->globalSlot();
+                $alert = $slot;
+            }
             $alerted = $alert === 'send';
 
-            $connection->table('error_reports')->where('id', $row->id)->update([
+            $update = [
                 'source' => $entry['source'],
                 'exception_class' => $entry['exception_class'],
                 'message' => $entry['message'],
@@ -187,35 +225,33 @@ final class ErrorReporter
                 'line' => $entry['line'],
                 'trace' => $entry['trace'],
                 'last_context' => json_encode($entry['context'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
-                'occurrences' => $connection->raw('occurrences + 1'),
-                'occurrences_since_alert' => $alerted ? 0 : $connection->raw('occurrences_since_alert + 1'),
-                'last_seen_at' => $now,
                 'resolved_at' => null,
-                'last_alerted_at' => $alerted ? $now : $row->last_alerted_at,
                 'updated_at' => $now,
-            ]);
-
+            ];
             if ($alerted) {
-                $this->rememberFingerprintAlert($entry['fingerprint']);
+                $update['occurrences_since_alert'] = 0;
+                $update['last_alerted_at'] = $now;
             }
+            $connection->table('error_reports')->where('id', $row->id)->update($update);
 
             return [
                 'id' => (int) $row->id,
                 'alert' => $alert,
-                'occurrences' => (int) $row->occurrences + 1,
+                'occurrences' => $occurrences,
                 'since_alert' => $sinceAlert,
                 'first' => $first,
                 'reopened' => $reopened,
             ];
-        });
+        }, 2);
     }
 
     /**
      * Base caída: aviso sin agrupar, con el límite por huella de la caché de archivos y el global.
      *
      * @param  Entry  $entry
+     * @param  'send'|'flood'|'silent'|null  $slot  turno global ya tomado en esta captura, si lo hay
      */
-    private function alertWithoutDatabase(array $entry, string $alertEmail): void
+    private function alertWithoutDatabase(array $entry, string $alertEmail, ?string $slot): void
     {
         try {
             $allowed = $this->cache()->add($this->fingerprintKey($entry['fingerprint']), 1, now()->addMinutes($this->perFingerprintMinutes()));
@@ -228,7 +264,7 @@ final class ErrorReporter
             return;
         }
 
-        $slot = $this->globalSlot();
+        $slot ??= $this->globalSlot();
         if ($slot === 'silent') {
             return;
         }

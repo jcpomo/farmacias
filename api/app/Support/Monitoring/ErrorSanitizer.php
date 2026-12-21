@@ -20,6 +20,10 @@ final class ErrorSanitizer
 
     private const IPV4 = '/\b(?:\d{1,3}\.){3}\d{1,3}\b/';
 
+    // IPv6 completa (8 grupos) o comprimida (con `::`), con al menos una cifra: así no se tocan horas (10:30:45) ni
+    // llamadas estáticas (Foo::bar).
+    private const IPV6 = '/(?<![\w:])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?|::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})(?![\w:])/i';
+
     // Token de la invitación pública de centros: en la ruta de la API y en la de la web.
     private const INVITATION_TOKEN = '#(center-invitations|invitacion-centro)/[^/?\#\s)]+#';
 
@@ -84,6 +88,7 @@ final class ErrorSanitizer
     {
         $text = (string) preg_replace(self::EMAIL, '[email]', $text);
         $text = (string) preg_replace(self::IPV4, '[ip]', $text);
+        $text = (string) preg_replace(self::IPV6, '[ip]', $text);
 
         return (string) preg_replace(self::INVITATION_TOKEN, '$1/[token]', $text);
     }
