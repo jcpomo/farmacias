@@ -33,6 +33,10 @@ COPY docker/Caddyfile /etc/frankenphp/Caddyfile
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/gesfar-entrypoint
 
 USER www-data
+# Versión desplegada (hito 8, §4.1): docker.yml pasa el SHA del commit; va en los avisos de errores (APP_RELEASE).
+# La pone la imagen, no el compose (check-env.sh lo comprueba).
+ARG GIT_SHA=""
+ENV APP_RELEASE=$GIT_SHA
 ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr

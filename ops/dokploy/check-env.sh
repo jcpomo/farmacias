@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Comprueba los compose de Dokploy (spec del hito 7, §3.1) sin desplegar nada:
 #   - `docker compose config` es válido con la plantilla de variables de cada entorno;
-#   - la API (api, worker, scheduler y migrate) recibe todas las variables de api/.env.example, salvo las de IGNORED;
+#   - la API (api, worker, scheduler y migrate) recibe todas las variables de api/.env.example, salvo las de IGNORED y
+#     las que pone la imagen (IMAGE_PROVIDED), que ningún servicio debe recibir del compose;
 #   - solo `api` está en la red de Traefik y ningún servicio publica puertos;
 #   - api, worker y scheduler no reciben las contraseñas de root ni de migración de MariaDB; migrate no recibe la de root
 #     (su contraseña de migración va como DB_PASSWORD, que es legítima), y backup no recibe ninguna identidad (clave privada) de age, solo el destinatario;
@@ -17,6 +18,10 @@ ROOT=$(cd "$HERE/../.." && pwd)
 # Variables de api/.env.example que no se usan en los contenedores de Dokploy.
 IGNORED=(PHP_CLI_SERVER_WORKERS MEMCACHED_HOST REDIS_CLIENT REDIS_HOST REDIS_PASSWORD REDIS_PORT
     SESSION_ENCRYPT SESSION_PATH SESSION_DOMAIN SUPERADMIN_EMAIL SUPERADMIN_NAME SUPERADMIN_PASSWORD)
+
+# Variables de api/.env.example que pone la imagen (api/Dockerfile) y que el compose NO debe declarar: lo pisaría.
+#   APP_RELEASE: SHA del commit (ARG GIT_SHA), la versión de los avisos de errores (hito 8, §4.1).
+IMAGE_PROVIDED=(APP_RELEASE)
 
 failures=0
 fail() {
@@ -52,13 +57,18 @@ check() { # salida compose plantilla perfil extra-ignoradas...
     for service in api worker scheduler migrate; do
         for key in "${expected[@]}"; do
             skip=false
-            for ignored in "${IGNORED[@]}" "$@"; do
+            for ignored in "${IGNORED[@]}" "${IMAGE_PROVIDED[@]}" "$@"; do
                 [[ "$key" == "$ignored" ]] && skip=true
             done
             [[ "$skip" == true ]] && continue
             jq -e --arg s "$service" --arg k "$key" '.services[$s].environment | has($k)' <<<"$json" >/dev/null \
                 || fail "${compose}: ${service} no recibe ${key} (está en api/.env.example)"
         done
+    done
+
+    for key in "${IMAGE_PROVIDED[@]}"; do
+        jq -e --arg k "$key" '[.services[] | .environment // {} | has($k)] | any' <<<"$json" >/dev/null \
+            && fail "${compose}: ${key} la pone la imagen; el compose no debe declararla"
     done
 
     [[ "$(jq -r '[.services | to_entries[] | select(.value.networks | has("dokploy-network")) | .key] | join(",")' <<<"$json")" == "api" ]] \

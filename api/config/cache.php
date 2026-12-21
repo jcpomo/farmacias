@@ -53,6 +53,14 @@ return [
             'lock_path' => storage_path('framework/cache/data'),
         ],
 
+        // Límites de los avisos de errores (config/gesfar/monitoring.php): en archivos locales, porque la caché
+        // database puede ser justo lo que falla.
+        'monitoring' => [
+            'driver' => 'file',
+            'path' => storage_path('framework/cache/monitoring'),
+            'lock_path' => storage_path('framework/cache/monitoring'),
+        ],
+
         'memcached' => [
             'driver' => 'memcached',
             'persistent_id' => env('MEMCACHED_PERSISTENT_ID'),

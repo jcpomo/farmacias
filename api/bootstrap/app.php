@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\ApiException;
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EnsureCaptchaConfigured;
 use App\Http\Middleware\EnsurePlatformAdmin;
@@ -7,6 +8,7 @@ use App\Http\Middleware\EnsureSubscriptionActive;
 use App\Http\Middleware\EnsureTenantActive;
 use App\Http\Middleware\EnsureTwoFactor;
 use App\Http\Middleware\ResolveTenant;
+use App\Services\Monitoring\ErrorReporter;
 use App\Support\Api\ApiErrorRenderer;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -64,6 +66,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(SubstituteBindings::class, EnsurePlatformAdmin::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Registro y aviso de errores (hito 8, §3.1). Laravel ya no reporta validación, autenticación, autorización,
+        // 404, limitadores ni CSRF; tampoco los errores de negocio esperados (ApiException < 500). El callback no
+        // detiene el registro normal (stderr) y ErrorReporter nunca lanza.
+        $exceptions->dontReportWhen(fn (Throwable $e): bool => $e instanceof ApiException && $e->status < 500);
+        $exceptions->report(function (Throwable $e): void {
+            app(ErrorReporter::class)->capture($e);
+        });
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(fn (Throwable $e, Request $request) => $request->is('api/*') ? ApiErrorRenderer::render($e) : null);
     })->create();

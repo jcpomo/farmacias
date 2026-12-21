@@ -55,6 +55,7 @@ jobs:
         with:
           context: api
           load: true
+          build-args: GIT_SHA=${{ github.sha }}
           tags: ${{ env.API_IMAGE }}
           cache-from: type=gha,scope=gesfar-api
           cache-to: type=gha,mode=max,scope=gesfar-api

@@ -1,0 +1,305 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Exceptions\ApiException;
+use App\Mail\ErrorAlertMail;
+use App\Models\ErrorReport;
+use App\Services\Monitoring\ErrorReporter;
+use App\Support\Api\ErrorCode;
+use App\Support\Monitoring\ErrorSanitizer;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
+
+beforeEach(function () {
+    Cache::store(config('gesfar.monitoring.cache_store'))->flush();
+    config([
+        'gesfar.monitoring.alert_email' => 'alertas@example.test',
+        'gesfar.monitoring.release' => 'abc1234',
+    ]);
+    Mail::fake();
+});
+
+afterEach(function () {
+    Cache::store(config('gesfar.monitoring.cache_store'))->flush();
+});
+
+/** Excepción siempre creada en la misma línea: misma huella. */
+function monitoringException(string $message = 'Fallo de prueba'): RuntimeException
+{
+    return new RuntimeException($message);
+}
+
+function reporter(): ErrorReporter
+{
+    return app(ErrorReporter::class);
+}
+
+it('registra un 500 sin cuerpo, cabeceras, cookies ni cadena de consulta', function () {
+    $tenant = makeTenant();
+    $user = makeTenantUser($tenant);
+    $token = $user->createToken('prueba')->plainTextToken;
+    $secret = explode('|', $token)[1];
+
+    Route::middleware(['api', 'auth:sanctum'])
+        ->post('/api/test-monitoring/{id}', fn () => throw new RuntimeException('Fallo de prueba'));
+
+    $this->withHeaders(['Authorization' => 'Bearer '.$token, 'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'])
+        ->withUnencryptedCookie('gesfar_galleta', 'galleta-secreta')
+        ->postJson('/api/test-monitoring/7?email=ana@example.com', ['password' => 'contraseña-secreta'])
+        ->assertStatus(500)
+        ->assertJson(['code' => ErrorCode::ServerError->value]);
+
+    $report = ErrorReport::query()->sole();
+    expect($report->source)->toBe('api')
+        ->and($report->exception_class)->toBe(RuntimeException::class)
+        ->and($report->message)->toBe('Fallo de prueba')
+        ->and($report->file)->toBe('tests/Feature/Monitoring/ErrorReporterTest.php')
+        ->and($report->line)->toBeInt()
+        ->and($report->fingerprint)->toBe(sha1('api|'.RuntimeException::class.'|'.$report->file.'|'.$report->line))
+        ->and($report->occurrences)->toBe(1)
+        ->and($report->resolved_at)->toBeNull()
+        ->and($report->last_alerted_at)->not->toBeNull()
+        ->and($report->trace)->toContain('tests/Feature/Monitoring/ErrorReporterTest.php')
+        ->and($report->last_context)->toMatchArray([
+            'method' => 'POST',
+            'path' => '/api/test-monitoring/7',
+            'route' => 'api/test-monitoring/{id}',
+            'tenant_id' => $tenant->id,
+            'user_id' => $user->id,
+            'release' => 'abc1234',
+            'user_agent' => 'Chrome 120 / Windows',
+        ]);
+
+    $stored = json_encode($report->getAttributes(), JSON_UNESCAPED_UNICODE);
+    expect($stored)->not->toContain('contraseña-secreta')
+        ->not->toContain('password')
+        ->not->toContain($secret)
+        ->not->toContain('galleta')
+        ->not->toContain('ana@example.com')
+        ->not->toContain('?email');
+
+    Mail::assertSent(ErrorAlertMail::class, function (ErrorAlertMail $mail) use ($report): bool {
+        $body = $mail->render();
+
+        return $mail->hasTo('alertas@example.test')
+            && ! $mail->flood
+            && $mail->details['report_id'] === $report->id
+            && str_contains($body, 'testing')
+            && str_contains($body, 'abc1234')
+            && str_contains($body, 'Fallo de prueba')
+            && str_contains($body, 'POST /api/test-monitoring/7')
+            && str_contains($body, config('gesfar.app.front_url').'/platform/errores/'.$report->id)
+            && str_contains($body, 'ErrorReporterTest.php:'.$report->line);
+    });
+    Mail::assertSentCount(1);
+});
+
+it('no registra los errores esperados', function (Throwable $exception) {
+    Route::middleware('api')->get('/api/test-monitoring', fn () => throw $exception);
+
+    $this->getJson('/api/test-monitoring')->assertStatus(match (true) {
+        $exception instanceof ValidationException => 422,
+        $exception instanceof ModelNotFoundException => 404,
+        $exception instanceof AuthenticationException => 401,
+        $exception instanceof AuthorizationException => 403,
+        $exception instanceof ThrottleRequestsException => 429,
+        $exception instanceof ApiException => $exception->status,
+        default => 0,
+    });
+
+    expect(ErrorReport::query()->count())->toBe(0);
+    Mail::assertNothingSent();
+})->with([
+    '422' => fn () => ValidationException::withMessages(['name' => 'Obligatorio']),
+    '404' => fn () => new ModelNotFoundException,
+    '401' => fn () => new AuthenticationException,
+    '403' => fn () => new AuthorizationException,
+    '429' => fn () => new ThrottleRequestsException,
+    'ApiException 409' => fn () => new ApiException(ErrorCode::ResourceInUse, 'En uso.', 409),
+]);
+
+it('registra una ApiException de 5xx', function () {
+    Route::middleware('api')->get('/api/test-monitoring', fn () => throw new ApiException(ErrorCode::PaymentProviderUnavailable, 'Caído.', 503));
+
+    $this->getJson('/api/test-monitoring')->assertStatus(503);
+
+    expect(ErrorReport::query()->sole()->exception_class)->toBe(ApiException::class);
+});
+
+it('suma las repeticiones y avisa como mucho una vez cada 15 minutos', function () {
+    reporter()->capture(monitoringException());
+    reporter()->capture(monitoringException());
+    reporter()->capture(monitoringException());
+
+    $report = ErrorReport::query()->sole();
+    expect($report->occurrences)->toBe(3)
+        ->and($report->occurrences_since_alert)->toBe(2);
+    Mail::assertSentCount(1);
+
+    $this->travel(14)->minutes();
+    reporter()->capture(monitoringException());
+    Mail::assertSentCount(1);
+
+    $this->travel(1)->minutes();
+    reporter()->capture(monitoringException());
+
+    Mail::assertSentCount(2);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['occurrences_since_alert'] === 4
+        && $mail->details['occurrences'] === 5
+        && str_contains($mail->render(), 'se ha repetido 4 veces desde el último aviso'));
+
+    $report->refresh();
+    expect($report->occurrences)->toBe(5)
+        ->and($report->occurrences_since_alert)->toBe(0)
+        ->and($report->last_alerted_at->equalTo(now()->startOfSecond()))->toBeTrue();
+});
+
+it('reabre y avisa al momento un error resuelto que vuelve', function () {
+    reporter()->capture(monitoringException());
+    ErrorReport::query()->sole()->update(['resolved_at' => now()]);
+
+    $this->travel(1)->minutes();
+    reporter()->capture(monitoringException());
+
+    $report = ErrorReport::query()->sole();
+    expect($report->resolved_at)->toBeNull()
+        ->and($report->occurrences)->toBe(2);
+    Mail::assertSentCount(2);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['reopened'] === true
+        && str_contains($mail->render(), 'reabierto'));
+});
+
+it('sin ERROR_ALERT_EMAIL solo registra', function () {
+    config(['gesfar.monitoring.alert_email' => null]);
+
+    reporter()->capture(monitoringException());
+    reporter()->captureMessage('prueba', 'Aviso de prueba');
+
+    expect(ErrorReport::query()->count())->toBe(2);
+    Mail::assertNothingSent();
+});
+
+it('envía como mucho 20 avisos por hora y un único email de demasiados errores', function () {
+    foreach (range(1, 25) as $i) {
+        reporter()->captureMessage("clave-{$i}", "Aviso {$i}");
+    }
+
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => ! $mail->flood);
+    expect(Mail::sent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => ! $mail->flood))->toHaveCount(20)
+        ->and(Mail::sent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->flood))->toHaveCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->flood
+        && str_contains($mail->envelope()->subject, 'Demasiados errores: revisa el panel'));
+    expect(ErrorReport::query()->count())->toBe(25);
+
+    $this->travelTo(now()->addHour()->startOfHour());
+    reporter()->captureMessage('clave-nueva', 'Aviso nuevo');
+
+    expect(Mail::sent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => ! $mail->flood))->toHaveCount(21);
+});
+
+it('si la base no responde, la respuesta sigue siendo el 500 normal y el aviso sale sin agrupar', function () {
+    config([
+        'database.connections.monitoring_down' => array_merge(config('database.connections.mysql'), ['host' => '127.0.0.1', 'port' => 1]),
+        'gesfar.monitoring.connection' => 'monitoring_down',
+    ]);
+    Route::middleware('api')->get('/api/test-monitoring', fn () => throw new RuntimeException('Fallo sin base'));
+
+    $this->getJson('/api/test-monitoring')
+        ->assertStatus(500)
+        ->assertExactJson(['message' => 'Error interno del servidor.', 'code' => ErrorCode::ServerError->value]);
+    $this->getJson('/api/test-monitoring')->assertStatus(500);
+
+    Mail::assertSentCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['report_id'] === null
+        && str_contains($mail->render(), 'Fallo sin base'));
+});
+
+it('nunca lanza aunque falle el envío del email', function () {
+    Mail::shouldReceive('to')->andThrow(new RuntimeException('SMTP caído'));
+
+    reporter()->capture(monitoringException());
+
+    expect(ErrorReport::query()->sole()->occurrences)->toBe(1);
+});
+
+it('quita datos personales del mensaje y los valores de las consultas', function () {
+    reporter()->capture(new RuntimeException("Fallo con ana@example.com\ndesde 192.168.1.20"));
+    reporter()->capture(new QueryException('mysql', 'select * from users where email = ?', ['luis@example.com'], new PDOException('SQLSTATE[HY000]: General error')));
+
+    $messages = ErrorReport::query()->pluck('message')->implode(' ');
+    expect($messages)->toContain('Fallo con [email] desde [ip]')
+        ->toContain('select * from users where email = ?')
+        ->not->toContain('ana@example.com')
+        ->not->toContain('luis@example.com')
+        ->not->toContain('192.168.1.20');
+});
+
+it('limpia el token de las rutas de invitación y la cadena de consulta', function (string $path, string $expected) {
+    expect(ErrorSanitizer::path($path))->toBe($expected);
+})->with([
+    ['/api/public/center-invitations/'.str_repeat('a', 64), '/api/public/center-invitations/[token]'],
+    ['/invitacion-centro/abcDEF123?x=1#y', '/invitacion-centro/[token]'],
+    ['/invitacion-centro/abcDEF123/gracias', '/invitacion-centro/[token]/gracias'],
+    ['/albaranes/5?status=pending', '/albaranes/5'],
+]);
+
+it('registra y agrupa los errores de la web', function () {
+    $tenant = makeTenant();
+    $user = makeTenantUser($tenant);
+    $stack = "TypeError: x is undefined\n    at render (https://gestor.example.test/_next/static/chunks/app.js:10:5)\n    at next (https://gestor.example.test/_next/static/chunks/main.js:1:1)";
+
+    reporter()->captureClient([
+        'source' => 'web-browser',
+        'message' => 'No se encuentra el albarán 123 (c56a4180-65aa-42ec-a945-5fd21dec0538)',
+        'stack' => $stack,
+        'path' => '/invitacion-centro/'.str_repeat('b', 64).'?a=1',
+        'release' => 'web123',
+        'user_id' => $user->id,
+        'tenant_id' => $tenant->id,
+    ]);
+    reporter()->captureClient([
+        'source' => 'web-browser',
+        'message' => 'No se encuentra el albarán 456 (9b2f2a1e-1d2c-4d3e-8f9a-0b1c2d3e4f5a)',
+        'stack' => $stack,
+        'path' => '/albaranes/456',
+    ]);
+
+    $report = ErrorReport::query()->sole();
+    expect($report->source)->toBe('web-browser')
+        ->and($report->exception_class)->toBe('Error')
+        ->and($report->occurrences)->toBe(2)
+        ->and($report->file)->toBe('at render (https://gestor.example.test/_next/static/chunks/app.js:10:5)')
+        ->and($report->trace)->toBe($stack)
+        ->and($report->fingerprint)->toBe(sha1('web-browser|No se encuentra el albarán {n} ({uuid})|at render (https://gestor.example.test/_next/static/chunks/app.js:10:5)'));
+
+    // El contexto es el de la última vez.
+    expect($report->last_context)->toMatchArray(['path' => '/albaranes/456', 'release' => null, 'user_id' => null, 'tenant_id' => null, 'method' => null]);
+    Mail::assertSentCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['context']['path'] === '/invitacion-centro/[token]'
+        && $mail->details['context']['user_id'] === $user->id
+        && $mail->details['context']['release'] === 'web123');
+});
+
+it('ignora un origen de la web desconocido sin lanzar', function () {
+    reporter()->captureClient(['source' => 'otro', 'message' => 'x', 'path' => '/']);
+
+    expect(ErrorReport::query()->count())->toBe(0);
+});
+
+it('captureMessage usa una huella fija por clave', function () {
+    reporter()->captureMessage('scheduler-stale', 'Las tareas programadas no se ejecutan', ['last_heartbeat' => '2026-12-21T10:00:00Z']);
+    reporter()->captureMessage('scheduler-stale', 'Las tareas programadas no se ejecutan (otra vez)');
+
+    $report = ErrorReport::query()->sole();
+    expect($report->fingerprint)->toBe(sha1('api|message|scheduler-stale'))
+        ->and($report->occurrences)->toBe(2)
+        ->and($report->exception_class)->toBe('Message');
+});

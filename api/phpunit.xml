@@ -43,5 +43,6 @@
         <env name="STRIPE_PRICE_USER" value="price_user"/>
         <env name="STRIPE_TAX_RATE_ID" value="txr_iva21"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="ERROR_ALERT_EMAIL" value=""/>
     </php>
 </phpunit>

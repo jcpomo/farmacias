@@ -1,0 +1,550 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Monitoring;
+
+use App\Mail\ErrorAlertMail;
+use App\Models\ErrorReport;
+use App\Support\Monitoring\ErrorSanitizer;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+/**
+ * Registro y aviso por email de errores (hito 8, §3.1 y §3.2), sin servicios externos.
+ *
+ * - Agrupa por huella en error_reports (una fila por huella, `occurrences` sumadas bajo bloqueo de fila) y reabre los
+ *   resueltos que vuelven.
+ * - Avisa a `gesfar.monitoring.alert_email` por email síncrono (`Mail::to()->send()`, nunca en cola: la cola vive en la
+ *   base, que puede ser la que falla): el primero y uno reabierto al momento, después como mucho uno cada
+ *   `per_fingerprint_minutes`; y en total como mucho `global_per_hour` por hora (contador en la caché de archivos
+ *   local), con un único email «Demasiados errores» al superarlo.
+ * - Si la base no responde, el aviso sale igual, sin agrupar y con el límite por huella de la caché de archivos.
+ * - **Nunca lanza** y no se llama a sí mismo: un fallo propio solo va al registro (stderr en producción).
+ *
+ * @phpstan-type Context array<string, scalar|null>
+ * @phpstan-type Entry array{fingerprint: string, source: string, exception_class: string, message: string, file: string|null, line: int|null, trace: string|null, context: Context}
+ * @phpstan-type ClientPayload array{source: string, message: string, path?: string|null, stack?: string|null, release?: string|null, user_id?: int|null, tenant_id?: int|null, user_agent?: string|null}
+ */
+final class ErrorReporter
+{
+    public const EXCEPTION_CLASS_CLIENT = 'Error';
+
+    public const EXCEPTION_CLASS_MESSAGE = 'Message';
+
+    /** Líneas de la pila que van en el email. */
+    private const MAIL_TRACE_LINES = 15;
+
+    private static bool $capturing = false;
+
+    /** Error de la API (engancho de `withExceptions()->report()` en bootstrap/app.php). */
+    public function capture(Throwable $e): void
+    {
+        $this->guarded(fn (): array => $this->fromThrowable($e));
+    }
+
+    /**
+     * Error de la web (`POST /client-errors`). El controlador ya ha validado las longitudes y resuelve `user_id` y
+     * `tenant_id` del token, si lo hay; aquí se limpian la ruta, el mensaje y la pila. Un `source` desconocido se ignora.
+     *
+     * Huella: `sha1(source|mensaje normalizado|primer marco de la pila)` (números y UUID del mensaje normalizados).
+     *
+     * @param  ClientPayload  $payload
+     */
+    public function captureClient(array $payload): void
+    {
+        $this->guarded(fn (): ?array => $this->fromClient($payload));
+    }
+
+    /**
+     * Aviso sin excepción con huella fija (`sha1('api|message|'.$fingerprintKey)`), p. ej. el de las tareas
+     * programadas paradas. `$context` se añade al contexto de la petición (solo valores escalares).
+     *
+     * @param  array<string, mixed>  $context
+     */
+    public function captureMessage(string $fingerprintKey, string $message, array $context = []): void
+    {
+        $this->guarded(fn (): array => [
+            'fingerprint' => sha1(ErrorReport::SOURCE_API.'|message|'.$fingerprintKey),
+            'source' => ErrorReport::SOURCE_API,
+            'exception_class' => self::EXCEPTION_CLASS_MESSAGE,
+            'message' => ErrorSanitizer::message($message),
+            'file' => null,
+            'line' => null,
+            'trace' => null,
+            'context' => array_merge($this->requestContext(), $this->scalars($context)),
+        ]);
+    }
+
+    /**
+     * @param  callable(): (Entry|null)  $entry
+     */
+    private function guarded(callable $entry): void
+    {
+        if (self::$capturing) {
+            return;
+        }
+
+        self::$capturing = true;
+
+        try {
+            $data = $entry();
+            if ($data !== null) {
+                $this->record($data);
+            }
+        } catch (Throwable $failure) {
+            $this->logFailure('registrar el error', $failure);
+        } finally {
+            self::$capturing = false;
+        }
+    }
+
+    /**
+     * @param  Entry  $entry
+     */
+    private function record(array $entry): void
+    {
+        $alertEmail = $this->alertEmail();
+
+        try {
+            $outcome = $this->store($entry, $alertEmail !== null);
+        } catch (Throwable $failure) {
+            $this->logFailure('guardar el error en la base', $failure);
+
+            if ($alertEmail !== null) {
+                $this->alertWithoutDatabase($entry, $alertEmail);
+            }
+
+            return;
+        }
+
+        if ($alertEmail === null || $outcome['alert'] === 'silent') {
+            return;
+        }
+
+        $this->send($alertEmail, $outcome['alert'] === 'flood'
+            ? ErrorAlertMail::flood($this->environment())
+            : ErrorAlertMail::forReport($this->mailDetails($entry, $outcome)));
+    }
+
+    /**
+     * Suma la ocurrencia bajo bloqueo de fila y decide el aviso.
+     *
+     * @param  Entry  $entry
+     * @return array{id: int, alert: 'send'|'flood'|'silent', occurrences: int, since_alert: int, first: bool, reopened: bool}
+     */
+    private function store(array $entry, bool $alerts): array
+    {
+        $connection = $this->connection();
+        $now = Carbon::now();
+
+        return $connection->transaction(function () use ($connection, $entry, $alerts, $now): array {
+            $table = $connection->table('error_reports');
+
+            // La fila existe antes de bloquearla: dos procesos con la misma huella nueva no chocan.
+            $connection->table('error_reports')->insertOrIgnore([
+                'fingerprint' => $entry['fingerprint'],
+                'source' => $entry['source'],
+                'exception_class' => $entry['exception_class'],
+                'message' => $entry['message'],
+                'occurrences' => 0,
+                'occurrences_since_alert' => 0,
+                'first_seen_at' => $now,
+                'last_seen_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            /** @var object{id: int|string, occurrences: int|string, occurrences_since_alert: int|string, resolved_at: string|null, last_alerted_at: string|null} $row */
+            $row = $table->where('fingerprint', $entry['fingerprint'])->lockForUpdate()->firstOrFail();
+
+            $first = (int) $row->occurrences === 0;
+            $reopened = $row->resolved_at !== null;
+            $sinceAlert = (int) $row->occurrences_since_alert + 1;
+            $due = $first || $reopened || $row->last_alerted_at === null
+                || Carbon::parse($row->last_alerted_at)->lte($now->copy()->subMinutes($this->perFingerprintMinutes()));
+
+            $alert = $alerts && $due ? $this->globalSlot() : 'silent';
+            $alerted = $alert === 'send';
+
+            $connection->table('error_reports')->where('id', $row->id)->update([
+                'source' => $entry['source'],
+                'exception_class' => $entry['exception_class'],
+                'message' => $entry['message'],
+                'file' => $entry['file'],
+                'line' => $entry['line'],
+                'trace' => $entry['trace'],
+                'last_context' => json_encode($entry['context'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+                'occurrences' => $connection->raw('occurrences + 1'),
+                'occurrences_since_alert' => $alerted ? 0 : $connection->raw('occurrences_since_alert + 1'),
+                'last_seen_at' => $now,
+                'resolved_at' => null,
+                'last_alerted_at' => $alerted ? $now : $row->last_alerted_at,
+                'updated_at' => $now,
+            ]);
+
+            if ($alerted) {
+                $this->rememberFingerprintAlert($entry['fingerprint']);
+            }
+
+            return [
+                'id' => (int) $row->id,
+                'alert' => $alert,
+                'occurrences' => (int) $row->occurrences + 1,
+                'since_alert' => $sinceAlert,
+                'first' => $first,
+                'reopened' => $reopened,
+            ];
+        });
+    }
+
+    /**
+     * Base caída: aviso sin agrupar, con el límite por huella de la caché de archivos y el global.
+     *
+     * @param  Entry  $entry
+     */
+    private function alertWithoutDatabase(array $entry, string $alertEmail): void
+    {
+        try {
+            $allowed = $this->cache()->add($this->fingerprintKey($entry['fingerprint']), 1, now()->addMinutes($this->perFingerprintMinutes()));
+        } catch (Throwable $failure) {
+            $this->logFailure('consultar el límite por huella', $failure);
+            $allowed = true;
+        }
+
+        if (! $allowed) {
+            return;
+        }
+
+        $slot = $this->globalSlot();
+        if ($slot === 'silent') {
+            return;
+        }
+
+        $this->send($alertEmail, $slot === 'flood'
+            ? ErrorAlertMail::flood($this->environment())
+            : ErrorAlertMail::forReport($this->mailDetails($entry, null)));
+    }
+
+    /**
+     * Turno en el límite global de la hora en curso: `send` (dentro del límite), `flood` (el primero que lo supera:
+     * email único «Demasiados errores») o `silent`. Si la caché falla, se avisa (el límite por huella sigue).
+     *
+     * @return 'send'|'flood'|'silent'
+     */
+    private function globalSlot(): string
+    {
+        $limit = (int) config('gesfar.monitoring.global_per_hour');
+        $key = 'error-alert:global:'.now()->format('YmdH');
+
+        try {
+            $cache = $this->cache();
+            $increment = function () use ($cache, $key): int {
+                $cache->add($key, 0, now()->addHours(2));
+
+                return (int) $cache->increment($key);
+            };
+            // El incremento de la caché de archivos no es atómico entre procesos: se serializa con su bloqueo.
+            $store = $cache->getStore();
+            $count = $store instanceof LockProvider ? $store->lock('error-alert:global', 5)->block(2, $increment) : $increment();
+        } catch (LockTimeoutException) {
+            $count = 1;
+        } catch (Throwable $failure) {
+            $this->logFailure('consultar el límite global', $failure);
+            $count = 1;
+        }
+
+        return match (true) {
+            $count <= $limit => 'send',
+            $count === $limit + 1 => 'flood',
+            default => 'silent',
+        };
+    }
+
+    /** Para que, si la base cae después, el aviso sin agrupar respete el último aviso de esta huella. */
+    private function rememberFingerprintAlert(string $fingerprint): void
+    {
+        try {
+            $this->cache()->put($this->fingerprintKey($fingerprint), 1, now()->addMinutes($this->perFingerprintMinutes()));
+        } catch (Throwable $failure) {
+            $this->logFailure('guardar el límite por huella', $failure);
+        }
+    }
+
+    private function send(string $alertEmail, ErrorAlertMail $mail): void
+    {
+        try {
+            Mail::to($alertEmail)->send($mail);
+        } catch (Throwable $failure) {
+            $this->logFailure('enviar el aviso por email', $failure);
+        }
+    }
+
+    /**
+     * @return Entry
+     */
+    private function fromThrowable(Throwable $e): array
+    {
+        $file = $this->relativePath($e->getFile());
+
+        return [
+            'fingerprint' => sha1(implode('|', [ErrorReport::SOURCE_API, $e::class, $file, $e->getLine()])),
+            'source' => ErrorReport::SOURCE_API,
+            'exception_class' => mb_substr($e::class, 0, 255),
+            'message' => ErrorSanitizer::message($this->messageOf($e)),
+            'file' => mb_substr($file, 0, 255),
+            'line' => $e->getLine(),
+            'trace' => $this->traceOf($e),
+            'context' => $this->requestContext(),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return Entry|null
+     */
+    private function fromClient(array $payload): ?array
+    {
+        $source = $payload['source'] ?? null;
+        if (! in_array($source, [ErrorReport::SOURCE_WEB_BROWSER, ErrorReport::SOURCE_WEB_SERVER], true)) {
+            Log::warning('ErrorReporter: origen de error de la web desconocido; se ignora.');
+
+            return null;
+        }
+
+        $message = ErrorSanitizer::message(is_string($payload['message'] ?? null) ? $payload['message'] : '');
+        $stack = is_string($payload['stack'] ?? null) && $payload['stack'] !== '' ? ErrorSanitizer::text($payload['stack']) : null;
+        $frame = $stack === null ? null : $this->firstFrame($stack);
+        $normalized = (string) preg_replace(
+            ['/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', '/\d+/'],
+            ['{uuid}', '{n}'],
+            $message,
+        );
+
+        return [
+            'fingerprint' => sha1(implode('|', [$source, $normalized, $frame ?? ''])),
+            'source' => $source,
+            'exception_class' => self::EXCEPTION_CLASS_CLIENT,
+            'message' => $message,
+            'file' => $frame === null ? null : mb_substr($frame, 0, 255),
+            'line' => null,
+            'trace' => $stack,
+            'context' => [
+                'method' => null,
+                'path' => ErrorSanitizer::path(is_string($payload['path'] ?? null) ? $payload['path'] : null),
+                'route' => null,
+                'tenant_id' => is_int($payload['tenant_id'] ?? null) ? $payload['tenant_id'] : null,
+                'user_id' => is_int($payload['user_id'] ?? null) ? $payload['user_id'] : null,
+                'release' => is_string($payload['release'] ?? null) && $payload['release'] !== '' ? mb_substr($payload['release'], 0, 64) : null,
+                'user_agent' => ErrorSanitizer::userAgent(is_string($payload['user_agent'] ?? null) ? $payload['user_agent'] : null),
+            ],
+        ];
+    }
+
+    /** Primer marco de una pila de JavaScript (`at f (url:l:c)` en Chrome, `f@url:l:c` en Firefox y Safari). */
+    private function firstFrame(string $stack): ?string
+    {
+        foreach (preg_split('/\R/', $stack) ?: [] as $line) {
+            $line = trim($line);
+            if (str_starts_with($line, 'at ') || preg_match('/^[^\s]*@\S+:\d+/', $line) === 1) {
+                return $line;
+            }
+        }
+
+        return null;
+    }
+
+    /** Las excepciones de consulta llevan los valores en el mensaje: solo el estado SQL y la consulta con `?`. */
+    private function messageOf(Throwable $e): string
+    {
+        if ($e instanceof QueryException) {
+            $info = $e->errorInfo;
+
+            return sprintf(
+                'SQLSTATE[%s] (%s) en la consulta: %s',
+                is_array($info) && isset($info[0]) ? (string) $info[0] : (string) $e->getCode(),
+                is_array($info) && isset($info[1]) ? (string) $info[1] : '-',
+                $e->getSql(),
+            );
+        }
+
+        return $e->getMessage();
+    }
+
+    /** Solo rutas y funciones, nunca los argumentos. */
+    private function traceOf(Throwable $e): string
+    {
+        $lines = [];
+        foreach ($e->getTrace() as $index => $frame) {
+            $location = isset($frame['file']) ? $this->relativePath($frame['file']).':'.($frame['line'] ?? '?') : '[interno]';
+            $function = ($frame['class'] ?? '').($frame['type'] ?? '').$frame['function'];
+            $lines[] = "#{$index} {$location} {$function}()";
+        }
+
+        return ErrorSanitizer::text(implode("\n", $lines));
+    }
+
+    /**
+     * Contexto sin datos personales (§3.1): método, ruta sin consulta, plantilla de la ruta, cliente, usuario, versión y
+     * navegador resumido. Nunca cuerpo, cabeceras, cookies, email, nombre ni IP. Sin consultas a la base: el usuario
+     * solo si ya estaba resuelto.
+     *
+     * @return Context
+     */
+    private function requestContext(): array
+    {
+        $context = [
+            'method' => null,
+            'path' => null,
+            'route' => null,
+            'tenant_id' => null,
+            'user_id' => null,
+            'release' => $this->release(),
+            'user_agent' => null,
+        ];
+
+        try {
+            $request = app()->bound('request') ? app('request') : null;
+            if ($request instanceof Request && ($request->route() !== null || ! app()->runningInConsole())) {
+                $route = $request->route();
+                $context['method'] = $request->getMethod();
+                $context['path'] = ErrorSanitizer::path($request->getPathInfo());
+                $context['route'] = is_object($route) ? $route->uri() : null;
+                $context['user_agent'] = ErrorSanitizer::userAgent($request->userAgent());
+            }
+
+            if (Auth::hasUser()) {
+                $user = Auth::user();
+                $context['user_id'] = is_numeric($user?->getAuthIdentifier()) ? (int) $user->getAuthIdentifier() : null;
+                $tenantId = $user?->getAttribute('tenant_id');
+                $context['tenant_id'] = is_numeric($tenantId) ? (int) $tenantId : null;
+            }
+
+            $tenants = app(TenantContext::class);
+            if ($context['tenant_id'] === null && $tenants->has()) {
+                $context['tenant_id'] = $tenants->id();
+            }
+        } catch (Throwable $failure) {
+            $this->logFailure('leer el contexto', $failure);
+        }
+
+        return $context;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return Context
+     */
+    private function scalars(array $values): array
+    {
+        $clean = [];
+        foreach ($values as $key => $value) {
+            if (is_string($value)) {
+                $clean[$key] = ErrorSanitizer::message($value);
+            } elseif (is_scalar($value) || $value === null) {
+                $clean[$key] = $value;
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @param  Entry  $entry
+     * @param  array{id: int, occurrences: int, since_alert: int, first: bool, reopened: bool}|null  $outcome  null = base caída
+     * @return array<string, mixed>
+     */
+    private function mailDetails(array $entry, ?array $outcome): array
+    {
+        $trace = $entry['trace'] === null ? [] : array_slice(preg_split('/\R/', $entry['trace']) ?: [], 0, self::MAIL_TRACE_LINES);
+
+        return [
+            'report_id' => $outcome['id'] ?? null,
+            'url' => $outcome === null ? null : rtrim((string) config('gesfar.app.front_url'), '/').'/platform/errores/'.$outcome['id'],
+            'environment' => $this->environment(),
+            'release' => $entry['context']['release'] ?? $this->release(),
+            'source' => $entry['source'],
+            'exception_class' => $entry['exception_class'],
+            'message' => $entry['message'],
+            'location' => $entry['file'] === null ? null : $entry['file'].($entry['line'] === null ? '' : ':'.$entry['line']),
+            'context' => $entry['context'],
+            'occurrences' => $outcome['occurrences'] ?? null,
+            'occurrences_since_alert' => $outcome['since_alert'] ?? null,
+            'first' => $outcome['first'] ?? false,
+            'reopened' => $outcome['reopened'] ?? false,
+            'trace' => $trace,
+        ];
+    }
+
+    private function connection(): Connection
+    {
+        $name = config('gesfar.monitoring.connection');
+
+        /** @var Connection $connection */
+        $connection = DB::connection(is_string($name) && $name !== '' ? $name : null);
+
+        return $connection;
+    }
+
+    private function cache(): CacheRepository
+    {
+        return Cache::store((string) config('gesfar.monitoring.cache_store'));
+    }
+
+    private function fingerprintKey(string $fingerprint): string
+    {
+        return 'error-alert:fingerprint:'.$fingerprint;
+    }
+
+    private function alertEmail(): ?string
+    {
+        $email = config('gesfar.monitoring.alert_email');
+
+        return is_string($email) && trim($email) !== '' ? trim($email) : null;
+    }
+
+    private function perFingerprintMinutes(): int
+    {
+        return (int) config('gesfar.monitoring.per_fingerprint_minutes');
+    }
+
+    private function release(): ?string
+    {
+        $release = config('gesfar.monitoring.release');
+
+        return is_string($release) && $release !== '' ? $release : null;
+    }
+
+    private function environment(): string
+    {
+        return (string) app()->environment();
+    }
+
+    private function relativePath(string $path): string
+    {
+        $base = rtrim(base_path(), '/').'/';
+
+        return str_starts_with($path, $base) ? substr($path, strlen($base)) : $path;
+    }
+
+    private function logFailure(string $action, Throwable $failure): void
+    {
+        try {
+            Log::error("ErrorReporter: no se ha podido {$action}: ".$failure::class.': '.ErrorSanitizer::message($failure->getMessage()));
+        } catch (Throwable) {
+            error_log("ErrorReporter: no se ha podido {$action}: ".$failure::class);
+        }
+    }
+}
