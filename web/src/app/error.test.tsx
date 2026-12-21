@@ -35,4 +35,12 @@ describe.each([
       path: '/centros/3',
     })
   })
+
+  it('no avisa de un error del servidor (con digest): ya lo avisó onRequestError', () => {
+    const error = Object.assign(new Error('An error occurred in the Server Components render.'), { digest: '123' })
+
+    render(<Component error={error} retry={() => undefined} />)
+
+    expect(reportClientError).not.toHaveBeenCalled()
+  })
 })

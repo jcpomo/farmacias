@@ -2,6 +2,7 @@ import {
   buildClientErrorPayload,
   CLIENT_ERROR_LIMITS,
   cleanPath,
+  KEEPALIVE_MAX_BYTES,
   MAX_REPORTS_PER_PAGE,
   reportClientError,
   resetClientErrorReporter,
@@ -95,6 +96,46 @@ describe('buildClientErrorPayload', () => {
   })
 })
 
+describe('buildClientErrorPayload (cortes y consultas)', () => {
+  it('recorta por caracteres sin partir un emoji en el límite', () => {
+    const message = `${'a'.repeat(CLIENT_ERROR_LIMITS.message - 1)}😀😀`
+    const stack = `${'s'.repeat(CLIENT_ERROR_LIMITS.stack - 1)}😀tail`
+    const payload = buildClientErrorPayload({ source: 'web-browser', message, stack, path: '/' }, '😀'.repeat(70))
+
+    expect(payload.message).toBe(`${'a'.repeat(CLIENT_ERROR_LIMITS.message - 1)}😀`)
+    expect(Array.from(payload.message)).toHaveLength(CLIENT_ERROR_LIMITS.message)
+    expect(payload.stack?.endsWith('😀')).toBe(true)
+    expect(Array.from(payload.stack ?? '')).toHaveLength(CLIENT_ERROR_LIMITS.stack)
+    expect(Array.from(payload.release ?? '')).toHaveLength(CLIENT_ERROR_LIMITS.release)
+    expect(JSON.stringify(payload)).not.toMatch(/\\ud[89a-f]/i)
+  })
+
+  it('cambia las mitades sueltas de un par sustituto por U+FFFD', () => {
+    const payload = buildClientErrorPayload({ source: 'web-browser', message: 'a\uD83Db', path: '/' }, null)
+
+    expect(payload.message).toBe('a\uFFFDb')
+  })
+
+  it('quita la cadena de consulta de las URL y rutas del mensaje y de la pila, conservando línea y columna', () => {
+    const payload = buildClientErrorPayload(
+      {
+        source: 'web-server',
+        message: 'Fallo al pedir https://api.test/api/auth/reset-password?token=abc&email=a@b.es (500) ¿y ahora?',
+        stack:
+          'at load (https://app.test/_next/chunk.js?v=123:10:5)\n    at /centros/4?tab=1 en /invitacion-centro/sec?x=1',
+        path: '/',
+      },
+      null
+    )
+
+    expect(payload.message).toBe('Fallo al pedir https://api.test/api/auth/reset-password (500) ¿y ahora?')
+    expect(payload.stack).toBe(
+      'at load (https://app.test/_next/chunk.js:10:5)\n    at /centros/4 en /invitacion-centro/[token]'
+    )
+    expect(JSON.stringify(payload)).not.toMatch(/abc|a@b\.es|sec/)
+  })
+})
+
 describe('sendClientError', () => {
   it('hace POST con keepalive a /client-errors y el token de la sesión', async () => {
     await sendClientError({ source: 'web-browser', message: 'm', stack: null, path: '/', release: null }, 'tok')
@@ -108,6 +149,20 @@ describe('sendClientError', () => {
       Accept: 'application/json',
       Authorization: 'Bearer tok',
     })
+  })
+
+  it(`sin keepalive si el cuerpo pasa de ${KEEPALIVE_MAX_BYTES} bytes (cupo de 64 KB del navegador)`, async () => {
+    await sendClientError({
+      source: 'web-browser',
+      message: 'm',
+      stack: 'ñ'.repeat(CLIENT_ERROR_LIMITS.stack),
+      path: '/',
+      release: null,
+    })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.keepalive).toBe(false)
+    expect(JSON.parse(init.body as string).stack).toHaveLength(CLIENT_ERROR_LIMITS.stack)
   })
 
   it('sin token no envía Authorization', async () => {

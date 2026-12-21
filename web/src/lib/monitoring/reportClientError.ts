@@ -32,8 +32,21 @@ export const CLIENT_ERROR_LIMITS = { message: 1000, stack: 10_000, path: 2000, r
 /** Como mucho estos avisos por carga de página en el navegador. */
 export const MAX_REPORTS_PER_PAGE = 5
 
+/**
+ * Cuerpo máximo con `keepalive`: los navegadores comparten un cupo de 64 KB entre todas las peticiones `keepalive` en
+ * curso (y `fetch` falla si se supera). Con 5 avisos por carga, 12 000 bytes cada uno caben; uno mayor (pila larga
+ * con muchos caracteres no ASCII) se envía sin `keepalive`.
+ */
+export const KEEPALIVE_MAX_BYTES = 12_000
+
 const NO_MESSAGE = 'Error sin mensaje'
 const INVITATION_TOKEN = /(\/invitacion-centro\/)[^/?#\s'"):]+/g
+/**
+ * Cadena de consulta de una URL o ruta dentro de un texto (mensaje o pila): puede llevar tokens o emails. Conserva
+ * `:línea:columna` de los marcos de la pila (`chunk.js?v=1:10:5` → `chunk.js:10:5`).
+ */
+const QUERY_STRING = /((?:https?:\/\/|\/)[^\s?#'")]*)\?[^\s'")#]*?((?::\d+){1,2})?(?=[\s'")#]|$)/g
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
@@ -41,6 +54,24 @@ function text(value: unknown): string {
 
 function withoutInvitationToken(value: string): string {
   return value.replace(INVITATION_TOKEN, '$1[token]')
+}
+
+/** Sin consultas ni el token de la invitación; las mitades sueltas de un par sustituto, como U+FFFD. */
+function scrub(value: string): string {
+  return withoutInvitationToken(value.replace(LONE_SURROGATE, '\uFFFD').replace(QUERY_STRING, '$1$2'))
+}
+
+/**
+ * Recorta a `max` caracteres (puntos de código, como cuenta la API con `mb_strlen`) sin partir un par sustituto: un
+ * medio emoji haría el JSON inválido para PHP y la API respondería 422.
+ */
+function truncate(value: string, max: number): string {
+  if (value.length <= max) return value
+
+  // Un punto de código ocupa como mucho 2 unidades UTF-16: los `max` primeros caben en `2 * max`.
+  return Array.from(value.slice(0, 2 * max))
+    .slice(0, max)
+    .join('')
 }
 
 /** Solo la ruta: sin origen, consulta ni fragmento, y con el token de la invitación pública como `[token]`. */
@@ -59,19 +90,20 @@ export function cleanPath(raw: string): string {
 
   if (!path.startsWith('/')) return '/'
 
-  return withoutInvitationToken(path).slice(0, CLIENT_ERROR_LIMITS.path)
+  return truncate(withoutInvitationToken(path.replace(LONE_SURROGATE, '\uFFFD')), CLIENT_ERROR_LIMITS.path)
 }
 
 export function buildClientErrorPayload(report: ClientErrorReport, release: string | null): ClientErrorPayload {
-  const message = withoutInvitationToken(text(report.message).trim()) || NO_MESSAGE
-  const stack = withoutInvitationToken(text(report.stack).trim())
+  const message = scrub(text(report.message).trim()) || NO_MESSAGE
+  const stack = scrub(text(report.stack).trim())
+  const version = release ? release.replace(LONE_SURROGATE, '\uFFFD') : null
 
   return {
     source: report.source,
-    message: message.slice(0, CLIENT_ERROR_LIMITS.message),
-    stack: stack ? stack.slice(0, CLIENT_ERROR_LIMITS.stack) : null,
+    message: truncate(message, CLIENT_ERROR_LIMITS.message),
+    stack: stack ? truncate(stack, CLIENT_ERROR_LIMITS.stack) : null,
     path: cleanPath(report.path),
-    release: release ? release.slice(0, CLIENT_ERROR_LIMITS.release) : null,
+    release: version ? truncate(version, CLIENT_ERROR_LIMITS.release) : null,
   }
 }
 
@@ -91,7 +123,7 @@ function warnOnce(error: unknown): void {
 }
 
 /**
- * Envía el aviso. Sin URL de la API (navegador de producción sin `window.__GESFAR_ENV__`) no envía nada. Un fallo
+ * Envía el aviso (con `keepalive` si cabe en `KEEPALIVE_MAX_BYTES`, para que salga aunque se cierre la página). Sin URL de la API (navegador de producción sin `window.__GESFAR_ENV__`) no envía nada. Un fallo
  * de red o una respuesta distinta de 2xx se avisa en consola una sola vez por carga; nunca lanza.
  */
 export async function sendClientError(
@@ -108,11 +140,12 @@ export async function sendClientError(
 
     if (token) headers.Authorization = `Bearer ${token}`
 
+    const body = JSON.stringify(payload)
     const response = await fetch(`${base}/client-errors`, {
       method: 'POST',
-      keepalive: true,
+      keepalive: new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
       headers,
-      body: JSON.stringify(payload),
+      body,
       signal: options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
     })
 
