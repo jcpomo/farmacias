@@ -19,7 +19,9 @@ mkdir -p ~/incidente-$(date +%F) && cd ~/incidente-$(date +%F)
 for service in api worker scheduler mariadb backup; do
     docker logs --timestamps "$(gesfar_container "$service")" > "${service}.log" 2>&1
 done
-docker exec "$(gesfar_container mariadb)" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction gesfar audit_logs personal_access_tokens two_factor_challenges sessions' \
+# La web (aplicación gestor) tiene su propio App Name
+docker logs --timestamps "$(GESFAR_PROJECT=<App Name de gestor> gesfar_container web)" > web.log 2>&1
+docker exec "$(gesfar_container mariadb)" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction gesfar audit_logs error_reports personal_access_tokens two_factor_challenges sessions' \
     | docker run --rm -i ghcr.io/<org>/gesfar-backup:main sh -c "zstd -q | age -r '<BACKUP_AGE_RECIPIENT>'" > auditoria.sql.zst.age
 sha256sum ./* > SHA256SUMS
 ```
@@ -28,7 +30,7 @@ sha256sum ./* > SHA256SUMS
 
 Los accesos HTTP (IP, ruta, estado) están en los registros del proxy de Dokploy (Traefik) **solo si están activados**, que por defecto no lo están: **comprueba en tu servidor** qué contenedor es (`docker ps --filter name=traefik`) y si guarda accesos (`docker logs --tail 5 <contenedor>`; si no hay líneas de petición, no hay registro de accesos). Si no los hay, no los prometas en el informe; para el futuro, activa `accessLog` en la configuración de Traefik desde Dokploy (Settings → Traefik). Si existen: `docker logs --timestamps <contenedor> > traefik.log 2>&1`.
 
-Más fuentes: el registro de auditoría de cada cliente (panel «Auditoría»), CloudTrail (accesos a AWS), los eventos de Stripe y el historial de despliegues de Dokploy y Vercel. Las copias de la base de los días anteriores (Object Lock, no se pueden borrar) también son prueba; se leen desde la máquina de restauración (`restauracion-prueba.md`).
+Más fuentes: el panel «Errores» de la plataforma (`/platform/errores`: errores de la API y de la web agrupados, con su primera y última vez, la ruta, el `tenant_id`/`user_id` y la versión; se borran a los 90 días sin repetirse, así que exportar o anotar lo que interese) y los emails de aviso de errores de `ERROR_ALERT_EMAIL` (con su hora; el panel puede no tener un error que sí llegó por email: el que se produce dentro de una transacción de la aplicación que se deshace, o el aviso enviado con la base caída, sin agrupar), el registro de auditoría de cada cliente (panel «Auditoría»), CloudTrail (accesos a AWS), los eventos de Stripe y el historial de despliegues de Dokploy (API y aplicación gestor). Las copias de la base de los días anteriores (Object Lock, no se pueden borrar) también son prueba; se leen desde la máquina de restauración (`restauracion-prueba.md`).
 
 ## 2. Contener (primera hora)
 
@@ -79,4 +81,4 @@ En las dos semanas siguientes: informe final (cronología, causa, alcance, notif
 | Operación del servidor (Dokploy) | <nombre, teléfono, email> |
 | Delegado de protección de datos (si lo hay) | <nombre, email> |
 | AEPD | sede electrónica de la Agencia Española de Protección de Datos |
-| Soporte de AWS / Stripe / Cloudflare / Vercel | desde la consola de cada servicio |
+| Soporte de AWS / Stripe / Cloudflare | desde la consola de cada servicio |

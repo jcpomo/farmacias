@@ -1,13 +1,13 @@
 # Desplegar Gesfar
 
-La API se despliega en Dokploy (un compose por entorno: `ops/dokploy/compose.production.yml` y `ops/dokploy/compose.staging.yml`) con imágenes de GitHub Container Registry. La web va a Vercel sola al fusionar. Instalación inicial: `instalacion-produccion.md`.
+La API y la web se despliegan en Dokploy, en el mismo proyecto, con imágenes de GitHub Container Registry: la API con un compose por entorno (`ops/dokploy/compose.production.yml` y `ops/dokploy/compose.staging.yml`) y la web en la aplicación aparte «gestor» (`ops/dokploy/gestor/compose.production.yml` y `compose.staging.yml`, un servicio `web`). Instalación inicial: `instalacion-produccion.md`.
 
 ## Variables de ayuda en el servidor
 
 Dokploy ejecuta cada compose con `-p <App Name>` (los compose no llevan `name:`). Todo comando manual tiene que usar ese mismo nombre de proyecto, o actuaría sobre otros contenedores, redes y volúmenes.
 
 ```bash
-export GESFAR_PROJECT=<App Name del compose en Dokploy>   # producción o staging, no mezclar
+export GESFAR_PROJECT=<App Name del compose en Dokploy>   # producción o staging, no mezclar (la aplicación gestor tiene el suyo)
 gesfar_container() { docker ps -aq -f "label=com.docker.compose.project=${GESFAR_PROJECT}" -f "label=com.docker.compose.service=$1" | head -n 1; }
 gesfar() { local service=$1; shift; local tty=(); [ -t 0 ] && tty=(-t); docker exec -i ${tty[@]+"${tty[@]}"} "$(gesfar_container "$service")" "$@"; }
 # Ejemplo: gesfar api php artisan about
@@ -19,20 +19,22 @@ El **App Name** está en Dokploy (servicio → pestaña General) o, en el servid
 
 ## Imágenes y etiquetas
 
-`docker.yml` publica en GHCR, por cada fusión a `develop` o `main`, la imagen **probada** con la etiqueta del commit (`gesfar-api:<sha>`, `gesfar-backup:<sha>`) y, a partir de ella, una etiqueta de rama (`:develop`, `:main`). Se despliega y se vuelve atrás **siempre por la etiqueta del commit**; la de rama se mueve y solo sirve para herramientas (p. ej. `age-keygen` de `rotar-claves.md`).
+`docker.yml` publica en GHCR, por cada fusión a `develop` o `main`, la imagen **probada** con la etiqueta del commit (`gesfar-api:<sha>`, `gesfar-backup:<sha>`, `gesfar-web:<sha>`) y, a partir de ella, una etiqueta de rama (`:develop`, `:main`). Se despliega y se vuelve atrás **siempre por la etiqueta del commit**; la de rama se mueve y solo sirve para herramientas (p. ej. `age-keygen` de `rotar-claves.md`).
 
 ## Flujo normal
 
-1. PR a `develop`. Al fusionar, `docker.yml` construye `gesfar-api` y `gesfar-backup`, pasa las pruebas de humo, de compose y de copias y publica `ghcr.io/<org>/gesfar-api:<sha>` (y `:develop`).
-2. **Staging:** en Dokploy, compose de staging → Environment → `API_IMAGE_TAG=<sha>` → Deploy. Comprobar (abajo) y probar lo que cambia.
+1. PR a `develop`. Al fusionar, `docker.yml` construye `gesfar-api`, `gesfar-backup` y `gesfar-web`, pasa las pruebas de humo (API y web), de compose y de copias y publica las tres con `:<sha>` (y `:develop`). Las tres llevan el SHA en `APP_RELEASE` (la versión de los avisos de errores).
+2. **Staging:** en Dokploy, compose de staging → Environment → `API_IMAGE_TAG=<sha>` → Deploy; cuando `/up` responda, aplicación gestor-staging → Environment → `WEB_IMAGE_TAG=<sha>` (el mismo) → Deploy. Comprobar (abajo) y probar lo que cambia.
 3. PR de `develop` a `main`. Al fusionar, `docker.yml` publica `:<sha>` y `:main`.
-4. **Producción:** compose de producción → Environment → `API_IMAGE_TAG=<sha>` (y `BACKUP_IMAGE_TAG=<sha>` si cambió `ops/backup/`) → Deploy. Anotar la etiqueta anterior antes de cambiarla: la vuelta atrás es volver a ella.
+4. **Producción:** compose de producción → Environment → `API_IMAGE_TAG=<sha>` (y `BACKUP_IMAGE_TAG=<sha>` si cambió `ops/backup/`) → Deploy; después, aplicación gestor-production → `WEB_IMAGE_TAG=<sha>` → Deploy. Anotar las etiquetas anteriores antes de cambiarlas: la vuelta atrás es volver a ellas.
 
-**Qué `<sha>` usar (pasos 2 y 4):** el del **último commit con imagen publicada** en esa rama, que no siempre es el último commit. `docker.yml` solo se ejecuta si el push toca `api/**`, `ops/**` o el propio workflow: una fusión que solo cambia `web/` no publica imagen, y su SHA no existe en GHCR (el Deploy fallaría al descargarla). Se obtiene del último `docker.yml` correcto de la rama y se comprueba que existe antes de desplegar:
+**Orden: primero la API, después la web.** La API nueva tiene que aceptar lo que envía la web anterior durante el despliegue (y la web nueva no debe llegar antes que los endpoints que usa). Si un cambio solo toca `web/`, basta desplegar gestor.
+
+**Qué `<sha>` usar (pasos 2 y 4):** el del **último commit con imagen publicada** en esa rama, que no siempre es el último commit. `docker.yml` solo se ejecuta si el push toca `api/**`, `web/**`, `ops/**` o el propio workflow (y entonces publica las tres imágenes con ese SHA): una fusión que solo cambia, p. ej., `docs/` no publica imagen, y su SHA no existe en GHCR (el Deploy fallaría al descargarla). Se obtiene del último `docker.yml` correcto de la rama y se comprueba que existe antes de desplegar:
 
 ```bash
 gh run list --workflow docker.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha'   # develop para staging
-docker buildx imagetools inspect ghcr.io/<org>/gesfar-api:<sha> >/dev/null && echo "existe"            # y gesfar-backup:<sha> si cambia BACKUP_IMAGE_TAG
+docker buildx imagetools inspect ghcr.io/<org>/gesfar-api:<sha> >/dev/null && echo "existe"            # y gesfar-web:<sha> (y gesfar-backup:<sha> si cambia BACKUP_IMAGE_TAG)
 ```
 
 (Con `gh` sin acceso, en GitHub → Actions → «Docker» → última ejecución verde de la rama → su commit; o en Packages, la etiqueta de commit que comparte digest con `:main`/`:develop`.)
@@ -48,13 +50,13 @@ Las migraciones tienen que ser compatibles hacia atrás (ampliar primero, retira
 ## Comprobaciones después de desplegar
 
 ```bash
-curl -fsS https://api.<dominio>/up          # {"status":"up"}
+curl -fsS https://api.<dominio>/up          # {"status":"up","scheduler":"ok"}
 gesfar api php artisan about --only=environment
 gesfar api php artisan queue:failed         # sin fallos nuevos
 docker logs --since 10m "$(gesfar_container worker)"
 ```
 
-Y en la web: iniciar sesión, abrir un listado y una ficha.
+Y en la web (`https://gestor.<dominio>`): iniciar sesión, abrir un listado y una ficha. Como Super-administrador, revisar `/platform/errores` (filtro «Abierto»): errores nuevos desde el despliegue, con la versión (`release`) del SHA nuevo en su contexto. Si el contenedor `web` se para al arrancar, sus logs (Dokploy o `docker logs`) dicen qué variable falta o no vale (`API_URL`, `TURNSTILE_SITE_KEY`).
 
 ## Vuelta atrás
 
@@ -78,7 +80,7 @@ Por defecto, **solo hacia delante en la base**: cambiar la etiqueta (paso 2) bas
 
    Nunca `migrate:fresh`, `migrate:refresh`, `migrate:reset` ni `db:wipe` en ningún entorno con datos.
 
-2. `API_IMAGE_TAG=<etiqueta de commit anterior>` → Deploy. Hacer las comprobaciones.
+2. Si la web también cambió, primero `WEB_IMAGE_TAG=<etiqueta de commit anterior>` en la aplicación gestor → Deploy (al revés que al desplegar: la web anterior funciona con la API nueva; la web no tiene migraciones, volver atrás es solo cambiar la etiqueta). Después, `API_IMAGE_TAG=<etiqueta de commit anterior>` → Deploy. Hacer las comprobaciones.
 
 ## Cambios en clases que van en cola
 

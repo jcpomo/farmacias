@@ -96,7 +96,7 @@ y después `DB_ROOT_PASSWORD` en Dokploy → Deploy. (Si `root@%` no existe en t
 |---|---|---|
 | `STRIPE_SECRET`, `STRIPE_KEY` | Stripe → Developers → API keys (roll key) | Ninguno si se cambia a la vez en Dokploy |
 | `STRIPE_WEBHOOK_SECRET` | Stripe → Webhooks → endpoint → Roll secret | Stripe firma con las dos durante el periodo elegido |
-| `TURNSTILE_SECRET_KEY` | Cloudflare → Turnstile → widget → Rotate | Cambiar a la vez en Dokploy; la pública (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`) en Vercel si cambia el widget |
-| `NEXTAUTH_SECRET` | Vercel → Environment Variables | Todos vuelven a iniciar sesión |
+| `TURNSTILE_SECRET_KEY` | Cloudflare → Turnstile → widget → Rotate | Cambiar a la vez en Dokploy (compose de la API); si cambia el widget, su clave del sitio va a `TURNSTILE_SITE_KEY` de la aplicación gestor → Deploy |
+| `NEXTAUTH_SECRET` | `openssl rand -base64 32` → Dokploy, aplicación gestor → Environment → Deploy | Todos vuelven a iniciar sesión |
 | Token de GHCR del servidor | GitHub → Developer settings | `docker login ghcr.io` en el servidor |
 | Tokens de sesión de la API | — | Revocar todos: `gesfar api php artisan tinker --execute 'DB::table("personal_access_tokens")->delete();'` |

@@ -8,7 +8,7 @@
 2. Configurar el **Customer Portal**: habilitar el método de pago, las facturas y la cancelación, y **deshabilitar el cambio de plan**.
    - En **Billing → Subscriptions and emails → "If all retries for a payment fail"**, elegir **cancel the subscription** (no "mark as unpaid" ni "leave past-due"). Así, cuando se agotan los reintentos, la suscripción queda cancelada, la cuenta pasa a `expired` y el Titular puede volver a hacer Checkout desde la pantalla de bloqueo. Con `unpaid` la suscripción sigue "viva" y la API rechaza el nuevo Checkout (`can_checkout=false`).
 3. En `api/.env`, rellenar `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_PHARMACY`, `STRIPE_PRICE_CENTER`, `STRIPE_PRICE_USER` y `STRIPE_TAX_RATE_ID`.
-4. Webhooks en local (la API se sirve en el puerto 8001: `php artisan serve --port=8001`, y la web apunta a ella con `NEXT_PUBLIC_API_URL=http://localhost:8001/api` en `web/.env.local`):
+4. Webhooks en local (la API se sirve en el puerto 8001: `php artisan serve --port=8001`, y la web apunta a ella con `API_URL=http://localhost:8001/api` en `web/.env.local` o al arrancarla: `API_URL=http://localhost:8001/api pnpm dev`):
    ```bash
    php artisan serve --port=8001
    php artisan queue:work            # sin worker no sale ningún email

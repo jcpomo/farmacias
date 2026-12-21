@@ -1,13 +1,13 @@
 # Instalación y puesta en producción de Gesfar (hito 7C)
 
-Guía de los pasos con cuentas reales (spec del hito 7, §8), en orden. Cada paso termina con sus comprobaciones; las marcadas **[sin credenciales]** las puede hacer cualquiera (también Claude) desde fuera. `<dominio>` es el dominio elegido; `<org>`, la organización de GitHub en minúsculas.
+Guía de los pasos con cuentas reales (spec del hito 7, §8; web en Dokploy y aviso de errores del hito 8), en orden. Cada paso termina con sus comprobaciones; las marcadas **[sin credenciales]** las puede hacer cualquiera (también Claude) desde fuera. `<dominio>` es el dominio elegido; `<org>`, la organización de GitHub en minúsculas.
 
-Arquitectura: la API en el servidor de Dokploy (el mismo que Activadosis, en su propio proyecto) con un compose por entorno (`ops/dokploy/`): `api` (FrankenPHP, puerto 8080), `migrate`, `worker`, `scheduler`, `mariadb` (11.4, sin puerto publicado) y, en producción, `backup` (en staging, solo con el perfil `copias`). La web en Vercel. Archivos y copias en AWS S3 (`eu-south-2`, Madrid), réplica de archivos en `eu-west-3` (París), email con Amazon SES (`eu-west-1`).
+Arquitectura: la API en el servidor de Dokploy (el mismo que Activadosis, en su propio proyecto) con un compose por entorno (`ops/dokploy/`): `api` (FrankenPHP, puerto 8080), `migrate`, `worker`, `scheduler`, `mariadb` (11.4, sin puerto publicado) y, en producción, `backup` (en staging, solo con el perfil `copias`). La web en el mismo servidor y proyecto de Dokploy, como aplicación aparte «gestor» (`ops/dokploy/gestor/`: un servicio `web`, Next.js en el puerto 3000, sin base ni volúmenes). Sin servicios externos de errores: la API guarda los suyos y los de la web (panel «Errores» de la plataforma) y avisa por email con su propio SMTP. Archivos y copias en AWS S3 (`eu-south-2`, Madrid), réplica de archivos en `eu-west-3` (París), email con Amazon SES (`eu-west-1`).
 
 | Entorno | Web | API | Rama | Datos |
 |---|---|---|---|---|
-| Producción | `app.<dominio>` | `api.<dominio>` | `main` | reales, con copias |
-| Staging | `staging-app.<dominio>` | `staging-api.<dominio>` | `develop` | ficticios (`StagingDemoSeeder`), sin copias salvo el ensayo, Stripe de prueba, emails a Mailtrap |
+| Producción | `gestor.<dominio>` | `api.<dominio>` | `main` | reales, con copias |
+| Staging | `staging-gestor.<dominio>` | `staging-api.<dominio>` | `develop` | ficticios (`StagingDemoSeeder`), sin copias salvo el ensayo, Stripe de prueba, emails a Mailtrap |
 
 Los comandos `gesfar …` y `gesfar_container` son las funciones de `despliegue.md` («Variables de ayuda»), con `GESFAR_PROJECT` igual al **App Name** del compose en Dokploy.
 
@@ -26,7 +26,7 @@ Se guardan **fuera del servidor y aparte de las copias**: en el gestor de contra
 | Cuenta raíz de AWS: contraseña, MFA y códigos de recuperación | consola de AWS | solo gestor y offline |
 | Credenciales de `gesfar-backup-reader` | IAM (paso 2.4) | solo gestor y máquina de restauración |
 
-**Antes de generar las claves** (necesitas imágenes ya publicadas): fusionar a `develop` y `main` al menos una vez para que `docker.yml` publique `gesfar-api:<sha>` y `gesfar-backup:<sha>` en GHCR (pestaña Packages del repositorio; el `<sha>` es el del commit fusionado), y en el portátil de operaciones iniciar sesión en GHCR con un token con `read:packages` (sin dejarlo en el historial):
+**Antes de generar las claves** (necesitas imágenes ya publicadas): fusionar a `develop` y `main` al menos una vez para que `docker.yml` publique `gesfar-api:<sha>`, `gesfar-backup:<sha>` y `gesfar-web:<sha>` en GHCR (pestaña Packages del repositorio; el `<sha>` es el del commit fusionado), y en el portátil de operaciones iniciar sesión en GHCR con un token con `read:packages` (sin dejarlo en el historial):
 
 ```bash
 read -rs T && printf %s "$T" | docker login ghcr.io -u <usuario-github> --password-stdin; unset T
@@ -42,8 +42,8 @@ Registros (TTL 300 mientras se instala):
 |---|---|---|
 | `api` | A | IP del servidor de Dokploy |
 | `staging-api` | A | IP del servidor de Dokploy |
-| `app` | CNAME | el que indique Vercel (`cname.vercel-dns.com`) |
-| `staging-app` | CNAME | el que indique Vercel |
+| `gestor` | A | IP del servidor de Dokploy |
+| `staging-gestor` | A | IP del servidor de Dokploy |
 | 3 registros DKIM de SES | CNAME | los que da SES (paso 2.5) |
 | `bounce` | MX | `10 feedback-smtp.eu-west-1.amazonses.com` |
 | `bounce` | TXT | `v=spf1 include:amazonses.com -all` |
@@ -53,7 +53,7 @@ Registros (TTL 300 mientras se instala):
 Comprobaciones **[sin credenciales]**:
 
 ```bash
-dig +short api.<dominio> staging-api.<dominio> app.<dominio> staging-app.<dominio>
+dig +short api.<dominio> staging-api.<dominio> gestor.<dominio> staging-gestor.<dominio>   # las cuatro, la IP del servidor
 dig +short TXT <dominio> TXT _dmarc.<dominio> MX bounce.<dominio>
 ```
 
@@ -204,7 +204,9 @@ aws sesv2 put-email-identity-mail-from-attributes --region eu-west-1 --email-ide
 - Consola de SES → Account dashboard → **Request production access** (salir del sandbox): uso transaccional (invitaciones, contraseñas, avisos), volumen estimado y gestión de rebotes (lista de supresión de la cuenta activada).
 - SES → SMTP settings → **Create SMTP credentials**: usuario y contraseña SMTP → `MAIL_USERNAME`/`MAIL_PASSWORD` (los usan la API y las alertas del contenedor `backup`). La API envía por SMTP (`MAIL_HOST=email-smtp.eu-west-1.amazonaws.com`, puerto 587, STARTTLS) porque su región de AWS por defecto es la de S3 y el mailer `ses` de Laravel usaría esa.
 
-Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity <dominio> --query 'DkimAttributes.Status'` → `SUCCESS`.
+- **Mientras la cuenta siga en el sandbox**, SES solo entrega a direcciones verificadas: verificar como destinatario el buzón de los avisos de errores (`ERROR_ALERT_EMAIL`, `support@automatixsolutions.com`) con `aws sesv2 create-email-identity --region eu-west-1 --email-identity support@automatixsolutions.com` y el enlace que llega a ese buzón (y `OPS_ALERT_EMAIL` si es otro). Sin eso, los avisos de errores de producción no llegan y solo quedan en el panel «Errores».
+
+Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity <dominio> --query 'DkimAttributes.Status'` → `SUCCESS` (y, en el sandbox, `--email-identity support@automatixsolutions.com --query VerifiedForSendingStatus` → `true`).
 
 ### 2.6 Purga de un cliente: réplica de París
 
@@ -235,11 +237,12 @@ El compose exige (`:?`) variables que solo existen cuando se han hecho otros pas
 | `APP_KEY`, `DB_*_PASSWORD`, `EXPORT_AGE_RECIPIENT`, `BACKUP_AGE_RECIPIENT` | paso 0 | ambos (staging: sin `BACKUP_AGE_RECIPIENT`) |
 | `AWS_*`, `AWS_BUCKET`, `EXPORTS_AWS_*`, `BACKUP_BUCKET`, `BACKUP_AWS_*` | paso 2 | producción: todas; staging: solo `AWS_*` y `AWS_BUCKET` |
 | `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | producción: paso 2.5 (SES); staging: Mailtrap | ambos |
-| `TURNSTILE_SECRET_KEY` | paso 4.4 (crear el widget en Cloudflare: no necesita Vercel) | ambos |
-| `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso y paso 1 | ambos |
+| `TURNSTILE_SECRET_KEY` | paso 4.4 (crear el widget en Cloudflare: no necesita que la web exista) | ambos |
+| `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso y paso 1 (`FRONT_URL` = `https://gestor.<dominio>`, staging `https://staging-gestor.<dominio>`; también es el origen de CORS y el del enlace al panel en los avisos de errores) | ambos |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_*`, `STRIPE_TAX_RATE_ID`, `STRIPE_WEBHOOK_SECRET` | staging: «Configuración inicial» de `stripe-modo-test.md` en modo test y un endpoint de webhook de prueba hacia `https://staging-api.<dominio>/api/stripe/webhook` (Stripe lo crea sin que la API exista aún; copiar su `whsec_…`). Producción: paso 7.1 (modo live) | staging: antes de su Deploy; **producción: no antes del paso 7** |
 | `STAGING_DEMO_PASSWORD` | solo staging, 12+ caracteres | staging |
-| `ERROR_ALERT_EMAIL` | elegir el buzón que recibe los avisos de errores (salen por el SMTP de la aplicación, sin servicios externos; staging: opcional, vacío = solo se registran en el panel «Errores»). `APP_RELEASE` no se define: la pone la imagen | producción |
+| `ERROR_ALERT_EMAIL` | `support@automatixsolutions.com` en las plantillas: el buzón que recibe los avisos de errores (salen por el SMTP de la aplicación, sin servicios externos; con SES en el sandbox, verificarlo antes: paso 2.5; staging: opcional, vacío = solo se registran en el panel «Errores»). `APP_RELEASE` no se define: la pone la imagen (SHA del commit) | producción |
+| `SCHEDULER_HEARTBEAT_CHECK` | opcional, `true` por defecto en los dos compose (`/up` vigila la marca del `scheduler`; `false` solo para depurar) | — |
 | `OPS_ALERT_EMAIL`, `BACKUP_HEARTBEAT_URL` (y la opcional `BACKUP_BINLOG_HEARTBEAT_URL`) | solo producción: paso 7.2 (el monitor genera las URL de los heartbeats) | **producción: no antes del paso 7** |
 
 Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **producción** solo se crea el servicio y se rellenan las variables; su primer Deploy es el del paso 7, cuando existan Stripe live y el heartbeat.
@@ -250,7 +253,7 @@ Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **pro
    read -rs T && printf %s "$T" | docker login ghcr.io -u <usuario-github> --password-stdin; unset T
    ```
 
-2. **Proyecto** «Gesfar» con dos servicios *Docker Compose* desde el proveedor de GitHub (este repositorio):
+2. **Proyecto** «Gesfar» con dos servicios *Docker Compose* de la API desde el proveedor de GitHub (este repositorio; las dos aplicaciones «gestor» de la web van en el mismo proyecto, paso 4):
 
    | Servicio | Rama | Compose Path | Autodeploy |
    |---|---|---|---|
@@ -284,39 +287,55 @@ Por eso: se despliega **staging** en este paso (con Stripe de prueba) y de **pro
 Comprobaciones **[sin credenciales]**:
 
 ```bash
-curl -fsS https://staging-api.<dominio>/up              # {"status":"up"}
+curl -fsS https://staging-api.<dominio>/up              # {"status":"up","scheduler":"ok"}
 curl -sI https://staging-api.<dominio>/up | head -n 1   # HTTP/2 200
 echo | openssl s_client -connect staging-api.<dominio>:443 -servername staging-api.<dominio> 2>/dev/null | openssl x509 -noout -issuer -enddate
 ```
 
 (con `api.<dominio>` en el paso 7).
 
-## 4. Vercel
+## 4. Dokploy: aplicación gestor
 
-1. Importar el repositorio: **Root Directory** `web`, framework Next.js, instalación `pnpm install --frozen-lockfile`. Región de funciones `fra1` (Settings → Functions).
-2. **Production Branch** `main`; dominio `app.<dominio>`. Dominio `staging-app.<dominio>` asignado a la rama `develop` (Preview).
-3. **Variables** (`web/.env.example`), con valores de Production y, aparte, de Preview para la rama `develop` (los de staging, con otro `NEXTAUTH_SECRET`):
+La web es una imagen (`ghcr.io/<org>/gesfar-web:<sha>`, Next.js `standalone`) que lee su configuración **al arrancar**: la misma imagen sirve para staging y producción. Sin base de datos ni volúmenes.
+
+1. **Aplicaciones**, en el mismo proyecto «Gesfar» del paso 3, dos servicios *Docker Compose* desde el proveedor de GitHub:
+
+   | Servicio | Rama | Compose Path | Autodeploy |
+   |---|---|---|---|
+   | gestor-production | `main` | `./ops/dokploy/gestor/compose.production.yml` | desactivado |
+   | gestor-staging | `develop` | `./ops/dokploy/gestor/compose.staging.yml` | desactivado |
+
+   Como los de la API: sin `name:`, «Isolated Deployment» desactivado (el servicio `web` solo entra en `dokploy-network`, sin puertos publicados) y todo `docker compose` manual con `-p <App Name>` de la aplicación.
+
+2. **Variables** (pestaña Environment): copiar `ops/dokploy/gestor/production.env.example` (o `staging.env.example`) y rellenar cada línea. El compose falla al desplegar si falta una obligatoria. Ninguna credencial de la API (base, AWS, Stripe, correo, `APP_KEY`) va aquí: `ops/dokploy/check-env.sh` lo comprueba.
 
    | Variable | Valor |
    |---|---|
-   | `NEXT_PUBLIC_API_URL` | `https://api.<dominio>/api` (staging: `https://staging-api.<dominio>/api`). **Obligatoria en el build**: sin ella falla |
-   | `NEXTAUTH_URL` | `https://app.<dominio>` (staging: `https://staging-app.<dominio>`) |
-   | `NEXTAUTH_SECRET` | `openssl rand -base64 32` (distinto por entorno) |
-   | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | clave pública del widget de Turnstile del entorno (obligatoria en staging y producción) |
+   | `GHCR_OWNER` | `<org>` |
+   | `WEB_IMAGE_TAG` | SHA del commit, como `API_IMAGE_TAG` (`despliegue.md`, «Qué `<sha>` usar») |
+   | `API_URL` | `https://api.<dominio>/api` (staging: `https://staging-api.<dominio>/api`). Obligatoria y `https`: sin ella, o con `http://` (salvo `localhost`), el contenedor no arranca |
+   | `NEXTAUTH_URL` | `https://gestor.<dominio>` (staging: `https://staging-gestor.<dominio>`) |
+   | `NEXTAUTH_SECRET` | `openssl rand -base64 32` (distinto por entorno; se guarda en el gestor) |
+   | `TURNSTILE_SITE_KEY` | clave del sitio (pública) del widget de Turnstile del entorno (punto 4). Obligatoria: vacía o de pruebas de Cloudflare (empieza por `1x`, `2x` o `3x`), el contenedor no arranca |
    | `FILES_ORIGIN` | origen del bucket de archivos para la CSP `img-src`, solo `http(s)`, p. ej. `https://gesfar-files-production.s3.eu-south-2.amazonaws.com` (sin él, no se ven las fotos y la firma de los albaranes) |
 
-4. **Turnstile** (crear los widgets **antes** del Deploy del paso 3, para tener `TURNSTILE_SECRET_KEY`): en Cloudflare, dos widgets (hostnames `app.<dominio>` y `staging-app.<dominio>`); la clave pública va a Vercel y la secreta a `TURNSTILE_SECRET_KEY` del compose del mismo entorno.
-5. **Web comercial:** el formulario de solicitud de demostración (`POST /api/public/demo-requests`) debe enviar `captcha_token` (el token de Turnstile del widget del sitio comercial, que debe incluir su hostname); sin él, la API responde 422.
+   `APP_RELEASE` no se define: la pone la imagen (SHA del commit) y viaja en los avisos de errores de la web.
 
-Comprobaciones **[sin credenciales]**:
+3. **Dominio** (pestaña Domains): host `gestor.<dominio>` (staging: `staging-gestor.<dominio>`), servicio `web`, puerto `3000`, ruta `/`, HTTPS con Let's Encrypt.
+4. **Turnstile** (crear los widgets **antes** del Deploy del paso 3, para tener `TURNSTILE_SECRET_KEY`): en Cloudflare, dos widgets (hostnames `gestor.<dominio>` y `staging-gestor.<dominio>`); la clave del sitio va a `TURNSTILE_SITE_KEY` de la aplicación gestor y la secreta a `TURNSTILE_SECRET_KEY` del compose de la API del mismo entorno.
+5. **Web comercial** (proyecto aparte, en `<dominio>`): el formulario de solicitud de demostración (`POST /api/public/demo-requests`) debe enviar `captcha_token` (el token de Turnstile del widget del sitio comercial, que debe incluir su hostname); sin él, la API responde 422. Sus «Registrarse» y «Entrar» llevan a `gestor.<dominio>`.
+6. **Deploy de staging**, después del de la API (paso 3); el de producción, en el paso 7. Si el contenedor se para nada más arrancar, sus logs dicen por qué: «Falta API_URL…», «API_URL debe empezar por https://…», «Falta TURNSTILE_SITE_KEY…» o «TURNSTILE_SITE_KEY es una clave de pruebas de Cloudflare…».
+
+Comprobaciones **[sin credenciales]** (con `gestor.<dominio>` en el paso 7):
 
 ```bash
-curl -sI https://app.<dominio>/login | grep -iE 'strict-transport-security|content-security-policy|x-content-type-options|referrer-policy|permissions-policy'
+curl -sI https://staging-gestor.<dominio>/login | grep -iE 'strict-transport-security|content-security-policy|x-content-type-options|referrer-policy|permissions-policy'
+curl -s https://staging-gestor.<dominio>/login | grep -o 'window.__GESFAR_ENV__={"apiUrl":"[^"]*"'   # la API_URL del entorno
 ```
 
 ## 5. Staging completo
 
-Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
+Con el compose de staging y su aplicación gestor desplegados (`API_IMAGE_TAG` y `WEB_IMAGE_TAG` = SHA de `develop`):
 
 1. Datos ficticios: `gesfar api php artisan db:seed --class=StagingDemoSeeder` (con `GESFAR_PROJECT` del proyecto de staging).
 2. **Stripe en modo de pruebas:** la configuración inicial y el endpoint de webhook ya existen (paso 3); aquí se hace la «Verificación manual» de `stripe-modo-test.md` entera contra `staging-api`.
@@ -339,6 +358,14 @@ Con el compose de staging desplegado (`API_IMAGE_TAG` = SHA de `develop`):
 
    Al terminar, quitar `COMPOSE_PROFILES` y volver a `EXPORTS_DISK=local` → Deploy.
 9. `/up` responde 503 si se para el worker más de 15 minutos con trabajos en cola, y vuelve a 200 al arrancarlo.
+10. **Aviso de errores:** provocar uno en la API:
+
+    ```bash
+    gesfar api php artisan tinker --execute 'report(new RuntimeException("prueba de aviso"));'
+    ```
+
+    En seguida (el email es síncrono, no pasa por la cola) llega a `ERROR_ALERT_EMAIL` (en staging, a Mailtrap) un aviso con el entorno, la versión (SHA de `develop`), el mensaje, `archivo:línea` y el enlace `https://staging-gestor.<dominio>/platform/errores/<id>`. Como Super-administrador, el error sale en `/platform/errores` (origen «API»). Repetir el comando: suma una vez en el panel, pero no llega otro email antes de 15 minutos. Abrirlo, «Marcar como resuelto» y repetir: se reabre y avisa al momento. Un error de la web (p. ej. en la consola del navegador con la sesión abierta, `setTimeout(() => { throw new Error("prueba web") })`) aparece con origen «Web (navegador)», con el usuario y el cliente, y avisa con las mismas reglas. Al terminar, dejar los dos resueltos.
+11. **Tareas programadas:** `docker stop "$(gesfar_container scheduler)"`; a los 10 minutos, `curl -fsS https://staging-api.<dominio>/up` da `"scheduler":"stale"` (sigue 200) y llega el aviso «Las tareas programadas no se ejecutan…». Volver a arrancarlo (Deploy o `docker start`) → `"scheduler":"ok"` al minuto; marcar el error como resuelto en el panel. Mientras el scheduler está parado, cada llamada a `/up` (la comprobación de salud de Docker y cualquier monitor) suma una vez a ese error: es normal que el contador crezca deprisa.
 
 ## 6. Revisión legal y Verifactu
 
@@ -351,7 +378,7 @@ Aquí se hace el **primer Deploy de producción** (el servicio y sus variables s
 
 1. **Stripe real:** apartado «Requisitos de producción» de `stripe-modo-test.md` (precios, Tax Rate, portal sin cambio de plan, reintentos que cancelan, webhook live y su `STRIPE_WEBHOOK_SECRET`).
 2. **Monitor externo:** en Better Stack o UptimeRobot, un heartbeat con periodo de 24 h y margen de 2 h (avisa si pasan más de 26 h sin señal) → su URL en `BACKUP_HEARTBEAT_URL`; un segundo heartbeat para los binlogs con periodo de 15 min y margen de 45 min (avisa si pasa ~1 h sin una subida correcta, p. ej. con el contenedor `backup` parado o caído, cuando ningún script puede mandar la alerta por email) → su URL en `BACKUP_BINLOG_HEARTBEAT_URL` (opcional: vacía no envía nada, pero sin ella un `backup` caído solo se nota a las 26 h); y un monitor HTTP de `https://api.<dominio>/up` cada minuto. Todos avisan a `OPS_ALERT_EMAIL`.
-3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy), crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** del paso 3 contra `api.<dominio>`.
+3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy) y, cuando `/up` responda, el de la aplicación gestor-production (paso 4, `WEB_IMAGE_TAG` = el mismo SHA); crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** de los pasos 3 y 4 contra `api.<dominio>` y `gestor.<dominio>`. Antes de abrir el servicio, provocar un error como en el paso 5.10 y comprobar que el email llega a `ERROR_ALERT_EMAIL` (con SES en el sandbox, solo si se verificó en el paso 2.5); después, marcarlo como resuelto.
 4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
 5. **Super-administrador con verificación en dos pasos** (opcional pero recomendada) y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
 6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
