@@ -54,6 +54,23 @@ describe('reportServerError', () => {
     })
   })
 
+  it('con INTERNAL_PROXY_SECRET reenvía la IP del navegador (el limitador de la API es por IP)', async () => {
+    vi.stubEnv('INTERNAL_PROXY_SECRET', 'secreto-compartido')
+
+    await reportServerError(new Error('x'), request('/', { 'x-real-ip': '83.45.10.2' }))
+
+    const headers = new Headers((fetchMock.mock.calls[0] as [string, RequestInit])[1].headers)
+    expect(headers.get('X-Gesfar-Client-Ip')).toBe('83.45.10.2')
+    expect(headers.get('X-Gesfar-Proxy-Secret')).toBe('secreto-compartido')
+  })
+
+  it('sin INTERNAL_PROXY_SECRET no envía la IP', async () => {
+    await reportServerError(new Error('x'), request('/', { 'x-real-ip': '83.45.10.2' }))
+
+    const headers = new Headers((fetchMock.mock.calls[0] as [string, RequestInit])[1].headers)
+    expect(headers.has('X-Gesfar-Client-Ip')).toBe(false)
+  })
+
   it('limpia el token de la invitación pública', async () => {
     await reportServerError(new Error('x'), request('/invitacion-centro/secreto123?a=1'))
 

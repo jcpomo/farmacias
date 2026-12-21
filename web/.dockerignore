@@ -9,7 +9,6 @@ node_modules
 out
 build
 coverage
-.vercel
 *.tsbuildinfo
 next-env.d.ts
 *.pem

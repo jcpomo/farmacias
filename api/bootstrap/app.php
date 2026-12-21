@@ -23,7 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         // Comprobación de salud propia (hito 7, §3.4) en lugar de `health: '/up'` de Laravel: fuera de /api, sin el grupo
-        // web (ni sesión ni cookies) y con su limitador. La usan el healthcheck de Docker y el monitor externo.
+        // web (ni sesión ni cookies) y con su limitador. La usan el healthcheck de Docker y, cuando exista, la aplicación
+        // de monitorización propia.
         then: function (): void {
             Route::get('/up', HealthController::class)->middleware('throttle:health');
         },

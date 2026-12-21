@@ -10,7 +10,8 @@
 #   - todos los servicios llegan a MariaDB por su alias único `gesfar-mariadb` en la red interna (en dokploy-network,
 #     compartida con otros proyectos, puede haber otro servicio `mariadb`), y backup recibe BINLOG_HEARTBEAT_URL;
 #   - los compose de la web (gestor/, hito 8, §4.3) tienen solo `web`, en dokploy-network y sin puertos, que recibe
-#     exactamente WEB_VARS (y falla sin API_URL), ninguna credencial de la API ni APP_RELEASE (la pone la imagen);
+#     exactamente WEB_VARS (y falla sin API_URL ni INTERNAL_PROXY_SECRET), ninguna credencial de la API ni APP_RELEASE
+#     (la pone la imagen); INTERNAL_PROXY_SECRET es el único secreto que comparten la API y la web;
 #   - ningún compose lleva `name:`.
 # Uso: ops/dokploy/check-env.sh
 set -euo pipefail
@@ -115,6 +116,15 @@ leaks_backup() { # backup: identidad o clave privada de age (AGE_RECIPIENT es la
 
 has_backup() { jq -r '.services | has("backup")' "$1"; }
 
+requires_var() { # compose plantilla variable: `docker compose config` debe fallar sin ella (`${VAR:?}`)
+    local compose=$1 example=$2 var=$3
+    grep -v "^${var}=" "$HERE/$example" >"$WORK/sin-variable.env" || true
+    # `env -u`: una variable exportada en el shell de quien ejecuta pisaría --env-file.
+    if env -u "$var" docker compose --env-file "$WORK/sin-variable.env" -f "$HERE/$compose" config >/dev/null 2>&1; then
+        fail "${compose}: docker compose config no falla sin ${var}"
+    fi
+}
+
 check "$WORK/production.json" compose.production.yml production.env.example "" STAGING_DEMO_PASSWORD
 [[ "$(has_backup "$WORK/production.json")" == "true" ]] || fail "producción debe tener el servicio backup"
 
@@ -123,6 +133,10 @@ check "$WORK/staging.json" compose.staging.yml staging.env.example ""
 
 check "$WORK/staging-copias.json" compose.staging.yml staging.env.example copias
 [[ "$(has_backup "$WORK/staging-copias.json")" == "true" ]] || fail "con COMPOSE_PROFILES=copias, staging debe tener backup"
+
+# Sin INTERNAL_PROXY_SECRET, los limitadores por IP del login contarían a todos como el contenedor web.
+requires_var compose.production.yml production.env.example INTERNAL_PROXY_SECRET
+requires_var compose.staging.yml staging.env.example INTERNAL_PROXY_SECRET
 
 # Prueba negativa: las comprobaciones de fugas detectan un compose que las tiene.
 bad=$(jq '.services.worker.environment.DB_ROOT_PASSWORD = "x" | .services.backup.environment.AGE_IDENTITY = "x"' "$WORK/production.json")
@@ -136,7 +150,7 @@ leaks_migrate=$(jq '.services.migrate.environment.DB_ROOT_PASSWORD = "x"' "$WORK
 
 # Web («gestor», hito 8, §4.3): un solo servicio `web` que recibe exactamente WEB_VARS (APP_RELEASE la pone la imagen)
 # y ninguna credencial de la API.
-WEB_VARS=(API_URL NEXTAUTH_URL NEXTAUTH_SECRET TURNSTILE_SITE_KEY FILES_ORIGIN)
+WEB_VARS=(API_URL NEXTAUTH_URL NEXTAUTH_SECRET TURNSTILE_SITE_KEY INTERNAL_PROXY_SECRET FILES_ORIGIN)
 
 leaks_web() { # variables de la API (o con aspecto de credencial) que recibe algún servicio de gestor
     jq -r '[.services | to_entries[] | .key as $s | .value.environment // {} | keys[]
@@ -178,11 +192,10 @@ check_gestor() { # salida compose plantilla
         || fail "gestor/${compose}: ningún servicio debe publicar puertos"
     [[ "$(jq -r '.services.web.image' <<<"$json")" == */gesfar-web:* ]] \
         || fail "gestor/${compose}: web debe usar la imagen gesfar-web"
-    # Sin API_URL (o con ella vacía), `${API_URL:?}` hace fallar la configuración: el contenedor nunca arranca sin ella.
-    if grep -v '^API_URL=' "$HERE/gestor/$example" >"$WORK/gestor-sin-api-url.env" \
-        && docker compose --env-file "$WORK/gestor-sin-api-url.env" -f "$HERE/gestor/$compose" config >/dev/null 2>&1; then
-        fail "gestor/${compose}: docker compose config no falla sin API_URL"
-    fi
+    # Sin API_URL o sin INTERNAL_PROXY_SECRET (o vacías), `${…:?}` hace fallar la configuración: el contenedor nunca
+    # arranca sin ellas. `env -u`: una variable exportada en el shell de quien ejecuta pisaría --env-file.
+    requires_var "gestor/$compose" "gestor/$example" API_URL
+    requires_var "gestor/$compose" "gestor/$example" INTERNAL_PROXY_SECRET
     printf '%s\n' "$json" >"$output"
 }
 

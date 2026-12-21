@@ -73,11 +73,24 @@ describe('checkStartup', () => {
 
     expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/^Falta API_URL/))
     expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/^Falta TURNSTILE_SITE_KEY/))
+    expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/^Falta INTERNAL_PROXY_SECRET/))
     expect(exit).toHaveBeenCalledTimes(1)
   })
 
-  it('en producción arranca con URL https y clave real', () => {
+  it('en producción, sin INTERNAL_PROXY_SECRET, termina el proceso', () => {
     checkStartup({ NODE_ENV: 'production', API_URL: 'https://api.gesfar.test/api', TURNSTILE_SITE_KEY: REAL_KEY })
+
+    expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/^Falta INTERNAL_PROXY_SECRET/))
+    expect(exit).toHaveBeenCalledWith(1)
+  })
+
+  it('en producción arranca con URL https, clave real y secreto compartido', () => {
+    checkStartup({
+      NODE_ENV: 'production',
+      API_URL: 'https://api.gesfar.test/api',
+      TURNSTILE_SITE_KEY: REAL_KEY,
+      INTERNAL_PROXY_SECRET: 'b'.repeat(64),
+    })
 
     expect(exit).not.toHaveBeenCalled()
   })

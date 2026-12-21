@@ -21,6 +21,9 @@ x-api-environment: &api-environment
   APP_MAINTENANCE_STORE: database
   FRONT_URL: ${FRONT_URL:?}
   CORS_ALLOWED_ORIGINS: ${FRONT_URL:?}
+  # Secreto compartido con la web (hito 8; el mismo valor en la aplicación gestor): con él, la API acepta la IP del
+  # navegador que reenvía el servidor de Next en el login y el segundo paso (App\Support\Http\ClientIp).
+  INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:?}
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:?}
   LOG_CHANNEL: stderr
   LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -55,6 +58,8 @@ x-api-environment: &api-environment
   MAIL_USERNAME: ${MAIL_USERNAME:?}
   MAIL_PASSWORD: ${MAIL_PASSWORD:?}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
+  # Tope de espera del SMTP (s): los avisos de errores salen de forma síncrona.
+  MAIL_TIMEOUT: "10"
   MAIL_FROM_NAME: Gesfar
   GEOCODER_URL: https://nominatim.openstreetmap.org
   DEMO_NOTIFY_EMAIL: ${DEMO_NOTIFY_EMAIL:-}
@@ -191,8 +196,10 @@ services:
       SMTP_PASSWORD: ${MAIL_PASSWORD:?}
       ALERT_FROM: ${MAIL_FROM_ADDRESS:?}
       OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:?}
-      HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:?}
-      # Opcional: heartbeat de cada subida de binlogs (cada 15 min) para notar en ~1 h un contenedor backup caído.
+      # Opcionales y vacías hasta que exista la aplicación de monitorización propia (sin servicios externos): heartbeat
+      # de la copia diaria y de cada subida de binlogs (cada 15 min). Vacías no envían nada; los fallos de las copias
+      # avisan igualmente por email a OPS_ALERT_EMAIL.
+      HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
       BINLOG_HEARTBEAT_URL: ${BACKUP_BINLOG_HEARTBEAT_URL:-}
     volumes:
       # Solo lectura: lee los binlogs (mysql-bin.*) del directorio de datos como usuario 999 (mysql).

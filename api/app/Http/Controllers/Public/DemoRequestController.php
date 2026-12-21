@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Public\StoreDemoRequestRequest;
 use App\Models\DemoRequest;
 use App\Notifications\DemoRequestReceived;
+use App\Support\Http\ClientIp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Notification;
 
@@ -25,7 +26,7 @@ class DemoRequestController extends Controller
         $demo = new DemoRequest($request->safe()->except(['privacy_accepted', 'website', 'captcha_token']));
         $demo->status = DemoRequestStatus::New;
         $demo->privacy_accepted_at = now();
-        $demo->ip = $request->ip();
+        $demo->ip = ClientIp::for($request);
         $demo->save();
 
         $notifyTo = config('gesfar.app.demo_notify_email');

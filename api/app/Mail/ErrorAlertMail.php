@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Models\ErrorReport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -12,6 +13,10 @@ use Illuminate\Mail\Mailables\Envelope;
 /**
  * Aviso de error por email (hito 8, §3.2). Solo lo envía ErrorReporter, síncrono: **no** implementa ShouldQueue
  * (la cola vive en la base, que puede ser la que falla). Texto plano; los datos ya llegan limpios.
+ *
+ * El asunto nunca lleva texto que pueda escribir un anónimo: los errores de la web (ruta pública /client-errors) usan
+ * un asunto genérico «[web, sin verificar]» y su mensaje solo va en el cuerpo; los de la API, el mensaje sin caracteres
+ * de control y recortado.
  */
 final class ErrorAlertMail extends Mailable
 {
@@ -20,20 +25,31 @@ final class ErrorAlertMail extends Mailable
     /**
      * @param  array<string, mixed>  $details  ver ErrorReporter::mailDetails() (vacío en el email de demasiados errores)
      */
-    private function __construct(public readonly array $details, public readonly bool $flood, public readonly string $environment) {}
+    private function __construct(
+        public readonly array $details,
+        public readonly bool $flood,
+        public readonly string $environment,
+        public readonly bool $fromWeb = false,
+        public readonly int $globalLimit = 0,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $details
      */
     public static function forReport(array $details): self
     {
-        return new self($details, false, (string) ($details['environment'] ?? app()->environment()));
+        return new self(
+            $details,
+            false,
+            (string) ($details['environment'] ?? app()->environment()),
+            in_array($details['source'] ?? null, [ErrorReport::SOURCE_WEB_BROWSER, ErrorReport::SOURCE_WEB_SERVER], true),
+        );
     }
 
-    /** Límite global superado: un único email por hora y silencio hasta la siguiente. */
-    public static function flood(string $environment): self
+    /** Límite global de un origen superado: un único email por hora y silencio hasta la siguiente. */
+    public static function flood(string $environment, bool $fromWeb, int $globalLimit): self
     {
-        return new self([], true, $environment);
+        return new self([], true, $environment, $fromWeb, $globalLimit);
     }
 
     public function envelope(): Envelope
@@ -41,7 +57,9 @@ final class ErrorAlertMail extends Mailable
         $prefix = '[Gesfar '.$this->environment.']';
 
         if ($this->flood) {
-            return new Envelope(subject: "{$prefix} Demasiados errores: revisa el panel");
+            return new Envelope(subject: $this->fromWeb
+                ? "{$prefix} Demasiados errores de la web: revisa el panel"
+                : "{$prefix} Demasiados errores: revisa el panel");
         }
 
         $kind = match (true) {
@@ -50,7 +68,12 @@ final class ErrorAlertMail extends Mailable
             (bool) ($this->details['first'] ?? false) => 'Error nuevo',
             default => 'Error repetido',
         };
-        $summary = mb_substr((string) ($this->details['exception_class'] ?? '').': '.(string) ($this->details['message'] ?? ''), 0, 120);
+        if ($this->fromWeb) {
+            return new Envelope(subject: "{$prefix} {$kind} de la web [web, sin verificar]");
+        }
+
+        $summary = (string) ($this->details['exception_class'] ?? '').': '.(string) ($this->details['message'] ?? '');
+        $summary = mb_substr(trim((string) preg_replace('/\p{C}+/u', '', $summary)), 0, 120);
 
         return new Envelope(subject: "{$prefix} {$kind}: {$summary}");
     }
@@ -61,7 +84,8 @@ final class ErrorAlertMail extends Mailable
             'details' => $this->details,
             'flood' => $this->flood,
             'environment' => $this->environment,
-            'globalLimit' => (int) config('gesfar.monitoring.global_per_hour'),
+            'fromWeb' => $this->fromWeb,
+            'globalLimit' => $this->globalLimit,
             'panelUrl' => rtrim((string) config('gesfar.app.front_url'), '/').'/platform/errores',
         ]);
     }

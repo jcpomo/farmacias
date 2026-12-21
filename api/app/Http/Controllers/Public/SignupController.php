@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Public\SignupRequest;
 use App\Models\TenantConsent;
 use App\Services\Platform\TenantProvisioningService;
+use App\Support\Http\ClientIp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -42,7 +43,7 @@ class SignupController extends Controller
                 'tenant_id' => $tenant->id,
                 'terms_accepted_at' => now(),
                 'privacy_accepted_at' => now(),
-                'ip' => $request->ip(),
+                'ip' => ClientIp::for($request),
                 'user_agent' => Str::limit((string) $request->userAgent(), 250, ''),
             ]);
         });

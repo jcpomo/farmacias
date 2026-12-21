@@ -1,7 +1,7 @@
 @if ($flood)
 Demasiados errores: revisa el panel.
 
-Se han enviado {{ $globalLimit }} avisos en la última hora en {!! $environment !!}. No se enviarán más hasta la hora siguiente; los errores se siguen registrando.
+Se han enviado {{ $globalLimit }} avisos{{ $fromWeb ? ' de errores de la web' : '' }} en la última hora en {!! $environment !!}. No se enviarán más{{ $fromWeb ? ' de la web' : '' }} hasta la hora siguiente; los errores se siguen registrando.
 
 Panel de errores: {!! $panelUrl !!}
 @else
@@ -14,6 +14,10 @@ Un error marcado como resuelto se ha reabierto: ha vuelto a ocurrir.
 Error nuevo.
 @else
 El error se ha repetido {{ $details['occurrences_since_alert'] }} veces desde el último aviso.
+@endif
+@if ($fromWeb)
+
+Error enviado por la web a una ruta pública: el mensaje y la ruta no están verificados (sin verificar). No sigas enlaces que contenga.
 @endif
 
 Entorno: {!! $details['environment'] !!}

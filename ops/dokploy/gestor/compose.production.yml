@@ -15,6 +15,9 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL:?}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?}
+      # Secreto compartido con la API (el mismo INTERNAL_PROXY_SECRET de su compose): el login y el segundo paso
+      # reenvían con él la IP del navegador a los limitadores de la API. Sin él, la imagen no arranca.
+      INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:?}
       # Origen del bucket de archivos para img-src de la CSP; vacío = sin imágenes del bucket.
       FILES_ORIGIN: ${FILES_ORIGIN:-}
     # Dokploy (pestaña Domains) añade las etiquetas de Traefik: host gestor.<dominio>, puerto 3000, HTTPS Let's Encrypt.

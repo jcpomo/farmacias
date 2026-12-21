@@ -2,6 +2,7 @@ import type { NextAuthOptions, User } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 
 import type { SessionData } from '@/lib/api/types'
+import { forwardedClientHeaders, type IncomingHeaders } from '@/lib/api/internalProxy'
 import { apiUrl } from '@/lib/api/url'
 
 import { authCookies, secureCookies } from './cookies'
@@ -19,13 +20,26 @@ function errorCode(body: unknown): string {
   return isRecord(body) && typeof body.code === 'string' ? body.code : 'UNKNOWN'
 }
 
-async function postJson(path: string, payload: Record<string, unknown>): Promise<ApiResult> {
+/** Cabeceras de la petición del navegador que recibe `authorize` (next-auth las da como objeto). */
+function requestHeaders(req: unknown): IncomingHeaders | undefined {
+  return isRecord(req) && isRecord(req.headers) ? (req.headers as IncomingHeaders) : undefined
+}
+
+/**
+ * Llamada del servidor de Next a la API. Lleva la IP del navegador y el secreto compartido (`INTERNAL_PROXY_SECRET`):
+ * sin ellos, los limitadores por IP del login y del segundo paso contarían a todos como la IP del contenedor `web`.
+ */
+async function postJson(path: string, payload: Record<string, unknown>, req: unknown): Promise<ApiResult> {
   let response: Response
 
   try {
     response = await fetch(`${apiUrl()}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...forwardedClientHeaders(requestHeaders(req)),
+      },
       body: JSON.stringify(payload),
     })
   } catch {
@@ -88,12 +102,12 @@ export const authOptions: NextAuthOptions = {
       id: 'credentials',
       name: 'Gesfar',
       credentials: { email: { type: 'email' }, password: { type: 'password' } },
-      async authorize(credentials) {
-        const result = await postJson('/auth/login', {
-          email: credentials?.email,
-          password: credentials?.password,
-          device_name: 'web',
-        })
+      async authorize(credentials, req) {
+        const result = await postJson(
+          '/auth/login',
+          { email: credentials?.email, password: credentials?.password, device_name: 'web' },
+          req
+        )
 
         if (!result.ok) throw new Error(errorCode(result.body))
 
@@ -108,11 +122,11 @@ export const authOptions: NextAuthOptions = {
       id: 'two-factor',
       name: 'Gesfar (verificación en dos pasos)',
       credentials: { challenge: { type: 'text' }, code: { type: 'text' }, recovery_code: { type: 'text' } },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         const payload = credentials?.recovery_code
           ? { challenge: credentials.challenge, recovery_code: credentials.recovery_code }
           : { challenge: credentials?.challenge, code: credentials?.code }
-        const result = await postJson('/auth/two-factor', payload)
+        const result = await postJson('/auth/two-factor', payload, req)
 
         if (!result.ok) {
           const code = twoFactorErrorCode(result)

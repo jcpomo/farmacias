@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Support\Monitoring;
 
 /**
- * Limpieza de lo que se guarda en error_reports (hito 8, §3.1 y §5): sin emails, IP, cadenas de consulta ni tokens de
- * invitación. La usan ErrorReporter y el endpoint de errores de la web.
+ * Limpieza de lo que se guarda en error_reports (hito 8, §3.1 y §5): sin emails, IP, cadenas de consulta (también en
+ * los mensajes y las pilas, p. ej. las URL de Guzzle) ni tokens de invitación. La usan ErrorReporter y el endpoint de
+ * errores de la web.
  */
 final class ErrorSanitizer
 {
@@ -23,6 +24,10 @@ final class ErrorSanitizer
     // IPv6 completa (8 grupos) o comprimida (con `::`), con al menos una cifra: así no se tocan horas (10:30:45) ni
     // llamadas estáticas (Foo::bar).
     private const IPV6 = '/(?<![\w:])(?=[0-9a-f:]*\d)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?|::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})(?![\w:])/i';
+
+    // Cadena de consulta tras una URL o una ruta (`?q=…`), conservando `:línea:columna` de una pila: la misma regla que
+    // QUERY_STRING de web/src/lib/monitoring/reportClientError.ts. Los `?` de las consultas SQL no van pegados a una ruta.
+    private const QUERY_STRING = '~((?:https?://|/)[^\s?#\'")]*)\?[^\s\'")#]*?((?::\d+){1,2})?(?=[\s\'")#]|$)~';
 
     // Token de la invitación pública de centros: en la ruta de la API y en la de la web.
     private const INVITATION_TOKEN = '#(center-invitations|invitacion-centro)/[^/?\#\s)]+#';
@@ -86,6 +91,7 @@ final class ErrorSanitizer
 
     private static function redact(string $text): string
     {
+        $text = (string) preg_replace(self::QUERY_STRING, '$1$2', $text);
         $text = (string) preg_replace(self::EMAIL, '[email]', $text);
         $text = (string) preg_replace(self::IPV4, '[ip]', $text);
         $text = (string) preg_replace(self::IPV6, '[ip]', $text);

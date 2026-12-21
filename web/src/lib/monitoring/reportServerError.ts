@@ -5,6 +5,7 @@
  *
  * Sin alias `@/`: lo importa `instrumentation.ts`.
  */
+import { forwardedClientHeaders } from '../api/internalProxy'
 import { authCookies, secureCookies } from '../auth/cookies'
 import { publicEnv } from '../runtimeEnv'
 
@@ -87,7 +88,11 @@ export async function reportServerError(error: unknown, request: ServerErrorRequ
 
     if (isRepeated(`${payload.message}\n${payload.stack ?? ''}`)) return
 
-    await sendClientError(payload, await sessionToken(request.headers), { timeoutMs: SERVER_TIMEOUT_MS })
+    // La IP del navegador, como en el login: el limitador de /client-errors es por IP.
+    await sendClientError(payload, await sessionToken(request.headers), {
+      timeoutMs: SERVER_TIMEOUT_MS,
+      headers: forwardedClientHeaders(request.headers),
+    })
   } catch {
     // Nunca lanza: un fallo al avisar no puede tumbar la respuesta.
   }

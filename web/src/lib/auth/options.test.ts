@@ -133,14 +133,14 @@ describe('authOptions.callbacks.jwt: token nuevo al confirmar la verificación',
 
 type Authorize = (credentials: Record<string, string> | undefined, req: unknown) => Promise<unknown>
 
-function authorize(id: string): (credentials: Record<string, string>) => Promise<unknown> {
+function authorize(id: string, req: unknown = {}): (credentials: Record<string, string>) => Promise<unknown> {
   const provider = authOptions.providers
     .map(entry => entry as unknown as { options: { id: string; authorize: Authorize } })
     .find(entry => entry.options.id === id)
 
   if (!provider) throw new Error(`Sin proveedor ${id}`)
 
-  return credentials => provider.options.authorize(credentials, {})
+  return credentials => provider.options.authorize(credentials, req)
 }
 
 describe('authorize (login en dos pasos)', () => {
@@ -156,7 +156,38 @@ describe('authorize (login en dos pasos)', () => {
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  const sentHeaders = (call = 0) => new Headers((fetchMock.mock.calls[call]?.[1] as RequestInit).headers)
+
+  it('con INTERNAL_PROXY_SECRET, el login y el segundo paso envían la IP del navegador y el secreto', async () => {
+    vi.stubEnv('INTERNAL_PROXY_SECRET', 'secreto-compartido')
+    const req = { headers: { 'x-real-ip': '83.45.10.2', 'x-forwarded-for': '10.0.0.1' } }
+    reply(200, sessionBody)
+    reply(200, sessionBody)
+
+    await authorize('credentials', req)({ email: 'ana@farmacia.com', password: 'secreta1' })
+    await authorize('two-factor', req)({ challenge: 'r', code: '123456' })
+
+    for (const call of [0, 1]) {
+      expect(sentHeaders(call).get('X-Gesfar-Client-Ip')).toBe('83.45.10.2')
+      expect(sentHeaders(call).get('X-Gesfar-Proxy-Secret')).toBe('secreto-compartido')
+      expect(sentHeaders(call).get('Content-Type')).toBe('application/json')
+    }
+  })
+
+  it('sin INTERNAL_PROXY_SECRET (local) no envía esas cabeceras', async () => {
+    vi.stubEnv('INTERNAL_PROXY_SECRET', '')
+    reply(200, sessionBody)
+
+    await authorize('credentials', { headers: { 'x-real-ip': '83.45.10.2' } })({ email: 'a@b.es', password: 'p' })
+
+    expect(sentHeaders().has('X-Gesfar-Client-Ip')).toBe(false)
+    expect(sentHeaders().has('X-Gesfar-Proxy-Secret')).toBe(false)
+  })
 
   it('sin verificación, el login devuelve la sesión con su token', async () => {
     reply(200, sessionBody)

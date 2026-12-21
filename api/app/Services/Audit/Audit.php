@@ -12,6 +12,7 @@ use App\Models\Role;
 use App\Models\Shipment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Http\ClientIp;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -62,7 +63,7 @@ final class Audit
             'subject_id' => is_int($subjectId) ? $subjectId : null,
             'subject_label' => Str::limit($label, 250, '…'),
             'changes' => $changes === [] ? null : $changes,
-            'ip' => request()->ip(),
+            'ip' => ClientIp::for(request()),
         ]);
     }
 

@@ -1,6 +1,6 @@
 /**
  * Comprobaciones de arranque del servidor Node (spec §4.2), solo en el servidor (`instrumentation.ts`). En producción
- * la web no arranca sin una `API_URL` válida ni sin la clave real de Cloudflare Turnstile. No se hacen al compilar
+ * la web no arranca sin una `API_URL` válida, sin la clave real de Cloudflare Turnstile ni sin `INTERNAL_PROXY_SECRET`. No se hacen al compilar
  * (`next build`).
  *
  * Next solo registra un error de `register()` y sigue sirviendo (todo con 500): se termina el proceso para que el
@@ -58,12 +58,28 @@ export function validateTurnstileSiteKey(env: Env): string {
   return raw
 }
 
+/**
+ * `INTERNAL_PROXY_SECRET` (el mismo valor que en la API): sin él, la API cuenta todos los logins como la IP del
+ * contenedor `web` y un anónimo puede bloquear el login de toda la plataforma.
+ */
+export function validateInternalProxySecret(env: Env): string {
+  const raw = env.INTERNAL_PROXY_SECRET?.trim()
+
+  if (!raw) {
+    throw new Error(
+      'Falta INTERNAL_PROXY_SECRET: la web no arranca sin el secreto compartido con la API (openssl rand -hex 32).'
+    )
+  }
+
+  return raw
+}
+
 export function checkStartup(env: Env = process.env): void {
   if (env.NODE_ENV !== 'production' || env.NEXT_PHASE === 'phase-production-build') return
 
   const errors: string[] = []
 
-  for (const validate of [validateApiUrl, validateTurnstileSiteKey]) {
+  for (const validate of [validateApiUrl, validateTurnstileSiteKey, validateInternalProxySecret]) {
     try {
       validate(env)
     } catch (error) {

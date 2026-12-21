@@ -31,8 +31,11 @@ use Throwable;
  *   resueltos que vuelven.
  * - Avisa a `gesfar.monitoring.alert_email` por email síncrono (`Mail::to()->send()`, nunca en cola: la cola vive en la
  *   base, que puede ser la que falla): el primero y uno reabierto al momento, después como mucho uno cada
- *   `per_fingerprint_minutes`; y en total como mucho `global_per_hour` por hora (contador en la caché de archivos
- *   local), con un único email «Demasiados errores» al superarlo.
+ *   `per_fingerprint_minutes`; y en total como mucho `global_per_hour` por hora y por origen (`api`: la API, el
+ *   worker y el scheduler; `web`: la ruta pública /client-errors), cada uno con su contador en la caché de archivos
+ *   local y un único email «Demasiados errores» al superarlo: la web nunca agota el cupo de la API.
+ * - Los errores de la web abren como mucho `web_new_fingerprints_per_hour` huellas nuevas por hora; las demás se suman a
+ *   la huella fija de desbordamiento (WEB_OVERFLOW_KEY) sin crear filas.
  * - Si la base no responde, el aviso sale igual, sin agrupar y con el límite por huella de la caché de archivos.
  * - **Nunca lanza** y no se llama a sí mismo: un fallo propio solo va al registro (stderr en producción).
  * - Solo un error de conexión cuenta como «base caída» (los de `DetectsLostConnections` y los códigos de MariaDB
@@ -57,6 +60,13 @@ final class ErrorReporter
     public const EXCEPTION_CLASS_CLIENT = 'Error';
 
     public const EXCEPTION_CLASS_MESSAGE = 'Message';
+
+    /** Huella fija (`sha1('web|overflow')`) de los errores de la web por encima del cupo de huellas nuevas. */
+    public const WEB_OVERFLOW_KEY = 'web|overflow';
+
+    public const GROUP_API = 'api';
+
+    public const GROUP_WEB = 'web';
 
     /**
      * Códigos de MariaDB/MySQL que significan «la base no responde» aunque el mensaje no lo diga con las palabras que
@@ -170,7 +180,7 @@ final class ErrorReporter
         }
 
         $this->send($alertEmail, $outcome['alert'] === 'flood'
-            ? ErrorAlertMail::flood($this->environment())
+            ? $this->floodMail($entry)
             : ErrorAlertMail::forReport($this->mailDetails($entry, $outcome)));
     }
 
@@ -222,7 +232,7 @@ final class ErrorReporter
 
             $alert = 'silent';
             if ($alerts && $due) {
-                $slot ??= $this->globalSlot();
+                $slot ??= $this->globalSlot(self::group($entry['source']));
                 $alert = $slot;
             }
             $alerted = $alert === 'send';
@@ -274,27 +284,42 @@ final class ErrorReporter
             return;
         }
 
-        $slot ??= $this->globalSlot();
+        $slot ??= $this->globalSlot(self::group($entry['source']));
         if ($slot === 'silent') {
             return;
         }
 
         $this->send($alertEmail, $slot === 'flood'
-            ? ErrorAlertMail::flood($this->environment())
+            ? $this->floodMail($entry)
             : ErrorAlertMail::forReport($this->mailDetails($entry, null)));
     }
 
     /**
-     * Turno en el límite global de la hora en curso: `send` (dentro del límite), `flood` (el primero que lo supera:
-     * email único «Demasiados errores») o `silent`. Si la caché falla, se avisa (el límite por huella sigue).
+     * Turno en el límite global de la hora en curso del origen (`api` o `web`): `send` (dentro del límite), `flood` (el
+     * primero que lo supera: email único «Demasiados errores») o `silent`. Si la caché falla, se avisa (el límite por
+     * huella sigue).
      *
+     * @param  self::GROUP_*  $group
      * @return 'send'|'flood'|'silent'
      */
-    private function globalSlot(): string
+    private function globalSlot(string $group): string
     {
-        $limit = (int) config('gesfar.monitoring.global_per_hour');
-        $key = 'error-alert:global:'.now()->format('YmdH');
+        $limit = self::globalLimit($group);
+        $count = $this->hourlyCount('error-alert:global:'.$group.':'.now()->format('YmdH'), 'contar el límite global');
 
+        return match (true) {
+            $count <= $limit => 'send',
+            $count === $limit + 1 => 'flood',
+            default => 'silent',
+        };
+    }
+
+    /**
+     * Suma uno al contador horario `$key` de la caché de archivos y devuelve el total (1 si la caché falla: se deja
+     * pasar). El incremento de la caché de archivos no es atómico entre procesos: se serializa con su bloqueo.
+     */
+    private function hourlyCount(string $key, string $action): int
+    {
         try {
             $cache = $this->cache();
             $increment = function () use ($cache, $key): int {
@@ -302,21 +327,71 @@ final class ErrorReporter
 
                 return (int) $cache->increment($key);
             };
-            // El incremento de la caché de archivos no es atómico entre procesos: se serializa con su bloqueo.
             $store = $cache->getStore();
-            $count = $store instanceof LockProvider ? $store->lock('error-alert:global', 5)->block(2, $increment) : $increment();
+
+            return $store instanceof LockProvider ? $store->lock('error-alert:global', 5)->block(2, $increment) : $increment();
         } catch (LockTimeoutException) {
-            $count = 1;
+            return 1;
         } catch (Throwable $failure) {
-            $this->logFailure('consultar el límite global', $failure);
-            $count = 1;
+            $this->logFailure($action, $failure);
+
+            return 1;
+        }
+    }
+
+    /**
+     * Huella nueva de la web por encima de `web_new_fingerprints_per_hour` → la entrada de desbordamiento (huella fija,
+     * sin pila): un anónimo no puede llenar error_reports cambiando el mensaje. Si la base no responde a la comprobación,
+     * la entrada sigue igual (el registro caerá al aviso sin agrupar).
+     *
+     * @param  Entry  $entry
+     * @return Entry
+     */
+    private function capNewWebFingerprint(array $entry): array
+    {
+        try {
+            if ($this->connection()->table('error_reports')->where('fingerprint', $entry['fingerprint'])->exists()) {
+                return $entry;
+            }
+        } catch (Throwable) {
+            return $entry;
         }
 
-        return match (true) {
-            $count <= $limit => 'send',
-            $count === $limit + 1 => 'flood',
-            default => 'silent',
-        };
+        $count = $this->hourlyCount('error-new-web:'.now()->format('YmdH'), 'contar las huellas nuevas de la web');
+        if ($count <= (int) config('gesfar.monitoring.web_new_fingerprints_per_hour')) {
+            return $entry;
+        }
+
+        return array_merge($entry, [
+            'fingerprint' => sha1(self::WEB_OVERFLOW_KEY),
+            'message' => 'Demasiados errores distintos de la web en una hora: los nuevos se suman aquí hasta la hora siguiente (el último, en la ruta y la versión del contexto).',
+            'file' => null,
+            'line' => null,
+            'trace' => null,
+        ]);
+    }
+
+    /** @return self::GROUP_* */
+    private static function group(string $source): string
+    {
+        return in_array($source, [ErrorReport::SOURCE_WEB_BROWSER, ErrorReport::SOURCE_WEB_SERVER], true) ? self::GROUP_WEB : self::GROUP_API;
+    }
+
+    private static function globalLimit(string $group): int
+    {
+        $limit = config('gesfar.monitoring.global_per_hour.'.$group);
+
+        return is_numeric($limit) ? (int) $limit : 0;
+    }
+
+    /**
+     * @param  Entry  $entry
+     */
+    private function floodMail(array $entry): ErrorAlertMail
+    {
+        $group = self::group($entry['source']);
+
+        return ErrorAlertMail::flood($this->environment(), $group === self::GROUP_WEB, self::globalLimit($group));
     }
 
     /** Para que, si la base cae después, el aviso sin agrupar respete el último aviso de esta huella. */
@@ -379,7 +454,7 @@ final class ErrorReporter
             $message,
         );
 
-        return [
+        return $this->capNewWebFingerprint([
             'fingerprint' => sha1(implode('|', [$source, $normalized, $frame ?? ''])),
             'source' => $source,
             'exception_class' => self::EXCEPTION_CLASS_CLIENT,
@@ -396,7 +471,7 @@ final class ErrorReporter
                 'release' => is_string($payload['release'] ?? null) && $payload['release'] !== '' ? mb_substr($payload['release'], 0, 64) : null,
                 'user_agent' => ErrorSanitizer::userAgent(is_string($payload['user_agent'] ?? null) ? $payload['user_agent'] : null),
             ],
-        ];
+        ]);
     }
 
     /** Primer marco de una pila de JavaScript (`at f (url:l:c)` en Chrome, `f@url:l:c` en Firefox y Safari). */

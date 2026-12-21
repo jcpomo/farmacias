@@ -54,10 +54,11 @@ describe('register (arranque)', () => {
     expect(exit).toHaveBeenCalledWith(1)
   })
 
-  it('en producción arranca con una URL https y la clave real de Turnstile', async () => {
+  it('en producción arranca con una URL https, la clave real de Turnstile y el secreto compartido', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('API_URL', 'https://api.gesfar.test/api')
     vi.stubEnv('TURNSTILE_SITE_KEY', '0x4AAAAAAAexample')
+    vi.stubEnv('INTERNAL_PROXY_SECRET', 'b'.repeat(64))
 
     await register()
 

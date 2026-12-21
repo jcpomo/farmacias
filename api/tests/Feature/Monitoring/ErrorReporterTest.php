@@ -8,6 +8,8 @@ use App\Models\ErrorReport;
 use App\Services\Monitoring\ErrorReporter;
 use App\Support\Api\ErrorCode;
 use App\Support\Monitoring\ErrorSanitizer;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -298,7 +300,7 @@ it('si la conexión se pierde a media transacción, el aviso sin agrupar usa el 
     reporter()->capture(monitoringException());
 
     expect(ErrorReport::query()->count())->toBe(0)
-        ->and(Cache::store(config('gesfar.monitoring.cache_store'))->get('error-alert:global:'.now()->format('YmdH')))->toBe(1);
+        ->and(Cache::store(config('gesfar.monitoring.cache_store'))->get('error-alert:global:api:'.now()->format('YmdH')))->toBe(1);
     Mail::assertSentCount(1);
     Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->details['report_id'] === null);
 });
@@ -403,4 +405,105 @@ it('otro error de la base con código del driver no cuenta como base caída', fu
     reporter()->capture(monitoringException());
 
     Mail::assertNothingSent();
+});
+
+/** Error de la web con un mensaje distinto (huella nueva) por cada `$n`. */
+function webError(string $n, string $source = 'web-browser'): void
+{
+    reporter()->captureClient([
+        'source' => $source,
+        'message' => "Fallo distinto {$n}",
+        'stack' => "Error\n    at f{$n} (https://gestor.example.test/_next/static/chunks/app.js:1:1)",
+        'path' => '/',
+    ]);
+}
+
+it('la web tiene su propio cupo de avisos y no puede silenciar los de la API', function () {
+    foreach (range(1, 25) as $i) {
+        webError("x{$i}");
+    }
+
+    $webAlerts = Mail::sent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => ! $mail->flood);
+    expect($webAlerts)->toHaveCount(5)
+        ->and(Mail::sent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->flood))->toHaveCount(1);
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => $mail->flood
+        && str_contains($mail->envelope()->subject, 'Demasiados errores de la web')
+        && str_contains($mail->render(), '5 avisos'));
+    expect(ErrorReport::query()->count())->toBe(25);
+
+    // Los errores de la API siguen avisando: su cupo es otro.
+    reporter()->captureMessage('api-tras-la-web', 'Error real de la API');
+
+    Mail::assertSent(ErrorAlertMail::class, fn (ErrorAlertMail $mail): bool => ! $mail->flood
+        && $mail->details['message'] === 'Error real de la API');
+});
+
+it('por encima de 50 huellas nuevas de la web en una hora, suma a una huella fija sin crear filas', function () {
+    foreach (range(1, 50) as $i) {
+        webError("n{$i}", $i % 2 === 0 ? 'web-server' : 'web-browser');
+    }
+    expect(ErrorReport::query()->count())->toBe(50);
+
+    webError('n51');
+    webError('n52', 'web-server');
+    // Una huella que ya existe sigue sumando en su fila.
+    webError('n1');
+
+    expect(ErrorReport::query()->count())->toBe(51);
+    $overflow = ErrorReport::query()->where('fingerprint', sha1('web|overflow'))->sole();
+    expect($overflow->occurrences)->toBe(2)
+        ->and($overflow->message)->toContain('Demasiados errores distintos de la web')
+        ->and($overflow->trace)->toBeNull()
+        ->and(ErrorReport::query()->where('message', 'Fallo distinto n1')->sole()->occurrences)->toBe(2);
+
+    // A la hora siguiente vuelve a haber cupo.
+    $this->travelTo(now()->addHour()->startOfHour());
+    webError('n53');
+    expect(ErrorReport::query()->where('message', 'Fallo distinto n53')->exists())->toBeTrue();
+});
+
+it('el asunto de un error de la web es genérico: el texto anónimo va solo en el cuerpo', function () {
+    reporter()->captureClient([
+        'source' => 'web-browser',
+        'message' => 'Urgente: restablece tu contraseña en https://phishing.example/login',
+        'path' => '/',
+    ]);
+
+    Mail::assertSent(ErrorAlertMail::class, function (ErrorAlertMail $mail): bool {
+        $subject = $mail->envelope()->subject;
+
+        return str_contains($subject, '[web, sin verificar]')
+            && ! str_contains($subject, 'Urgente')
+            && ! str_contains($subject, 'phishing')
+            && str_contains($mail->render(), 'https://phishing.example/login')
+            && str_contains($mail->render(), 'sin verificar');
+    });
+});
+
+it('el asunto de un error de la API no lleva caracteres de control y se recorta', function () {
+    reporter()->capture(new RuntimeException("Fallo\u{202E}raro\x07 con\x00 bytes ".str_repeat('a', 300)));
+
+    Mail::assertSent(ErrorAlertMail::class, function (ErrorAlertMail $mail): bool {
+        $subject = $mail->envelope()->subject;
+
+        return str_starts_with($subject, '[Gesfar testing] Error nuevo: RuntimeException: Fallo')
+            && preg_match('/\p{C}/u', $subject) === 0
+            && mb_strlen($subject) <= 160;
+    });
+});
+
+it('quita las cadenas de consulta de los mensajes y las pilas de la API', function () {
+    reporter()->capture(new ConnectException(
+        'cURL error 28: Operation timed out (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://nominatim.openstreetmap.org/search?q=Calle+Mayor+1&format=json',
+        new GuzzleRequest('GET', 'https://nominatim.openstreetmap.org/search?q=Calle+Mayor+1&format=json'),
+    ));
+
+    expect(ErrorReport::query()->sole()->message)
+        ->toBe('cURL error 28: Operation timed out (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://nominatim.openstreetmap.org/search')
+        ->and(ErrorSanitizer::message('Fallo en /api/centers?search=Ana y (https://x.example/a.js?v=1:10:5)'))
+        ->toBe('Fallo en /api/centers y (https://x.example/a.js:10:5)')
+        ->and(ErrorSanitizer::text("at f (https://x.example/a.js?token=abc:3:7)\nat g (b.js:1:2)"))
+        ->toBe("at f (https://x.example/a.js:3:7)\nat g (b.js:1:2)")
+        ->and(ErrorSanitizer::message('select * from users where email = ? and id in (?, ?)'))
+        ->toBe('select * from users where email = ? and id in (?, ?)');
 });

@@ -107,7 +107,8 @@ export function buildClientErrorPayload(report: ClientErrorReport, release: stri
   }
 }
 
-type SendOptions = { timeoutMs?: number }
+/** `headers`: cabeceras extra (el servidor de Next reenvía la IP del navegador; ver `internalProxy.ts`). */
+type SendOptions = { timeoutMs?: number; headers?: Record<string, string> }
 
 let warned = false
 
@@ -136,7 +137,11 @@ export async function sendClientError(
 
     if (!base) return
 
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...options.headers,
+    }
 
     if (token) headers.Authorization = `Bearer ${token}`
 

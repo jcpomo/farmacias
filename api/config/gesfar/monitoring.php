@@ -9,8 +9,12 @@ return [
     'release' => env('APP_RELEASE') ?: null,
     // Por huella: como mucho un email cada tantos minutos (el primero y uno resuelto que vuelve, al momento).
     'per_fingerprint_minutes' => 15,
-    // Global: como mucho tantos emails por hora; al superarlo, un único email «Demasiados errores».
-    'global_per_hour' => 20,
+    // Global, por origen: como mucho tantos emails por hora; al superarlo, un único email «Demasiados errores». La web
+    // (ruta pública /client-errors) tiene su propio cupo: así no puede agotar el de la API, el worker y el scheduler.
+    'global_per_hour' => ['api' => 20, 'web' => 5],
+    // Huellas nuevas de la web por hora (todas las IP juntas); por encima, se suman a una huella fija de desbordamiento
+    // en lugar de crear filas.
+    'web_new_fingerprints_per_hour' => 50,
     // gesfar:prune-error-reports borra los errores que no se han visto en este plazo.
     'retention_days' => 90,
     // Contadores de los límites: caché de archivos local (config/cache.php), que funciona aunque la base caiga.

@@ -35,12 +35,15 @@ WEB_NO_API="${PROJECT}-web-sin-api-url"
 WEB_ENV_FILE=$(mktemp)
 
 ENV_FILE=$(mktemp)
+# El mismo secreto compartido en la API y en la web, como en Dokploy.
+PROXY_SECRET=$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'a-f0-9' | cut -c1-64)
 sed -e "s/^GHCR_OWNER=.*/GHCR_OWNER=gesfar-smoke/" -e "s/^API_IMAGE_TAG=.*/API_IMAGE_TAG=${TAG}/" \
     -e "s/^BACKUP_IMAGE_TAG=.*/BACKUP_IMAGE_TAG=${TAG}/" \
     -e "s|^APP_KEY=.*|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" \
     -e "s|^APP_URL=.*|APP_URL=http://localhost:8080|" -e "s|^FRONT_URL=.*|FRONT_URL=http://localhost:3000|" \
     -e "s|^TRUSTED_PROXIES=.*|TRUSTED_PROXIES=172.16.0.0/12|" \
     -e "s/<openssl rand -hex 24>/$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'a-f0-9' | cut -c1-32)/" \
+    -e "s|^INTERNAL_PROXY_SECRET=.*|INTERNAL_PROXY_SECRET=${PROXY_SECRET}|" \
     "$HERE/production.env.example" >"$ENV_FILE"
 
 compose() {
@@ -110,10 +113,12 @@ sed -e "s/^GHCR_OWNER=.*/GHCR_OWNER=gesfar-smoke/" -e "s/^WEB_IMAGE_TAG=.*/WEB_I
     -e "s|^API_URL=.*|API_URL=${WEB_API_URL}|" -e "s|^NEXTAUTH_URL=.*|NEXTAUTH_URL=http://localhost:3000|" \
     -e "s|^NEXTAUTH_SECRET=.*|NEXTAUTH_SECRET=$(head -c 32 /dev/urandom | base64)|" \
     -e "s|^TURNSTILE_SITE_KEY=.*|TURNSTILE_SITE_KEY=${WEB_TURNSTILE}|" \
+    -e "s|^INTERNAL_PROXY_SECRET=.*|INTERNAL_PROXY_SECRET=${PROXY_SECRET}|" \
     "$HERE/gestor/production.env.example" >"$WEB_ENV_FILE"
 
 grep -v '^API_URL=' "$WEB_ENV_FILE" >"$WEB_ENV_FILE.sin-api-url"
-if docker compose --env-file "$WEB_ENV_FILE.sin-api-url" -f "$HERE/gestor/compose.production.yml" config >/dev/null 2>&1; then
+# `env -u`: una API_URL exportada en el shell de quien ejecuta pisaría --env-file.
+if env -u API_URL docker compose --env-file "$WEB_ENV_FILE.sin-api-url" -f "$HERE/gestor/compose.production.yml" config >/dev/null 2>&1; then
     echo "FALLO: el compose de gestor se acepta sin API_URL" >&2
     exit 1
 fi
@@ -126,9 +131,10 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 no_api_state=$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$WEB_NO_API")
-if [[ "$no_api_state" == "true "* || "$no_api_state" == "false 0" ]] \
-    || ! docker logs "$WEB_NO_API" 2>&1 | grep -q 'Falta API_URL'; then
-    docker logs "$WEB_NO_API" || true
+# Los logs a una variable antes de buscar: con pipefail, `docker logs | grep -q` puede dar 141 (SIGPIPE) aunque coincida.
+no_api_logs=$(docker logs "$WEB_NO_API" 2>&1 || true)
+if [[ "$no_api_state" == "true "* || "$no_api_state" == "false 0" ]] || ! grep -q 'Falta API_URL' <<<"$no_api_logs"; then
+    printf '%s\n' "$no_api_logs"
     echo "FALLO: la web arranca sin API_URL (estado: ${no_api_state})" >&2
     exit 1
 fi
@@ -149,12 +155,14 @@ const url = "http://127.0.0.1:3000/login";
   console.log(JSON.stringify({ status: 0, csp: "", body: "" }));
 })();
 '
-login=$(web_compose exec -T web node -e "$probe")
 web_fail() {
     web_compose logs web
     echo "FALLO: $*" >&2
     exit 1
 }
+# Si el contenedor terminó al arrancar (p. ej. instrumentation.ts rechazó la configuración), exec falla: sus logs.
+login=$(web_compose exec -T web node -e "$probe") || web_fail "no se pudo pedir /login (¿el contenedor web terminó al arrancar?)"
+
 [[ "$(jq -r .status <<<"$login")" == "200" ]] || web_fail "/login respondió $(jq -r .status <<<"$login")"
 jq -e --arg o "$WEB_API_ORIGIN" '.csp | split(";") | map(select(test("^\\s*connect-src "))) | .[0] // "" | split(" ") | index($o) != null' \
     <<<"$login" >/dev/null || web_fail "la CSP no permite ${WEB_API_ORIGIN} en connect-src: $(jq -r .csp <<<"$login")"

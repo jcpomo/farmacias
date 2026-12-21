@@ -8,6 +8,7 @@ use App\Contracts\CaptchaVerifier;
 use App\Exceptions\ApiException;
 use App\Services\Captcha\CaptchaUnavailable;
 use App\Support\Api\ErrorCode;
+use App\Support\Http\ClientIp;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\ValidationException;
 
@@ -45,7 +46,7 @@ final class ValidCaptcha
         }
 
         try {
-            $valid = app(CaptchaVerifier::class)->verify($token, $request->ip());
+            $valid = app(CaptchaVerifier::class)->verify($token, ClientIp::for($request));
         } catch (CaptchaUnavailable $e) {
             report($e);
 

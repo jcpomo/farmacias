@@ -22,6 +22,9 @@ x-api-environment: &api-environment
   APP_MAINTENANCE_STORE: database
   FRONT_URL: ${FRONT_URL:?}
   CORS_ALLOWED_ORIGINS: ${FRONT_URL:?}
+  # Secreto compartido con la web (hito 8; el mismo valor en la aplicación gestor): con él, la API acepta la IP del
+  # navegador que reenvía el servidor de Next en el login y el segundo paso (App\Support\Http\ClientIp).
+  INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:?}
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:?}
   LOG_CHANNEL: stderr
   LOG_LEVEL: ${LOG_LEVEL:-debug}
@@ -56,6 +59,8 @@ x-api-environment: &api-environment
   MAIL_USERNAME: ${MAIL_USERNAME:?}
   MAIL_PASSWORD: ${MAIL_PASSWORD:?}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
+  # Tope de espera del SMTP (s): los avisos de errores salen de forma síncrona.
+  MAIL_TIMEOUT: "10"
   MAIL_FROM_NAME: Gesfar (staging)
   GEOCODER_URL: https://nominatim.openstreetmap.org
   DEMO_NOTIFY_EMAIL: ${DEMO_NOTIFY_EMAIL:-}

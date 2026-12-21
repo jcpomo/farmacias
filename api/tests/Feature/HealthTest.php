@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\HealthController;
+use App\Models\ErrorReport;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
 use Illuminate\Routing\Route as RouteDefinition;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 
 it('responde ok en /api/health', function () {
@@ -40,7 +45,55 @@ it('/up responde 200 con la base de datos y la cola al día', function () {
 it('/up responde 503 si un trabajo debió empezar hace más de 15 minutos', function () {
     healthQueuedJob(now()->subMinutes(16));
 
-    $this->getJson('/up')->assertStatus(503)->assertExactJson(['status' => 'down']);
+    $this->getJson('/up')->assertStatus(503)->assertExactJson(['status' => 'down', 'queue' => 'stuck']);
+});
+
+it('/up avisa de la cola atascada después de la respuesta, como mucho un email cada 15 minutos', function () {
+    Cache::store(config('gesfar.monitoring.cache_store'))->flush();
+    config(['gesfar.monitoring.alert_email' => 'alertas@example.test']);
+    Mail::fake();
+    $this->freezeTime();
+    healthQueuedJob(now()->subMinutes(16));
+
+    $this->getJson('/up')->assertStatus(503);
+    $this->getJson('/up')->assertStatus(503);
+
+    $report = ErrorReport::query()->sole();
+    expect($report->fingerprint)->toBe(sha1('api|message|'.HealthController::QUEUE_STUCK_KEY))
+        ->and($report->occurrences)->toBe(2)
+        ->and($report->message)->toContain('cola');
+    Mail::assertSentCount(1);
+
+    $this->travel(16)->minutes();
+    $this->getJson('/up')->assertStatus(503);
+    Mail::assertSentCount(2);
+});
+
+it('el aviso de la cola atascada se difiere hasta después de la respuesta', function () {
+    config(['gesfar.monitoring.alert_email' => 'alertas@example.test']);
+    Mail::fake();
+    healthQueuedJob(now()->subMinutes(16));
+
+    $response = app(HealthController::class)();
+
+    expect($response->getStatusCode())->toBe(503)
+        ->and(ErrorReport::query()->count())->toBe(0);
+    Mail::assertNothingSent();
+
+    app(DeferredCallbackCollection::class)->invoke();
+
+    expect(ErrorReport::query()->count())->toBe(1);
+    Mail::assertSentCount(1);
+});
+
+it('/up con la cola al día no avisa', function () {
+    config(['gesfar.monitoring.alert_email' => 'alertas@example.test']);
+    Mail::fake();
+
+    $this->getJson('/up')->assertOk();
+
+    expect(ErrorReport::query()->count())->toBe(0);
+    Mail::assertNothingSent();
 });
 
 it('/up no cuenta los trabajos recientes ni los programados para más tarde', function () {

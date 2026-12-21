@@ -170,3 +170,15 @@ it('es pública y lleva su limitador de 10 por minuto por IP', function () {
 
     expect(ErrorReport::query()->sole()->occurrences)->toBe(11);
 });
+
+it('cuenta las IPv6 por su /64 en el limitador', function () {
+    for ($i = 1; $i <= 10; $i++) {
+        $this->withServerVariables(['REMOTE_ADDR' => "2001:db8:1:2::{$i}"])
+            ->postJson('/api/client-errors', clientErrorPayload())->assertNoContent();
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:2:ffff::1'])
+        ->postJson('/api/client-errors', clientErrorPayload())->assertStatus(429);
+    $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:1:3::1'])
+        ->postJson('/api/client-errors', clientErrorPayload())->assertNoContent();
+});

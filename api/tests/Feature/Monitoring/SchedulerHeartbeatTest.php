@@ -131,11 +131,12 @@ it('el estado HTTP sigue dependiendo solo de la base y la cola', function () {
         'created_at' => now()->subMinutes(16)->getTimestamp(),
     ]);
 
-    $this->getJson('/up')->assertStatus(503)->assertExactJson(['status' => 'down', 'scheduler' => 'stale']);
+    $this->getJson('/up')->assertStatus(503)->assertExactJson(['status' => 'down', 'queue' => 'stuck', 'scheduler' => 'stale']);
 
-    // El aviso diferido sale también con el 503.
-    expect(schedulerStaleReports())->toBe(1);
-    Mail::assertSentCount(1);
+    // El aviso diferido sale también con el 503 (y el de la cola atascada, el suyo).
+    expect(schedulerStaleReports())->toBe(1)
+        ->and(ErrorReport::query()->count())->toBe(2);
+    Mail::assertSentCount(2);
 });
 
 it('si falla la caché, /up responde igual sin el campo scheduler', function () {

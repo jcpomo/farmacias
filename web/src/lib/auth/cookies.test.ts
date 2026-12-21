@@ -27,11 +27,9 @@ describe('authCookies', () => {
 })
 
 describe('secureCookies', () => {
-  it('sigue a NEXTAUTH_URL como next-auth; sin ella, en Vercel es https', () => {
+  it('sigue a NEXTAUTH_URL como next-auth; sin ella, sin https', () => {
     expect(secureCookies({ NEXTAUTH_URL: 'https://app.gesfar.es' })).toBe(true)
     expect(secureCookies({ NEXTAUTH_URL: 'http://localhost:3000' })).toBe(false)
-    expect(secureCookies({ NEXTAUTH_URL: 'http://localhost:3000', VERCEL: '1' })).toBe(false)
-    expect(secureCookies({ VERCEL: '1' })).toBe(true)
     expect(secureCookies({})).toBe(false)
   })
 })
