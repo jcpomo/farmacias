@@ -8,6 +8,7 @@ import { SessionProvider } from 'next-auth/react'
 import { SnackbarProvider } from 'notistack'
 import { useState, type ReactNode } from 'react'
 
+import { ErrorReporter } from '@/components/ErrorReporter'
 import { shouldRetry } from '@/lib/api/retry'
 import { REFRESH_INTERVAL_MS } from '@/lib/auth/refreshAccount'
 import { SessionGuard } from '@/lib/auth/SessionGuard'
@@ -33,6 +34,7 @@ export function Providers({ session, children }: { session: Session | null; chil
         <CssBaseline />
         {/* Cada 5 min el cliente pide /api/auth/session: el callback jwt refresca la cuenta y persiste la cookie. */}
         <SessionProvider session={session} refetchInterval={REFRESH_INTERVAL_MS / 1000} refetchOnWindowFocus>
+          <ErrorReporter />
           <SessionGuard />
           <TwoFactorSetupGuard />
           <QueryClientProvider client={queryClient}>

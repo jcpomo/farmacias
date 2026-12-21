@@ -6,6 +6,8 @@ import type {
   CenterListItem,
   CenterOptions,
   Dashboard,
+  ErrorReport,
+  ErrorReportListItem,
   Incident,
   IncidentAbilities,
   IncidentListItem,
@@ -696,6 +698,44 @@ export function makeAuditLog(overrides: Partial<AuditLog> = {}): AuditLog {
     changes: [{ field: 'status', label: 'Estado', old: 'Pendiente', new: 'En ruta' }],
     ip: '203.0.113.5',
     created_at: '2026-10-13T08:15:00+00:00',
+    ...overrides,
+  }
+}
+
+/** Error abierto de la web (navegador) visto 3 veces. */
+export function makeErrorReportListItem(overrides: Partial<ErrorReportListItem> = {}): ErrorReportListItem {
+  return {
+    id: 41,
+    source: 'web-browser',
+    exception_class: 'Error',
+    message: 'Cannot read properties of undefined (reading "name")',
+    file: 'https://app.gesfar.test/_next/static/chunks/app.js',
+    line: null,
+    occurrences: 3,
+    status: 'open',
+    first_seen_at: '2026-12-20T09:00:00+00:00',
+    last_seen_at: '2026-12-21T10:30:00+00:00',
+    resolved_at: null,
+    ...overrides,
+  }
+}
+
+/** Ficha del error de `makeErrorReportListItem`, con contexto y pila. */
+export function makeErrorReport(overrides: Partial<ErrorReport> = {}): ErrorReport {
+  return {
+    ...makeErrorReportListItem(),
+    trace: 'TypeError: Cannot read properties of undefined\n    at render (app.js:10:5)',
+    context: {
+      method: null,
+      path: '/albaranes/12',
+      route: null,
+      tenant_id: 5,
+      user_id: 9,
+      release: 'abc1234',
+      user_agent: 'Chrome 120 / Windows',
+    },
+    occurrences_since_alert: 2,
+    last_alerted_at: '2026-12-20T09:00:00+00:00',
     ...overrides,
   }
 }

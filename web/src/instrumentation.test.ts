@@ -1,5 +1,11 @@
 // @vitest-environment node
-import { register } from './instrumentation'
+import { onRequestError, register } from './instrumentation'
+
+const reportServerError = vi.fn()
+
+vi.mock('./lib/monitoring/reportServerError', () => ({
+  reportServerError: (...args: unknown[]) => reportServerError(...args),
+}))
 
 let exit: ReturnType<typeof vi.spyOn>
 let consoleError: ReturnType<typeof vi.spyOn>
@@ -85,5 +91,35 @@ describe('register (arranque)', () => {
     await register()
 
     expect(exit).not.toHaveBeenCalled()
+  })
+})
+
+describe('onRequestError', () => {
+  const request = { path: '/centros?x=1', method: 'GET', headers: {} }
+  const context = {
+    routerKind: 'App Router',
+    routePath: '/centros',
+    routeType: 'render',
+    renderSource: 'server-rendering',
+    revalidateReason: undefined,
+    renderType: 'dynamic',
+  } as const
+
+  beforeEach(() => {
+    reportServerError.mockReset()
+  })
+
+  it('avisa a la API del error del servidor', async () => {
+    const error = new Error('Boom')
+
+    await onRequestError(error, request, context)
+
+    expect(reportServerError).toHaveBeenCalledWith(error, request)
+  })
+
+  it('nunca lanza aunque falle el aviso', async () => {
+    reportServerError.mockRejectedValue(new Error('caído'))
+
+    await expect(onRequestError(new Error('Boom'), request, context)).resolves.toBeUndefined()
   })
 })

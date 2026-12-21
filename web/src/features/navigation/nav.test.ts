@@ -53,7 +53,7 @@ describe('navegación', () => {
     expect(isActive('/users-invitations', '/users')).toBe(false)
   })
 
-  it('la plataforma tiene clientes y solicitudes de demo', () => {
-    expect(platformNav.map(i => i.href)).toEqual(['/platform/tenants', '/platform/demo-requests'])
+  it('la plataforma tiene clientes, solicitudes de demo y errores', () => {
+    expect(platformNav.map(i => i.href)).toEqual(['/platform/tenants', '/platform/demo-requests', '/platform/errores'])
   })
 })

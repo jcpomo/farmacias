@@ -101,6 +101,46 @@ export type DemoRequest = {
   created_at: string
 }
 
+export type ErrorReportSource = 'api' | 'web-browser' | 'web-server'
+
+export type ErrorReportStatus = 'open' | 'resolved'
+
+/** Fila del panel «Errores» de plataforma (`GET /platform/error-reports`). */
+export type ErrorReportListItem = {
+  id: number
+  source: ErrorReportSource
+  /** `Error` para la web y `Message` para los avisos sin excepción (tareas programadas). */
+  exception_class: string
+  message: string
+  file: string | null
+  line: number | null
+  occurrences: number
+  status: ErrorReportStatus
+  first_seen_at: string
+  last_seen_at: string
+  resolved_at: string | null
+}
+
+/** Contexto de la última vez; puede traer claves propias (p. ej. `last_heartbeat_at` del aviso del scheduler). */
+export type ErrorReportContext = {
+  method?: string | null
+  path?: string | null
+  route?: string | null
+  tenant_id?: number | null
+  user_id?: number | null
+  release?: string | null
+  user_agent?: string | null
+  [key: string]: string | number | boolean | null | undefined
+}
+
+/** Ficha (`GET`/`PATCH /platform/error-reports/{id}`). */
+export type ErrorReport = ErrorReportListItem & {
+  trace: string | null
+  context: ErrorReportContext | null
+  occurrences_since_alert: number
+  last_alerted_at: string | null
+}
+
 export type StoredFile = {
   id: number
   /** `attachment`: adjuntos de incidencias y de sus comentarios (hito 6B). */

@@ -1,4 +1,5 @@
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined'
+import BugReportOutlined from '@mui/icons-material/BugReportOutlined'
 import CreditCardOutlined from '@mui/icons-material/CreditCardOutlined'
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined'
 import HomeOutlined from '@mui/icons-material/HomeOutlined'
@@ -37,6 +38,7 @@ export const tenantNav: NavItem[] = [
 export const platformNav: NavItem[] = [
   { label: es.nav.tenants, href: '/platform/tenants', icon: StorefrontOutlined },
   { label: es.nav.demoRequests, href: '/platform/demo-requests', icon: MarkEmailUnreadOutlined },
+  { label: es.nav.errors, href: '/platform/errores', icon: BugReportOutlined },
 ]
 
 export function filterNav(items: readonly NavItem[], permissions: readonly string[]): NavItem[] {
