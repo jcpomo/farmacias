@@ -3,7 +3,8 @@
  * la lee de `process.env` (`API_URL`, `TURNSTILE_SITE_KEY`, `APP_RELEASE`) y el navegador de `window.__GESFAR_ENV__`,
  * que pinta el layout raíz (`RuntimeEnvScript`). Solo valores públicos: nunca secretos.
  *
- * Sin alias `@/`: lo importa también `instrumentation.ts`.
+ * Sin alias `@/` ni validaciones de arranque (esas van en `startupCheck.ts`, solo en el servidor): lo importa el
+ * código del cliente.
  */
 
 export type PublicEnv = {
@@ -42,13 +43,20 @@ export function serverPublicEnv(env: Env = process.env): PublicEnv {
 const LOCAL_ENV: PublicEnv = serverPublicEnv({})
 
 /**
- * En el servidor, las variables del proceso en cada llamada; en el navegador, las que pintó el layout (sin ellas, las
- * de local: solo pasa en las pruebas).
+ * Navegador de producción sin `window.__GESFAR_ENV__` (p. ej. la página de `global-error.tsx` tras fallar el layout
+ * raíz en el servidor): sin URL de la API, así nada sale hacia `localhost` del equipo del usuario. El cliente de la
+ * API rechaza las peticiones con `apiUrl` vacía.
+ */
+export const MISSING_ENV: PublicEnv = { apiUrl: '', turnstileSiteKey: '', release: null }
+
+/**
+ * En el servidor, las variables del proceso en cada llamada; en el navegador, las que pintó el layout. Sin ellas, los
+ * valores de local solo fuera de producción (desarrollo y pruebas); en producción, `MISSING_ENV`.
  */
 export function publicEnv(): PublicEnv {
   if (typeof window === 'undefined') return serverPublicEnv()
 
-  return window.__GESFAR_ENV__ ?? LOCAL_ENV
+  return window.__GESFAR_ENV__ ?? (process.env.NODE_ENV === 'production' ? MISSING_ENV : LOCAL_ENV)
 }
 
 /**
@@ -57,33 +65,4 @@ export function publicEnv(): PublicEnv {
  */
 export function runtimeEnvScript(env: PublicEnv): string {
   return `window.__GESFAR_ENV__=${JSON.stringify(env).replace(/</g, '\\u003c')};`
-}
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1'])
-
-/**
- * Validación de arranque en producción (`instrumentation.ts`): sin `API_URL` la web apuntaría a localhost. Debe ser
- * una URL https (http solo con localhost o 127.0.0.1).
- */
-export function validateApiUrl(env: Env): string {
-  const raw = env.API_URL?.trim()
-
-  if (!raw) {
-    throw new Error('Falta API_URL: la web no arranca sin la URL de la API (p. ej. https://api.<dominio>/api).')
-  }
-
-  let url: URL
-  try {
-    url = new URL(raw)
-  } catch {
-    throw new Error(`API_URL no es una URL válida: «${raw}».`)
-  }
-
-  const isLocalHttp = url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)
-
-  if (url.protocol !== 'https:' && !isLocalHttp) {
-    throw new Error(`API_URL debe empezar por https:// (http:// solo con localhost): «${raw}».`)
-  }
-
-  return raw
 }

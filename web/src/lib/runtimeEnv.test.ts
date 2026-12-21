@@ -1,10 +1,10 @@
 import {
   DEFAULT_API_URL,
+  MISSING_ENV,
   publicEnv,
   runtimeEnvScript,
   serverPublicEnv,
   TURNSTILE_TEST_SITE_KEY,
-  validateApiUrl,
   type PublicEnv,
 } from './runtimeEnv'
 import { apiUrl } from './api/url'
@@ -47,11 +47,18 @@ describe('publicEnv en el navegador', () => {
     expect(apiUrl()).toBe('https://api.gesfar.test/api')
   })
 
-  it('sin el script, los valores de local', () => {
+  it('sin el script, fuera de producción, los valores de local', () => {
     vi.stubEnv('API_URL', 'https://ignorada.test/api')
 
     expect(publicEnv().apiUrl).toBe(DEFAULT_API_URL)
     expect(apiUrl()).toBe(DEFAULT_API_URL)
+  })
+
+  it('sin el script, en producción, nunca localhost: URL y clave vacías', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+
+    expect(publicEnv()).toEqual(MISSING_ENV)
+    expect(apiUrl()).toBe('')
   })
 })
 
@@ -73,21 +80,5 @@ describe('runtimeEnvScript', () => {
     const target: { __GESFAR_ENV__?: PublicEnv } = {}
     new Function('window', script)(target)
     expect(target.__GESFAR_ENV__?.release).toBe(hostile.release)
-  })
-})
-
-describe('validateApiUrl (arranque en producción)', () => {
-  it('admite https y http solo con localhost o 127.0.0.1', () => {
-    expect(validateApiUrl({ API_URL: 'https://api.gesfar.test/api' })).toBe('https://api.gesfar.test/api')
-    expect(validateApiUrl({ API_URL: 'http://localhost:8001/api' })).toBe('http://localhost:8001/api')
-    expect(validateApiUrl({ API_URL: 'http://127.0.0.1:8001/api' })).toBe('http://127.0.0.1:8001/api')
-  })
-
-  it('falla sin ella, vacía, mal formada, con http no local o con otro protocolo', () => {
-    expect(() => validateApiUrl({})).toThrow(/Falta API_URL/)
-    expect(() => validateApiUrl({ API_URL: '  ' })).toThrow(/Falta API_URL/)
-    expect(() => validateApiUrl({ API_URL: 'api.gesfar.test' })).toThrow(/API_URL no es una URL válida/)
-    expect(() => validateApiUrl({ API_URL: 'http://api.gesfar.test/api' })).toThrow(/https:\/\//)
-    expect(() => validateApiUrl({ API_URL: 'ftp://api.gesfar.test' })).toThrow(/https:\/\//)
   })
 })

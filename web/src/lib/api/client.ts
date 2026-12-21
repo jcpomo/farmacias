@@ -10,7 +10,10 @@ export function createApiClient({ token, onUnauthorized, onSubscriptionRequired 
 
   instance.interceptors.request.use(config => {
     // En cada petición: `publicApi` se crea al cargar el módulo, antes de que importe de dónde sale la URL.
-    config.baseURL = apiUrl()
+    const baseURL = apiUrl()
+    // Producción sin la configuración de la página (`MISSING_ENV`): falla a la vista en vez de ir a otro sitio.
+    if (!baseURL) throw new Error('Falta la configuración de la web (URL de la API).')
+    config.baseURL = baseURL
     if (token) config.headers.Authorization = `Bearer ${token}`
 
     return config

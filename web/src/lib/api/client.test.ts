@@ -4,6 +4,20 @@ import { createApiClient } from './client'
 import { handleUnauthorized, resetUnauthorized } from './unauthorized'
 
 describe('createApiClient', () => {
+  it('en producción sin configuración no envía nada', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const client = createApiClient({ token: 't' })
+    const mock = new MockAdapter(client)
+    mock.onAny().reply(200, {})
+
+    try {
+      await expect(client.get('/me')).rejects.toBeTruthy()
+      expect(mock.history.get).toHaveLength(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('resuelve la URL de la API en cada petición (configuración en ejecución)', async () => {
     const client = createApiClient()
     const mock = new MockAdapter(client)

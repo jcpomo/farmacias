@@ -29,6 +29,7 @@ describe('register (arranque)', () => {
   it('en producción, con http no local, termina el proceso', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('API_URL', 'http://api.gesfar.test/api')
+    vi.stubEnv('TURNSTILE_SITE_KEY', '0x4AAAAAAAexample')
 
     await register()
 
@@ -36,9 +37,21 @@ describe('register (arranque)', () => {
     expect(exit).toHaveBeenCalledWith(1)
   })
 
-  it('en producción arranca con una URL https', async () => {
+  it('en producción, con la clave de pruebas de Turnstile, termina el proceso', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('API_URL', 'https://api.gesfar.test/api')
+    vi.stubEnv('TURNSTILE_SITE_KEY', '1x00000000000000000000AA')
+
+    await register()
+
+    expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/^TURNSTILE_SITE_KEY es una clave de pruebas/))
+    expect(exit).toHaveBeenCalledWith(1)
+  })
+
+  it('en producción arranca con una URL https y la clave real de Turnstile', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('API_URL', 'https://api.gesfar.test/api')
+    vi.stubEnv('TURNSTILE_SITE_KEY', '0x4AAAAAAAexample')
 
     await register()
 
