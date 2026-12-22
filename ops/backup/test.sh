@@ -412,7 +412,8 @@ before_enc=$(find "$WORK/tenant" -name 'before-tenant-2-*.sql.age' -print -quit)
 [[ -n "$before_enc" ]] || fail "falta la copia previa cifrada"
 grep -q 'age-encryption.org/v1' <<<"$(head -c 64 "$before_enc")" || fail "la copia previa no está cifrada con age"
 if grep -aq 'INSERT' "$before_enc"; then fail "la copia previa se puede leer sin la clave"; fi
-docker run --rm -i -v "${AGE_KEY}:/k:ro" "$BACKUP_IMAGE" sh -c 'age -d -i /k' <"$before_enc" | grep -q 'extraídas de' \
+# Con el usuario del anfitrión, como el resto: la clave es 0600 y en Linux el usuario 999 de la imagen no la lee.
+docker run --rm -i --user "$(id -u):$(id -g)" -v "${AGE_KEY}:/k:ro" "$BACKUP_IMAGE" sh -c 'age -d -i /k' <"$before_enc" | grep -q 'extraídas de' \
     || fail "la copia previa no se descifra con la clave privada"
 awk -F'\t' 'NR > 1 && $4 + $5 < $2 { bad = 1 } END { exit bad }' "$WORK/stdin.out" || fail "el informe muestra menos filas que la copia"
 [[ "$(roles_of "$user_a")" == "$role_a2" ]] || fail "aplicar otra vez devolvió un rol quitado"
