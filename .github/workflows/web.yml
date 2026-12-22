@@ -6,6 +6,8 @@ on:
     paths: ['web/**', '.github/workflows/web.yml']
   pull_request:
     paths: ['web/**', '.github/workflows/web.yml']
+  # Relanzar a mano desde la pestaña Actions («Run workflow»).
+  workflow_dispatch:
 
 permissions:
   contents: read
