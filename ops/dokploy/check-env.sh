@@ -227,13 +227,13 @@ domain_urls() { # compose plantilla servicio variable=valor-esperado...
     done
 }
 domain_urls compose.production.yml production.env.example api APP_URL=https://api.ejemplo.test \
-    FRONT_URL=https://gestor.ejemplo.test CORS_ALLOWED_ORIGINS=https://gestor.ejemplo.test
+    FRONT_URL=https://ejemplo.test CORS_ALLOWED_ORIGINS=https://ejemplo.test
 domain_urls compose.staging.yml staging.env.example api APP_URL=https://staging-api.ejemplo.test \
-    FRONT_URL=https://staging-gestor.ejemplo.test
+    FRONT_URL=https://staging.ejemplo.test
 domain_urls gestor/compose.production.yml gestor/production.env.example web API_URL=https://api.ejemplo.test/api \
-    NEXTAUTH_URL=https://gestor.ejemplo.test
+    NEXTAUTH_URL=https://ejemplo.test
 domain_urls gestor/compose.staging.yml gestor/staging.env.example web API_URL=https://staging-api.ejemplo.test/api \
-    NEXTAUTH_URL=https://staging-gestor.ejemplo.test
+    NEXTAUTH_URL=https://staging.ejemplo.test
 
 # Sin `name:` en ningún compose: Dokploy pone el nombre del proyecto con `-p`.
 for compose in "$HERE"/compose.*.yml "$HERE"/gestor/compose.*.yml; do

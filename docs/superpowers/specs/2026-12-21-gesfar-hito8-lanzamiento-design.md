@@ -24,6 +24,8 @@ Fuera de este hito:
 | Tareas programadas | El *scheduler* deja una marca cada minuto; la comprobación de salud la vigila y avisa por email si se para. |
 | Configuración de la web | La URL de la API y la clave del CAPTCHA se leen **al arrancar** el contenedor, no al compilar: una sola imagen sirve para staging y producción. |
 
+> **Cambio del 2026-12-24:** la web va en el dominio raíz (`<dominio>`, staging `staging.<dominio>`), no en `gestor.`; la API sigue en `api.`/`staging-api.`. Las páginas comerciales (portada, precios) irán en esta misma web, no en un proyecto aparte.
+
 ## 3. Aviso de errores
 
 ### 3.1 Registro (API)

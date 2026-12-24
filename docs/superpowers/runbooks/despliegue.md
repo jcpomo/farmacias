@@ -58,7 +58,7 @@ gesfar api php artisan queue:failed         # sin fallos nuevos
 docker logs --since 10m "$(gesfar_container worker)"
 ```
 
-Y en la web (`https://gestor.<dominio>`): iniciar sesión, abrir un listado y una ficha. Como Super-administrador, revisar `/platform/errores` (filtro «Abierto»): errores nuevos desde el despliegue, con la versión (`release`) del SHA nuevo en su contexto. Si el contenedor `web` se para al arrancar, sus logs (Dokploy o `docker logs`) dicen qué variable falta o no vale (`API_URL`, `TURNSTILE_SITE_KEY`).
+Y en la web (`https://<dominio>`): iniciar sesión, abrir un listado y una ficha. Como Super-administrador, revisar `/platform/errores` (filtro «Abierto»): errores nuevos desde el despliegue, con la versión (`release`) del SHA nuevo en su contexto. Si el contenedor `web` se para al arrancar, sus logs (Dokploy o `docker logs`) dicen qué variable falta o no vale (`API_URL`, `TURNSTILE_SITE_KEY`).
 
 ## Vuelta atrás
 

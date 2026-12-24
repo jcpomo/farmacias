@@ -20,7 +20,7 @@ services:
       INTERNAL_PROXY_SECRET: ${INTERNAL_PROXY_SECRET:?}
       # Origen del bucket de archivos para img-src de la CSP; vacío = sin imágenes del bucket.
       FILES_ORIGIN: ${FILES_ORIGIN:-}
-    # Dokploy (pestaña Domains) añade las etiquetas de Traefik: host gestor.<dominio>, puerto 3000, HTTPS Let's Encrypt.
+    # Dokploy (pestaña Domains) añade las etiquetas de Traefik: host <dominio>, puerto 3000, HTTPS Let's Encrypt.
     networks: [dokploy-network]
     restart: unless-stopped
     deploy:
