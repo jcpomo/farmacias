@@ -26,6 +26,20 @@ export const theme = createTheme(
         styleOverrides: { root: { textTransform: 'none', fontWeight: 600 } },
       },
       MuiCard: { defaultProps: { variant: 'outlined' } },
+      // El autocompletado de Chrome pinta su propio fondo (azul oscuro con el sistema en modo oscuro): se tapa con una
+      // sombra interior del color del campo y se mantiene el texto del tema.
+      MuiInputBase: {
+        styleOverrides: {
+          input: {
+            '&:-webkit-autofill': {
+              WebkitBoxShadow: '0 0 0 100px var(--mui-palette-background-paper) inset',
+              WebkitTextFillColor: 'var(--mui-palette-text-primary)',
+              caretColor: 'var(--mui-palette-text-primary)',
+              borderRadius: 'inherit',
+            },
+          },
+        },
+      },
       MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
     },
   },

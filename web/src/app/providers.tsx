@@ -31,7 +31,7 @@ export function Providers({ session, children }: { session: Session | null; chil
   return (
     <AppRouterCacheProvider>
       <ThemeProvider theme={theme}>
-        <CssBaseline />
+        <CssBaseline enableColorScheme />
         {/* Cada 5 min el cliente pide /api/auth/session: el callback jwt refresca la cuenta y persiste la cookie. */}
         <SessionProvider session={session} refetchInterval={REFRESH_INTERVAL_MS / 1000} refetchOnWindowFocus>
           <ErrorReporter />
