@@ -2,12 +2,12 @@
 
 Guía de los pasos con cuentas reales (spec del hito 7, §8; web en Dokploy y aviso de errores del hito 8), en orden. Cada paso termina con sus comprobaciones; las marcadas **[sin credenciales]** las puede hacer cualquiera (también Claude) desde fuera. `<dominio>` es el dominio elegido, que en Dokploy es la variable `GESFAR_DOMAIN` de las cuatro plantillas (API y gestor, producción y staging): todas las URL salen de ella, así que se puede empezar con un dominio de prueba y pasar al definitivo más tarde (paso 8); `<org>`, la organización de GitHub en minúsculas.
 
-Arquitectura: la API en el servidor de Dokploy (el mismo que Activadosis, en su propio proyecto) con un compose por entorno (`ops/dokploy/`): `api` (FrankenPHP, puerto 8080), `migrate`, `worker`, `scheduler`, `mariadb` (11.4, sin puerto publicado) y, en producción, `backup` (en staging, solo con el perfil `copias`). La web en el mismo servidor y proyecto de Dokploy, como aplicación aparte «gestor» (`ops/dokploy/gestor/`: un servicio `web`, Next.js en el puerto 3000, sin base ni volúmenes). Sin servicios externos de errores: la API guarda los suyos y los de la web (panel «Errores» de la plataforma) y avisa por email con su propio SMTP. Archivos y copias en AWS S3 (`eu-south-2`, Madrid), réplica de archivos en `eu-west-3` (París), email con Amazon SES (`eu-west-1`).
+Arquitectura: la API en el servidor de Dokploy (el mismo que Activadosis, en su propio proyecto) con un compose por entorno (`ops/dokploy/`): `api` (FrankenPHP, puerto 8080), `migrate`, `worker`, `scheduler`, `mariadb` (11.4, sin puerto publicado) y, en producción, `backup` (en staging, solo con el perfil `copias`). La web en el mismo servidor y proyecto de Dokploy, como aplicación aparte «gestor» (`ops/dokploy/gestor/`: un servicio `web`, Next.js en el puerto 3000, sin base ni volúmenes). Sin servicios externos de errores: la API guarda los suyos y los de la web (panel «Errores» de la plataforma) y avisa por email con su propio SMTP. Archivos y copias en AWS S3 (`eu-south-2`, Madrid), réplica de archivos en `eu-west-3` (París), email con Resend (SMTP).
 
 | Entorno | Web | API | Rama | Datos |
 |---|---|---|---|---|
 | Producción | `<dominio>` | `api.<dominio>` | `main` | reales, con copias |
-| Staging | `staging.<dominio>` | `staging-api.<dominio>` | `develop` | ficticios (`StagingDemoSeeder`), sin copias salvo el ensayo, Stripe de prueba, emails a Mailtrap |
+| Staging | `staging.<dominio>` | `staging-api.<dominio>` | `develop` | ficticios (`StagingDemoSeeder`), sin copias salvo el ensayo, Stripe de prueba, emails por Resend (solo a buzones propios) |
 
 Los comandos `gesfar …` y `gesfar_container` son las funciones de `despliegue.md` («Variables de ayuda»), con `GESFAR_PROJECT` igual al **App Name** del compose en Dokploy.
 
@@ -36,7 +36,7 @@ Comprobación: alguien que no las ha creado las encuentra en el gestor y en la c
 
 ## 1. Dominio y DNS
 
-**Dominio de prueba:** mientras no se compre el definitivo, sirve un subdominio de un dominio propio que ya tenga DNS (p. ej. `gesfar.<dominio-propio>`, con registros `gesfar`, `api.gesfar`… en su zona). Los registros de SES (DKIM, `bounce`, SPF, DMARC) solo hacen falta si los emails salen como `@<dominio>`; con un dominio de prueba, `MAIL_FROM_ADDRESS` puede ser una dirección de un dominio ya verificado en SES y esos registros se dejan para el definitivo.
+**Dominio de prueba:** mientras no se compre el definitivo, sirve un subdominio de un dominio propio que ya tenga DNS (p. ej. `gesfar.<dominio-propio>`, con registros `gesfar`, `api.gesfar`… en su zona). Los registros de Resend (DKIM, `send`, DMARC) solo hacen falta si los emails salen como `@<dominio>`; con un dominio de prueba, `MAIL_FROM_ADDRESS` puede ser una dirección de un dominio ya verificado en SES y esos registros se dejan para el definitivo.
 
 Registros (TTL 300 mientras se instala):
 
@@ -47,17 +47,16 @@ Registros (TTL 300 mientras se instala):
 | `@` (el dominio raíz: la web) | A | IP del servidor de Dokploy |
 | `staging` | A | IP del servidor de Dokploy |
 | `www` (más adelante, con las páginas comerciales) | CNAME | `<dominio>`, con redirección a `<dominio>` (hasta entonces, sin registro: la sesión solo vale en `<dominio>`) |
-| 3 registros DKIM de SES | CNAME | los que da SES (paso 2.5) |
-| `bounce` | MX | `10 feedback-smtp.eu-west-1.amazonses.com` |
-| `bounce` | TXT | `v=spf1 include:amazonses.com -all` |
-| `@` | TXT (SPF) | `v=spf1 include:amazonses.com -all` (añadir los `include:` de otros servicios que envíen como `@<dominio>`) |
-| `_dmarc` | TXT | `v=DMARC1; p=none; rua=mailto:dmarc@<dominio>; adkim=s; aspf=r` → a las 2-4 semanas sin fallos, `p=quarantine` |
+| `resend._domainkey` | TXT | DKIM que da Resend (paso 2.5) |
+| `send` | MX | el que da Resend |
+| `send` | TXT (SPF) | el que da Resend |
+| `_dmarc` | TXT | `v=DMARC1; p=none;` (con un buzón de informes, añadir `rua=mailto:…`) → a las 2-4 semanas sin fallos en Resend, `p=quarantine` |
 
 Comprobaciones **[sin credenciales]**:
 
 ```bash
 dig +short api.<dominio> staging-api.<dominio> <dominio> staging.<dominio>   # las cuatro, la IP del servidor
-dig +short TXT <dominio> TXT _dmarc.<dominio> MX bounce.<dominio>
+dig +short TXT resend._domainkey.<dominio> TXT _dmarc.<dominio> MX send.<dominio> TXT send.<dominio>
 ```
 
 ## 2. AWS
@@ -196,20 +195,16 @@ Para el ensayo de staging (paso 5), `gesfar-backup-reader-staging` igual sobre `
 
 Activar CloudTrail (registro de gestión) en la cuenta: es la prueba de quién tocó qué.
 
-### 2.5 Amazon SES (`eu-west-1`)
+### 2.5 Email (Resend)
 
-```bash
-aws sesv2 create-email-identity --region eu-west-1 --email-identity <dominio>          # devuelve los 3 tokens DKIM → DNS (paso 1)
-aws sesv2 put-email-identity-mail-from-attributes --region eu-west-1 --email-identity <dominio> \
-    --mail-from-domain bounce.<dominio> --behavior-on-mx-failure USE_DEFAULT_VALUE
-```
+La API y las alertas del contenedor `backup` envían por el SMTP de Resend (`smtp.resend.com`, puerto 587, STARTTLS); no hace falta código propio de Resend.
 
-- Consola de SES → Account dashboard → **Request production access** (salir del sandbox): uso transaccional (invitaciones, contraseñas, avisos), volumen estimado y gestión de rebotes (lista de supresión de la cuenta activada).
-- SES → SMTP settings → **Create SMTP credentials**: usuario y contraseña SMTP → `MAIL_USERNAME`/`MAIL_PASSWORD` (los usan la API y las alertas del contenedor `backup`). La API envía por SMTP (`MAIL_HOST=email-smtp.eu-west-1.amazonaws.com`, puerto 587, STARTTLS) porque su región de AWS por defecto es la de S3 y el mailer `ses` de Laravel usaría esa.
+- Resend → **Domains** → **Add domain** `<dominio>` (región de envío UE si se ofrece) y los registros que da (DKIM `resend._domainkey`, MX y SPF de `send`) en el DNS (paso 1) → **Verify** hasta que salga *Verified*.
+- Resend → **API Keys** → **Create API key**, una por entorno (`gesfar-production`, `gesfar-staging`), con permiso **Sending access** y limitada al dominio. Esa clave es `MAIL_PASSWORD`; `MAIL_USERNAME` es siempre `resend`. Solo se ve al crearla.
+- `MAIL_FROM_ADDRESS` (`no-responder@<dominio>`, staging `staging@<dominio>`) debe ser del dominio verificado.
+- Plan gratuito de Resend: 100 emails al día y 3000 al mes; al acercarse, pasar a uno de pago (un aviso de errores que no sale solo queda en el panel «Errores»).
 
-- **Mientras la cuenta siga en el sandbox**, SES solo entrega a direcciones verificadas: verificar como destinatario el buzón de los avisos de errores (`ERROR_ALERT_EMAIL`, `support@automatixsolutions.com`) con `aws sesv2 create-email-identity --region eu-west-1 --email-identity support@automatixsolutions.com` y el enlace que llega a ese buzón (y `OPS_ALERT_EMAIL` si es otro). Sin eso, los avisos de errores de producción no llegan y solo quedan en el panel «Errores».
-
-Comprobación: `aws sesv2 get-email-identity --region eu-west-1 --email-identity <dominio> --query 'DkimAttributes.Status'` → `SUCCESS` (y, en el sandbox, `--email-identity support@automatixsolutions.com --query VerifiedForSendingStatus` → `true`).
+Comprobación: con la API desplegada, `gesfar api php artisan tinker --execute 'Mail::raw("prueba", fn ($m) => $m->to("support@automatixsolutions.com")->subject("Prueba Gesfar"));'` llega al buzón y aparece en Resend → **Emails** como *Delivered*.
 
 ### 2.6 Purga de un cliente: réplica de París
 
@@ -239,14 +234,14 @@ El compose exige (`:?`) variables que solo existen cuando se han hecho otros pas
 | `GHCR_OWNER`, `API_IMAGE_TAG` (y `BACKUP_IMAGE_TAG` en producción) | paso 0 (imágenes publicadas) | ambos |
 | `APP_KEY`, `DB_*_PASSWORD`, `EXPORT_AGE_RECIPIENT`, `BACKUP_AGE_RECIPIENT` | paso 0 | ambos (staging: sin `BACKUP_AGE_RECIPIENT`) |
 | `AWS_*`, `AWS_BUCKET`, `EXPORTS_AWS_*`, `BACKUP_BUCKET`, `BACKUP_AWS_*` | paso 2 | producción: todas; staging: solo `AWS_*` y `AWS_BUCKET` |
-| `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | producción: paso 2.5 (SES); staging: Mailtrap | ambos |
+| `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | paso 2.5 (Resend; una clave por entorno) | ambos |
 | `TURNSTILE_SECRET_KEY` | paso 4.4 (crear el widget en Cloudflare: no necesita que la web exista) | ambos |
 | `INTERNAL_PROXY_SECRET` | `openssl rand -hex 32`, uno por entorno, en el gestor de contraseñas. El **mismo valor** va en el compose de la API y en el de su aplicación gestor (paso 4): con él, la web reenvía la IP del navegador en el login y el segundo paso; sin él, la API contaría todos los logins como una sola IP (la del contenedor `web`) y cualquiera podría bloquear el login de toda la plataforma. Los dos compose y la imagen de la web no arrancan sin él | ambos |
 | `GESFAR_DOMAIN` | paso 1: el dominio base, sin `https://` ni barra final. `APP_URL`, `FRONT_URL` y `MAIL_FROM_ADDRESS` salen de ella en la plantilla (no se tocan) | ambos |
 | `TRUSTED_PROXIES`, `APP_URL`, `FRONT_URL` | punto 3 de este paso; las dos URL ya vienen hechas con `GESFAR_DOMAIN` (`FRONT_URL` = `https://<dominio>`, staging `https://staging.<dominio>`; también es el origen de CORS y el del enlace al panel en los avisos de errores) | ambos |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_PRICE_*`, `STRIPE_TAX_RATE_ID`, `STRIPE_WEBHOOK_SECRET` | staging: «Configuración inicial» de `stripe-modo-test.md` en modo test y un endpoint de webhook de prueba hacia `https://staging-api.<dominio>/api/stripe/webhook` (Stripe lo crea sin que la API exista aún; copiar su `whsec_…`). Producción: paso 7.1 (modo live) | staging: antes de su Deploy; **producción: no antes del paso 7** |
 | `STAGING_DEMO_PASSWORD` | solo staging, 12+ caracteres | staging |
-| `ERROR_ALERT_EMAIL` | `support@automatixsolutions.com` en las plantillas: el buzón que recibe los avisos de errores (salen por el SMTP de la aplicación, sin servicios externos; con SES en el sandbox, verificarlo antes: paso 2.5; staging: opcional, vacío = solo se registran en el panel «Errores»). `APP_RELEASE` no se define: la pone la imagen (SHA del commit) | producción |
+| `ERROR_ALERT_EMAIL` | `support@automatixsolutions.com` en las plantillas: el buzón que recibe los avisos de errores (salen por el SMTP de la aplicación, sin servicios externos de errores; staging: opcional, vacío = solo se registran en el panel «Errores»). `APP_RELEASE` no se define: la pone la imagen (SHA del commit) | producción |
 | `SCHEDULER_HEARTBEAT_CHECK` | opcional, `true` por defecto en los dos compose (`/up` vigila la marca del `scheduler`; `false` solo para depurar) | — |
 | `OPS_ALERT_EMAIL` | solo producción: el buzón de operaciones que recibe las alertas por email de las copias | producción |
 | `BACKUP_HEARTBEAT_URL`, `BACKUP_BINLOG_HEARTBEAT_URL` | opcionales y **vacías** hasta que exista la aplicación de monitorización propia (paso 7.2); no se usa ningún servicio externo | — |
@@ -359,7 +354,7 @@ Con el compose de staging y su aplicación gestor desplegados (`API_IMAGE_TAG` y
 
 1. Datos ficticios: `gesfar api php artisan db:seed --class=StagingDemoSeeder` (con `GESFAR_PROJECT` del proyecto de staging).
 2. **Stripe en modo de pruebas:** la configuración inicial y el endpoint de webhook ya existen (paso 3); aquí se hace la «Verificación manual» de `stripe-modo-test.md` entera contra `staging-api`.
-3. **Emails:** invitación de usuario, contraseña olvidada y aviso de albarán llegan a Mailtrap.
+3. **Emails:** invitación de usuario, contraseña olvidada y aviso de albarán llegan (por Resend) a los buzones propios usados en la prueba.
 4. **Archivos en S3:** subir a una farmacia un PDF, un DOCX, un XLSX, un ODT y un ODS (se aceptan) y un ZIP (se rechaza); descargar uno desde la web: se abre con su nombre (URL firmada con `ResponseContentDisposition`). Firma y fotos de un albarán se ven (`FILES_ORIGIN` bien puesto). Si la subida falla con `AccessControlListNotSupported` o `AccessDenied`, revisar `BucketOwnerEnforced` y `s3:PutObjectAcl` (paso 2.2 y 2.4): es la misma subida que hará producción.
 5. **Turnstile:** alta, solicitud de demostración e invitación pública de centro piden el CAPTCHA y funcionan.
 6. **Verificación en dos pasos:** es opcional para todos: el Titular de demo entra sin ella, la activa desde su perfil, el login le pide el código y puede desactivarla; restablecer la de un usuario desde su ficha.
@@ -384,7 +379,7 @@ Con el compose de staging y su aplicación gestor desplegados (`API_IMAGE_TAG` y
     gesfar api php artisan tinker --execute 'report(new RuntimeException("prueba de aviso"));'
     ```
 
-    En seguida (el email es síncrono, no pasa por la cola) llega a `ERROR_ALERT_EMAIL` (en staging, a Mailtrap) un aviso con el entorno, la versión (SHA de `develop`), el mensaje, `archivo:línea` y el enlace `https://staging.<dominio>/platform/errores/<id>`. Como Super-administrador, el error sale en `/platform/errores` (origen «API»). Repetir el comando: suma una vez en el panel, pero no llega otro email antes de 15 minutos. Abrirlo, «Marcar como resuelto» y repetir: se reabre y avisa al momento. Un error de la web (p. ej. en la consola del navegador con la sesión abierta, `setTimeout(() => { throw new Error("prueba web") })`) aparece con origen «Web (navegador)», con el usuario y el cliente, y avisa con las mismas reglas. Al terminar, dejar los dos resueltos.
+    En seguida (el email es síncrono, no pasa por la cola) llega a `ERROR_ALERT_EMAIL` (también en staging, por Resend) un aviso con el entorno, la versión (SHA de `develop`), el mensaje, `archivo:línea` y el enlace `https://staging.<dominio>/platform/errores/<id>`. Como Super-administrador, el error sale en `/platform/errores` (origen «API»). Repetir el comando: suma una vez en el panel, pero no llega otro email antes de 15 minutos. Abrirlo, «Marcar como resuelto» y repetir: se reabre y avisa al momento. Un error de la web (p. ej. en la consola del navegador con la sesión abierta, `setTimeout(() => { throw new Error("prueba web") })`) aparece con origen «Web (navegador)», con el usuario y el cliente, y avisa con las mismas reglas. Al terminar, dejar los dos resueltos.
 11. **Tareas programadas:** `docker stop "$(gesfar_container scheduler)"`; a los 10 minutos, `curl -fsS https://staging-api.<dominio>/up` da `"scheduler":"stale"` (sigue 200) y llega el aviso «Las tareas programadas no se ejecutan…». Volver a arrancarlo (Deploy o `docker start`) → `"scheduler":"ok"` al minuto; marcar el error como resuelto en el panel. Mientras el scheduler está parado, cada llamada a `/up` (la comprobación de salud de Docker y cualquier monitor) suma una vez a ese error: es normal que el contador crezca deprisa.
 
 ## 6. Revisión legal y Verifactu
@@ -411,7 +406,7 @@ Aquí se hace el **primer Deploy de producción** (el servicio y sus variables s
    docker inspect -f '{{.State.Status}}' "$(gesfar_container backup)"
    curl -fsS https://api.<dominio>/up        # {"status":"up","scheduler":"ok"}
    ```
-3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy) y, cuando `/up` responda, el de la aplicación gestor-production (paso 4, `WEB_IMAGE_TAG` = el mismo SHA); crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** de los pasos 3 y 4 contra `api.<dominio>` y `<dominio>`. Antes de abrir el servicio, provocar un error como en el paso 5.10 y comprobar que el email llega a `ERROR_ALERT_EMAIL` (con SES en el sandbox, solo si se verificó en el paso 2.5); después, marcarlo como resuelto.
+3. **Deploy de producción** (Dokploy → servicio de producción → Environment completo → Deploy) y, cuando `/up` responda, el de la aplicación gestor-production (paso 4, `WEB_IMAGE_TAG` = el mismo SHA); crear el Super-administrador (paso 3.6, con su verificación en dos pasos) y las comprobaciones **[sin credenciales]** de los pasos 3 y 4 contra `api.<dominio>` y `<dominio>`. Antes de abrir el servicio, provocar un error como en el paso 5.10 y comprobar que el email llega a `ERROR_ALERT_EMAIL`; después, marcarlo como resuelto.
 4. **Primera copia y prueba de restauración:** `gesfar backup backup-daily.sh` y `restauracion-prueba.md` completo desde la máquina de restauración, con `--record`. Comprobar en S3 que el objeto tiene retención: `aws s3api get-object-retention --bucket gesfar-backups --key <clave de la copia>` (con el usuario de administración: ni el escritor ni el lector tienen `s3:GetObjectRetention`).
 5. **Super-administrador con verificación en dos pasos** (opcional pero recomendada) y sus códigos de recuperación en el gestor (si no se hizo en el punto 3).
 6. **Comprobaciones finales [sin credenciales]:** las de los pasos 1, 3 y 4 contra los dominios de producción.
@@ -425,7 +420,7 @@ Después: prueba de restauración mensual (`restauracion-prueba.md`), despliegue
 
 Las URL de la aplicación salen todas de `GESFAR_DOMAIN`, pero el dominio también vive fuera de las variables. Por entorno (staging primero), en este orden:
 
-1. **DNS** del dominio nuevo (paso 1): los cuatro registros A y, si los emails van a salir como `@<dominio>`, los de SES (paso 2.5: nueva identidad y sus DKIM). Esperar a que `dig` devuelva la IP del servidor.
+1. **DNS** del dominio nuevo (paso 1): los cuatro registros A y, si los emails van a salir como `@<dominio>`, los de Resend (paso 2.5: dominio nuevo y sus registros). Esperar a que `dig` devuelva la IP del servidor.
 2. **Turnstile:** añadir el hostname nuevo (`<dominio>`, `staging.<dominio>`) a su widget en Cloudflare. Las claves no cambian.
 3. **Stripe:** añadir el endpoint de webhook `https://api.<dominio>/api/stripe/webhook` (staging: `staging-api.`), con los mismos eventos que el actual, y poner su `whsec_…` nuevo en `STRIPE_WEBHOOK_SECRET`. Borrar el endpoint viejo después del paso 6.
 4. **Dokploy, API:** `GESFAR_DOMAIN` nuevo (y `MAIL_FROM_ADDRESS` si cambia el remitente) en Environment; en Domains, cambiar el host por `api.<dominio>`; Deploy y `curl -fsS https://api.<dominio>/up`.

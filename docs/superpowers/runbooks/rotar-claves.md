@@ -52,10 +52,10 @@ Usuarios IAM: `gesfar-api-production` y `gesfar-api-staging` (archivos), `gesfar
 
 1. IAM → usuario → Security credentials → Create access key (cada usuario admite dos a la vez).
 2. Cambiar la variable en Dokploy (`AWS_*`, `EXPORTS_AWS_*`, `BACKUP_AWS_*`, `MAIL_USERNAME`/`MAIL_PASSWORD`) o en el gestor y en el `restore.env` de la máquina de restauración (lectura de copias) → Deploy.
-3. Comprobar: subir y descargar un documento (archivos), `gesfar backup backup-binlogs.sh` (copias), una prueba de restauración (lectura), un email de prueba (SES).
+3. Comprobar: subir y descargar un documento (archivos), `gesfar backup backup-binlogs.sh` (copias), una prueba de restauración (lectura), un email de prueba (Resend).
 4. Desactivar la clave anterior; borrarla a las 24 h si nada falla.
 
-Las credenciales SMTP de SES se generan desde la consola de SES (no son la clave del usuario tal cual).
+La clave SMTP (`MAIL_PASSWORD`) es una clave de API de Resend: se crea una nueva en Resend → API Keys, se cambia en Dokploy y se borra la anterior en Resend.
 
 ## Contraseñas de MariaDB
 

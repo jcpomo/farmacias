@@ -1,5 +1,5 @@
 # Gesfar, staging (spec del hito 7, §2 y §3.1): como producción con la mitad de recursos, Stripe en modo de pruebas,
-# emails a Mailtrap, bucket propio y datos ficticios (StagingDemoSeeder). Sin copias: el servicio backup solo arranca
+# emails por Resend (como producción, a direcciones reales), bucket propio y datos ficticios (StagingDemoSeeder). Sin copias: el servicio backup solo arranca
 # con COMPOSE_PROFILES=copias para el ensayo de restauración de 7C (contra un bucket de copias de staging).
 # Compose Path en Dokploy: ./ops/dokploy/compose.staging.yml; plantilla de variables en staging.env.example.
 # Sin `name:`: Dokploy siempre ejecuta con `-p <nombre de la aplicación>`; los comandos manuales deben pasar el mismo `-p`.
@@ -54,8 +54,8 @@ x-api-environment: &api-environment
   AWS_USE_PATH_STYLE_ENDPOINT: "false"
   MAIL_MAILER: smtp
   MAIL_SCHEME: smtp
-  MAIL_HOST: ${MAIL_HOST:-sandbox.smtp.mailtrap.io}
-  MAIL_PORT: ${MAIL_PORT:-2525}
+  MAIL_HOST: ${MAIL_HOST:-smtp.resend.com}
+  MAIL_PORT: ${MAIL_PORT:-587}
   MAIL_USERNAME: ${MAIL_USERNAME:?}
   MAIL_PASSWORD: ${MAIL_PASSWORD:?}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?}
@@ -194,7 +194,7 @@ services:
       AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
       AWS_DEFAULT_REGION: eu-south-2
-      SMTP_URL: smtp://${MAIL_HOST:-email-smtp.eu-west-1.amazonaws.com}:${MAIL_PORT:-587}
+      SMTP_URL: smtp://${MAIL_HOST:-smtp.resend.com}:${MAIL_PORT:-587}
       SMTP_USERNAME: ${MAIL_USERNAME:?}
       SMTP_PASSWORD: ${MAIL_PASSWORD:?}
       ALERT_FROM: ${MAIL_FROM_ADDRESS:?}

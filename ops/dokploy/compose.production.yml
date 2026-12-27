@@ -53,7 +53,7 @@ x-api-environment: &api-environment
   AWS_USE_PATH_STYLE_ENDPOINT: "false"
   MAIL_MAILER: smtp
   MAIL_SCHEME: smtp
-  MAIL_HOST: ${MAIL_HOST:-email-smtp.eu-west-1.amazonaws.com}
+  MAIL_HOST: ${MAIL_HOST:-smtp.resend.com}
   MAIL_PORT: ${MAIL_PORT:-587}
   MAIL_USERNAME: ${MAIL_USERNAME:?}
   MAIL_PASSWORD: ${MAIL_PASSWORD:?}
@@ -191,7 +191,7 @@ services:
       AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:?}
       AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:?}
       AWS_DEFAULT_REGION: eu-south-2
-      SMTP_URL: smtp://${MAIL_HOST:-email-smtp.eu-west-1.amazonaws.com}:${MAIL_PORT:-587}
+      SMTP_URL: smtp://${MAIL_HOST:-smtp.resend.com}:${MAIL_PORT:-587}
       SMTP_USERNAME: ${MAIL_USERNAME:?}
       SMTP_PASSWORD: ${MAIL_PASSWORD:?}
       ALERT_FROM: ${MAIL_FROM_ADDRESS:?}
