@@ -40,7 +40,10 @@ export const theme = createTheme(
           },
         },
       },
-      MuiTextField: { defaultProps: { size: 'small', fullWidth: true } },
+      // Sin autocompletado del navegador por defecto: las direcciones y datos de centros, farmacias y usuarios no son
+      // los de quien escribe, y Chrome rellenaba campos al azar (una tarjeta en «Provincia»). Los formularios de la
+      // propia cuenta (login, contraseñas, alta, perfil) declaran su `autoComplete`.
+      MuiTextField: { defaultProps: { size: 'small', fullWidth: true, autoComplete: 'off' } },
     },
   },
   coreEsES,

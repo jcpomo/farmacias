@@ -91,8 +91,14 @@ export function SignupWizard() {
     }
   })
 
-  const field = (name: Parameters<typeof register>[0], label: string, helper?: string) => (
-    <TextField label={label} {...register(name)} error={!!err(name)} helperText={err(name)?.message ?? helper} />
+  const field = (name: Parameters<typeof register>[0], label: string, helper?: string, autoComplete?: string) => (
+    <TextField
+      label={label}
+      autoComplete={autoComplete}
+      {...register(name)}
+      error={!!err(name)}
+      helperText={err(name)?.message ?? helper}
+    />
   )
 
   return (
@@ -140,9 +146,9 @@ export function SignupWizard() {
 
       <Stack spacing={2} sx={{ display: step === 2 ? 'flex' : 'none' }}>
         <Grid container spacing={2}>
-          <Grid size={{ xs: 12, md: 6 }}>{field('owner.name', s.ownerName)}</Grid>
-          <Grid size={{ xs: 12, md: 6 }}>{field('owner.last_name', s.ownerLastName)}</Grid>
-          <Grid size={12}>{field('owner.email', s.ownerEmail, s.ownerEmailHelp)}</Grid>
+          <Grid size={{ xs: 12, md: 6 }}>{field('owner.name', s.ownerName, undefined, 'given-name')}</Grid>
+          <Grid size={{ xs: 12, md: 6 }}>{field('owner.last_name', s.ownerLastName, undefined, 'family-name')}</Grid>
+          <Grid size={12}>{field('owner.email', s.ownerEmail, s.ownerEmailHelp, 'email')}</Grid>
         </Grid>
         {(['accept_terms', 'accept_privacy'] as const).map(name => (
           <Controller

@@ -16,15 +16,16 @@ import { PROFILE_FIELDS, profileSchema, profileToForm, toProfilePayload, type Pr
 
 const f = es.users.fields
 
-const FIELDS: { name: keyof ProfileInput; md: number }[] = [
-  { name: 'name', md: 6 },
-  { name: 'last_name', md: 6 },
-  { name: 'dni', md: 3 },
-  { name: 'phone', md: 3 },
-  { name: 'address', md: 12 },
-  { name: 'city', md: 5 },
-  { name: 'province', md: 5 },
-  { name: 'zip_code', md: 2 },
+// Los datos del perfil son los de quien escribe: aquí sí se permite el autocompletado, con cada campo identificado.
+const FIELDS: { name: keyof ProfileInput; md: number; autoComplete: string }[] = [
+  { name: 'name', md: 6, autoComplete: 'given-name' },
+  { name: 'last_name', md: 6, autoComplete: 'family-name' },
+  { name: 'dni', md: 3, autoComplete: 'off' },
+  { name: 'phone', md: 3, autoComplete: 'tel' },
+  { name: 'address', md: 12, autoComplete: 'street-address' },
+  { name: 'city', md: 5, autoComplete: 'address-level2' },
+  { name: 'province', md: 5, autoComplete: 'address-level1' },
+  { name: 'zip_code', md: 2, autoComplete: 'postal-code' },
 ]
 
 export function ProfileForm({ user }: { user: TenantUser }) {
@@ -65,6 +66,7 @@ export function ProfileForm({ user }: { user: TenantUser }) {
             <Grid key={field.name} size={{ xs: 12, md: field.md }}>
               <TextField
                 label={f[field.name]}
+                autoComplete={field.autoComplete}
                 {...register(field.name)}
                 error={!!formState.errors[field.name]}
                 helperText={formState.errors[field.name]?.message}
