@@ -6,7 +6,9 @@ import { esES as gridEsES } from '@mui/x-data-grid/locales'
 
 export const theme = createTheme(
   {
-    cssVariables: true,
+    // Con `cssVariables: true` a secas, MUI no tiene selector de esquema y sus estilos «oscuros» se aplican siempre
+    // (el autocompletado de OutlinedInput salía azul #266798). Con la clase, solo valen bajo `.dark`, que no existe.
+    cssVariables: { colorSchemeSelector: 'class' },
     palette: {
       mode: 'light',
       primary: { main: '#0F766E' },
